@@ -26,7 +26,7 @@ enable it.
 ```bash
 mise run build         # -> ./bin/taskmgr  (or: make build)
 make install           # build and put `taskmgr` on your $PATH
-mise run quality:full  # fmt + vet + lint + every test layer + build/vet all modules
+mise run quality:full  # the green gate; docs/TESTING.md lists what it runs
 ```
 
 Run `quality:full` before pushing — it covers what CI checks.

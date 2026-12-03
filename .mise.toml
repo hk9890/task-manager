@@ -154,12 +154,16 @@ run = """
 set -e
 for mod in . sdk; do
   echo "── $mod ──"
-  ( cd "$mod" && go test -tags=integration -coverprofile=coverage.out -covermode=atomic ./... >/dev/null 2>&1 || true
+  ( cd "$mod" && rm -f coverage.out
+    go test -tags=integration -coverprofile=coverage.out -covermode=atomic ./... >/dev/null 2>&1 || true
     go tool cover -func=coverage.out | awk '$1 != "total:" {print}' | sort -k3 -n | head -25
     go tool cover -func=coverage.out | grep total:
     echo "── $mod: uncovered line ranges ──"
-    awk 'NR > 1 { hits[$1] += $NF }
-         END { for (b in hits) if (hits[b] == 0) { split(b, p, ":"); split(p[2], r, "[.,]"); print p[1] ":" r[1] "-" r[3] } }' coverage.out |
+    awk -v module=github.com/hk9890/task-manager/ 'NR > 1 { hits[$1] += $NF }
+         END { for (b in hits) if (hits[b] == 0) {
+           split(b, p, ":"); split(p[2], r, "[.,]")
+           file = index(p[1], module) == 1 ? substr(p[1], length(module) + 1) : p[1]
+           print file ":" r[1] "-" r[3] } }' coverage.out |
       sort -t: -k1,1 -k2,2n )
 done
 """
