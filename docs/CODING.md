@@ -6,18 +6,10 @@ map and the test layers, read
 [implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md); for the
 logging/observability design, see [MONITORING.md](MONITORING.md).
 
-## Build & test (mise; `make` still works)
+## Build & test
 
-```bash
-mise run build             # -> ./bin/taskmgr
-mise run fmt
-mise run vet
-mise run lint
-mise run test              # L1 pure + L2 store-on-Mem (fast, both modules)
-mise run test:integration  # L3 real temp dir + L4 CLI
-mise run quality           # fmt + vet + lint + docs + test  (pre-commit gate)
-mise run quality:full      # + L3/L4                         (pre-handoff gate)
-```
+`mise run build` builds `./bin/taskmgr`. The test tasks and the gates are
+[TESTING.md](TESTING.md)'s.
 
 One task per `mise run`: trailing words become arguments to the first task, so
 `mise run fmt vet lint` runs `fmt` with two bogus paths instead of three tasks.
