@@ -37,8 +37,9 @@ Two coverage tasks are **manual** and gate nothing. `mise run test:coverage` run
 every layer against a threshold (`COVERAGE_THRESHOLD`, default 75) — a policy
 nobody has adopted, so it stays available without failing anyone's build.
 `mise run test:coverage:summary` ranks both modules per-function, least-covered
-first, and is the one to reach for: it names the lines no test executes, which is
-the gap a kill-rate cannot show.
+first, then prints every line range no test executes (`file:start-end`), and leaves
+the profile in `coverage.out` in each module. It is the one to reach for: the
+uncovered ranges are the gap a kill-rate cannot show.
 
 Read either as a pointer, never as a verdict. A covered line is one that **ran**,
 not one whose behaviour anything asserted — this repository has already shipped

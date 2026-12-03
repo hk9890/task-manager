@@ -140,7 +140,7 @@ if [ "${COVERAGE%.*}" -lt "${COVERAGE_THRESHOLD:-75}" ]; then echo "FAIL: below 
 CGO_ENABLED = "1"
 
 [tasks."test:coverage:summary"]
-description = "Per-package coverage for both modules, ranked least-covered first. Reports; gates nothing."
+description = "Per-function coverage for both modules, least-covered first, then every uncovered line range. Keeps coverage.out per module. Reports; gates nothing."
 run = """
 # Deliberately NOT part of `quality` or `quality:full`. A coverage floor invites
 # tests written to raise a number rather than to pin behaviour, which is the
@@ -157,7 +157,10 @@ for mod in . sdk; do
   ( cd "$mod" && go test -tags=integration -coverprofile=coverage.out -covermode=atomic ./... >/dev/null 2>&1 || true
     go tool cover -func=coverage.out | awk '$1 != "total:" {print}' | sort -k3 -n | head -25
     go tool cover -func=coverage.out | grep total:
-    rm -f coverage.out )
+    echo "── $mod: uncovered line ranges ──"
+    awk 'NR > 1 { hits[$1] += $NF }
+         END { for (b in hits) if (hits[b] == 0) { split(b, p, ":"); split(p[2], r, "[.,]"); print p[1] ":" r[1] "-" r[3] } }' coverage.out |
+      sort -t: -k1,1 -k2,2n )
 done
 """
 [tasks."test:coverage:summary".env]
