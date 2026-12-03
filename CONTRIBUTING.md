@@ -43,9 +43,9 @@ two-module layout, and which kind of change belongs where.
 
 The behaviour of the CLI, SDK, storage format, query language, hooks, and config
 is specified under [docs/specs/](docs/specs/). If you change behaviour, update the
-relevant spec in the same change: the conformance tests cover only the spec
-sections their headers name, so a stale spec does not fail a test. A change a user would notice also updates the page covering it in
-[docs/user-guide/](docs/user-guide/README.md).
+relevant spec in the same change; no test catches a stale spec
+([docs/REVIEWING.md](docs/REVIEWING.md#blocking)). A change a user would notice
+also updates the page covering it in [docs/user-guide/](docs/user-guide/README.md).
 
 `mise run check:docs` is the gate over the doc set; it runs inside `quality`.
 Conventions: [docs/DOCUMENTING.md](docs/DOCUMENTING.md).
