@@ -47,9 +47,6 @@ func openBlockers(idx map[string]*Issue, closedStat func(id string) bool, iss *I
 	for _, b := range iss.BlockedBy {
 		blk, ok := idx[b]
 		if !ok {
-			// Not in the hot set. If it's in closed/ it is resolved; otherwise
-			// treat as resolved too (dangling refs cannot reach here in a valid
-			// store — checkRefsWith prevents them at write time).
 			if !closedStat(b) {
 				// Dangling: not in hot, not in closed. Per spec this should have
 				// been caught at write time; treat as unresolved to surface the
@@ -146,7 +143,6 @@ func findCycle(idx map[string]*Issue, start string) string {
 	// sequence of gray nodes on the current DFS path.
 	var path []string
 
-	// Seed the worklist with the starting node.
 	if _, ok := idx[start]; !ok {
 		return ""
 	}
@@ -177,7 +173,6 @@ func findCycle(idx map[string]*Issue, start string) string {
 				return strings.Join([]string{b, b}, " -> ")
 			case white:
 				if _, ok := idx[b]; ok {
-					// Push a new frame for b.
 					color[b] = gray
 					path = append(path, b)
 					worklist = append(worklist, dfsFrame{id: b, edgeIdx: 0})

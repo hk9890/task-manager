@@ -71,8 +71,6 @@ type hookDTO struct {
 	Scope   string   `json:"scope"`
 }
 
-// ── commands ─────────────────────────────────────────────────────────────────
-
 // packageFlags holds the one selector every subcommand of this group reads, as a
 // persistent flag so it is accepted in both positions.
 var packageFlags struct{ global bool }
@@ -403,8 +401,6 @@ logs record.`,
 		return w.Flush()
 	},
 }
-
-// ── helpers ──────────────────────────────────────────────────────────────────
 
 func packageInfoDTO(in tasks.PackageInfo) packageDTO {
 	return packageDTO{

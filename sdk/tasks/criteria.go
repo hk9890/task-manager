@@ -167,7 +167,6 @@ func (c Criteria) Build() (string, error) {
 		return "", invalid("priority_max", "priority bound must be non-negative, got %d", *c.PriorityMax)
 	}
 
-	// Accumulate top-level AND fragments.
 	var parts []string
 
 	// text ~ "..."  (phrase: one substring; all-words: AND of per-word substrings)
@@ -175,7 +174,6 @@ func (c Criteria) Build() (string, error) {
 		parts = append(parts, frag)
 	}
 
-	// statuses: OR-group
 	ss := make([]string, len(c.Statuses))
 	for i, s := range c.Statuses {
 		ss[i] = string(s)
@@ -184,7 +182,6 @@ func (c Criteria) Build() (string, error) {
 		parts = append(parts, g)
 	}
 
-	// types: OR-group
 	ts := make([]string, len(c.Types))
 	for i, tp := range c.Types {
 		ts[i] = string(tp)
@@ -193,13 +190,9 @@ func (c Criteria) Build() (string, error) {
 		parts = append(parts, g)
 	}
 
-	// labels
 	if len(c.Labels) > 0 {
 		if c.LabelMatch == LabelMatchAny {
-			// OR-group: any label matches
-			if g := eqOrGroup("label", c.Labels); g != "" {
-				parts = append(parts, g)
-			}
+			parts = append(parts, eqOrGroup("label", c.Labels))
 		} else {
 			// LabelMatchAll (default): AND-group — each label must be present
 			for _, l := range c.Labels {
@@ -208,24 +201,15 @@ func (c Criteria) Build() (string, error) {
 		}
 	}
 
-	// assignee == "..."
-	if c.Assignee != "" {
-		parts = append(parts, fmt.Sprintf("assignee == %s", QuoteQueryValue(c.Assignee)))
-	}
-
-	// creator == "..."
-	if c.Creator != "" {
-		parts = append(parts, fmt.Sprintf("creator == %s", QuoteQueryValue(c.Creator)))
-	}
-
-	// agent == "..."
-	if c.Agent != "" {
-		parts = append(parts, fmt.Sprintf("agent == %s", QuoteQueryValue(c.Agent)))
-	}
-
-	// session == "..."
-	if c.Session != "" {
-		parts = append(parts, fmt.Sprintf("session == %s", QuoteQueryValue(c.Session)))
+	for _, eq := range []struct{ field, value string }{
+		{"assignee", c.Assignee},
+		{"creator", c.Creator},
+		{"agent", c.Agent},
+		{"session", c.Session},
+	} {
+		if eq.value != "" {
+			parts = append(parts, fmt.Sprintf("%s == %s", eq.field, QuoteQueryValue(eq.value)))
+		}
 	}
 
 	// parent == "..."  (non-nil "" → parent == "")
@@ -233,7 +217,6 @@ func (c Criteria) Build() (string, error) {
 		parts = append(parts, fmt.Sprintf("parent == %s", QuoteQueryValue(*c.Parent)))
 	}
 
-	// Work: bare predicates
 	switch c.Work {
 	case WorkReady:
 		parts = append(parts, "ready")
@@ -241,7 +224,6 @@ func (c Criteria) Build() (string, error) {
 		parts = append(parts, "blocked")
 	}
 
-	// priority >= n / priority <= n  (bare, no quotes)
 	if c.PriorityMin != nil {
 		parts = append(parts, fmt.Sprintf("priority >= %d", *c.PriorityMin))
 	}
@@ -250,23 +232,20 @@ func (c Criteria) Build() (string, error) {
 	}
 
 	// Date bounds — HALF-OPEN: *From → field >= "From" (inclusive), *To → field < "To" (exclusive).
-	if c.CreatedFrom != nil {
-		parts = append(parts, fmt.Sprintf("created >= %s", QuoteQueryValue(formatTimestamp(*c.CreatedFrom))))
-	}
-	if c.CreatedTo != nil {
-		parts = append(parts, fmt.Sprintf("created < %s", QuoteQueryValue(formatTimestamp(*c.CreatedTo))))
-	}
-	if c.UpdatedFrom != nil {
-		parts = append(parts, fmt.Sprintf("updated >= %s", QuoteQueryValue(formatTimestamp(*c.UpdatedFrom))))
-	}
-	if c.UpdatedTo != nil {
-		parts = append(parts, fmt.Sprintf("updated < %s", QuoteQueryValue(formatTimestamp(*c.UpdatedTo))))
-	}
-	if c.ClosedFrom != nil {
-		parts = append(parts, fmt.Sprintf("closed >= %s", QuoteQueryValue(formatTimestamp(*c.ClosedFrom))))
-	}
-	if c.ClosedTo != nil {
-		parts = append(parts, fmt.Sprintf("closed < %s", QuoteQueryValue(formatTimestamp(*c.ClosedTo))))
+	for _, b := range []struct {
+		field, op string
+		t         *time.Time
+	}{
+		{"created", ">=", c.CreatedFrom},
+		{"created", "<", c.CreatedTo},
+		{"updated", ">=", c.UpdatedFrom},
+		{"updated", "<", c.UpdatedTo},
+		{"closed", ">=", c.ClosedFrom},
+		{"closed", "<", c.ClosedTo},
+	} {
+		if b.t != nil {
+			parts = append(parts, fmt.Sprintf("%s %s %s", b.field, b.op, QuoteQueryValue(formatTimestamp(*b.t))))
+		}
 	}
 
 	return strings.Join(parts, " && "), nil

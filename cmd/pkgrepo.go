@@ -359,8 +359,6 @@ what to reinstall rather than silently ungating a store.`,
 	},
 }
 
-// ── helpers ──────────────────────────────────────────────────────────────────
-
 // orDash fills an empty list cell. "(unset)" is for a setting nobody has chosen;
 // a repository with no package in use has simply not been used yet, which is a
 // gap in a list rather than an unset value.

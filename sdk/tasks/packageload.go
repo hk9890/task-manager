@@ -127,7 +127,7 @@ func loadPackage(fs vfs.FS, dir, name string) (loadedPackage, error) {
 	data, err := fs.ReadFile(filepath.Join(dir, PackageManifestName))
 	if err != nil {
 		if vfs.IsNotExist(err) {
-			if _, serr := fs.Stat(dir); serr != nil && vfs.IsNotExist(serr) {
+			if _, serr := fs.Stat(dir); vfs.IsNotExist(serr) {
 				return loadedPackage{}, fmt.Errorf("package %q is not installed: nothing at %s: %w", name, dir, ErrPackageMissing)
 			}
 			return loadedPackage{}, fmt.Errorf("package %q at %s has no %s", name, dir, PackageManifestName)
@@ -376,13 +376,10 @@ func collectUse(fs vfs.FS, refs []PackageRef, home, configDir, scope string, see
 // packageChain resolves both `use:` lists into the effective hook chain: the
 // per-user config's packages first, then the store's, each in list order and
 // each package's hooks in manifest order (HOOK-SPEC §3.5).
-//
-// A home that cannot be located is not an error — there is then simply nothing
-// machine-wide to inherit, exactly as before packages existed.
 func packageChain(fs vfs.FS, e env.Environment, storeDir string, global GlobalConfig, cfg Config) (loadedPackage, []PackageInfo, error) {
 	// A home that cannot be located is not an error in itself — there is then
 	// nothing machine-wide to inherit. It only becomes one for an entry that
-	// needs it, which packageDir reports per entry rather than by substituting a
+	// needs it, which resolveRef reports per entry rather than by substituting a
 	// directory that resolves somewhere unintended.
 	home, _ := taskmgrHome(e)
 
@@ -452,12 +449,7 @@ func defectInfos(defects []configDefect, path, scope string) ([]PackageInfo, err
 // hookInfos turns a resolved chain into the reportable form, tagging each hook
 // with the config file whose `use:` list brought its package in.
 func hookInfos(hooks []packageHook, infos []PackageInfo) []HookInfo {
-	scopeOf := make(map[string]string, len(infos))
-	for _, in := range infos {
-		if !in.Shadowed && in.Status == PackageOK {
-			scopeOf[in.Name] = in.Scope
-		}
-	}
+	scopeOf := scopeByPackage(infos)
 	out := make([]HookInfo, 0, len(hooks))
 	for _, ph := range hooks {
 		pkg := packageOfID(ph.id)
@@ -471,6 +463,18 @@ func hookInfos(hooks []packageHook, infos []PackageInfo) []HookInfo {
 		})
 	}
 	return out
+}
+
+// scopeByPackage maps each package that loaded, and was not shadowed, to the
+// scope of the config file that brought it in.
+func scopeByPackage(infos []PackageInfo) map[string]string {
+	scopeOf := make(map[string]string, len(infos))
+	for _, in := range infos {
+		if !in.Shadowed && in.Status == PackageOK {
+			scopeOf[in.Name] = in.Scope
+		}
+	}
+	return scopeOf
 }
 
 // packageOfID pulls the package name out of an effective id "pkg:<package>:<hook>".
@@ -661,12 +665,7 @@ func trimPartialRune(s string) string {
 // guideTopics reads every fragment of a resolved chain, tagging each with the
 // config file whose `use:` list brought its package in.
 func guideTopics(fs vfs.FS, guide []packageGuide, infos []PackageInfo) []GuideTopic {
-	scopeOf := make(map[string]string, len(infos))
-	for _, in := range infos {
-		if !in.Shadowed && in.Status == PackageOK {
-			scopeOf[in.Name] = in.Scope
-		}
-	}
+	scopeOf := scopeByPackage(infos)
 	out := make([]GuideTopic, 0, len(guide))
 	for _, pg := range guide {
 		pkg := packageOfID(pg.id)

@@ -90,8 +90,7 @@ func detectAgent(getenv func(string) string) (agent, session string) {
 // exports its marker as "0" or "false" is saying the opposite of what its
 // presence would otherwise mean, so those read as unset.
 func envSet(v string) bool {
-	v = strings.TrimSpace(v)
-	switch strings.ToLower(v) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "", "0", "false":
 		return false
 	}

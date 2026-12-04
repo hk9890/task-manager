@@ -101,14 +101,12 @@ type finding struct {
 func main() {
 	root, err := repoRoot()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "checkdocs:", err)
-		os.Exit(1)
+		fail(err)
 	}
 
 	docs, err := markdownFiles(root)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "checkdocs:", err)
-		os.Exit(1)
+		fail(err)
 	}
 
 	anchors := map[string]map[string]bool{}
@@ -116,8 +114,7 @@ func main() {
 	for _, doc := range docs {
 		body, err := os.ReadFile(filepath.Join(root, doc))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "checkdocs:", err)
-			os.Exit(1)
+			fail(err)
 		}
 		text := string(body)
 		findings = append(findings, checkCitations(doc, text, root)...)
@@ -138,6 +135,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", f.file, f.line, f.msg)
 	}
 	fmt.Fprintf(os.Stderr, "\ncheckdocs: %d problem(s). docs/DOCUMENTING.md has the rules.\n", len(findings))
+	os.Exit(1)
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "checkdocs:", err)
 	os.Exit(1)
 }
 
@@ -207,9 +209,6 @@ func checkCitations(doc, text, root string) []finding {
 			// below cannot remove it — it only strips a suffix that starts with an
 			// uppercase letter, which is what keeps `cmd/root.go` intact.
 			token := strings.TrimRight(line[loc[0]:loc[1]], ".,;:")
-			if token == "" {
-				continue
-			}
 			if userGuide {
 				out = append(out, finding{doc, i + 1, fmt.Sprintf(
 					"user-guide page cites the source tree (%q) — it is written for someone who never opens this repository", token)})
