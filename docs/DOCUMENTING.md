@@ -16,11 +16,8 @@ lint job. It rejects four things:
   not resolve;
 - a `docs/user-guide/` page that cites the source tree or links to a spec.
 
-The gate reads fenced blocks like any other text: a stale path in a code block misleads a
-reader exactly as far as one in prose. The **anchor table** is the exception — a `#` line
-inside a fence is a shell comment or an example, and GitHub mints no anchor for it, so a
-link to one is dead however the gate reads the fence. What it cannot see is everything
-below.
+The gate reads fenced blocks like prose. A `#` line inside a fence mints no anchor: link a
+heading. What the gate cannot see is everything below.
 
 ## `docs/specs/`
 
@@ -60,12 +57,11 @@ filling the gap somewhere else.
   New *user-facing* prose still goes to `user-guide/`, and `guideText` still only ever
   changes to stay true.
 
-  What replaced the old "does not grow" rule is a budget rather than a ban, because the
-  guide's reader turned out not to be a person in a terminal: it is an agent that pastes
-  the output into its own instructions, so the guide is the skill, and a section it lacks
-  is a step the caller hardcodes instead ([CLI-SPEC §5.1](specs/CLI-SPEC.md#51-guide-topics)).
+  The guide's reader is an agent that pastes it into its own instructions, so a missing
+  section is a step the caller hardcodes
+  ([CLI-SPEC §5.1](specs/CLI-SPEC.md#51-guide-topics)); the limit is a budget, not a ban.
 
-  Three things hold the size down in its place. **The bare command prints the job list,
+  Three things hold the size down. **The bare command prints the job list,
   never the whole guide** — which job maps to which command, and nothing else — so what
   every caller pays for is a constant that a new section does not move. The guide is
   **addressable**, so a section costs only the callers that name it. And a section that is

@@ -9,8 +9,7 @@ access; the on-disk format it produces is defined in
 import "github.com/hk9890/task-manager/sdk/tasks"
 ```
 
-The package is its own Go module (minimal dependencies) so consumers can import it
-without pulling in any CLI dependencies.
+The package is its own Go module ([ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §4).
 
 ---
 
@@ -33,6 +32,7 @@ func DerivePrefix(path string) string                            // project path
 type Option func(*Store)
 func WithLogger(l *slog.Logger) Option   // structured observability sink (MONITORING.md)
 func WithLockTimeout(d time.Duration) Option // bound a write's wait for the write lock (§7)
+func WithClock(now func() time.Time) Option  // stamps Created/Updated/Closed; nil keeps the wall clock
 ```
 
 Package-level constants naming the on-disk layout (TASK-STORAGE-SPEC §2), so a
@@ -49,9 +49,9 @@ const FileExt        = ".md"         // the per-issue file extension
   explicit override → local walk-up → central-registry fallback — reading the global
   config, the registry, and the environment through the engine's seams (using built-in
   config defaults when none is on disk; `Resolve` is a read and never writes), and
-  returns the opened store plus a `ResolveInfo` saying how it was chosen. Returns `ErrNoStore`
-  when nothing matches. This is what makes every front end (CLI, `taskmgr-ui`, …)
-  resolve identically; the CLI is just a thin caller.
+  returns the opened store plus a `ResolveInfo` saying how it was chosen. Returns
+  `ErrNoStore` when nothing matches, and `ErrStoreNotRegistered` when an explicit
+  `StoreName` has no entry. This makes every front end resolve identically.
 - **`Open`** is the low-level local discovery used as step 2 of `Resolve`: it walks
   up from `start` (or the current working directory if `start == ""`) for a `.tasks/`
   and loads its config. It consults **no** central registry or global config. Returns
@@ -62,9 +62,8 @@ const FileExt        = ".md"         // the per-issue file extension
 - **`InitCentral`** creates a **central** store at `<central_root>/stores/<name>` (an
   ordinary store) **and** writes its registry entry `{path: projectPath, store: name}`
   in one operation (CONFIG-SPEC §5). `name` must match the store-name grammar
-  (CONFIG-SPEC §3). An empty `prefix` is derived from the project directory name (else
-  `task`), exactly as for `Init` — prefixes are per-project, with no global default.
-  Fails if the subfolder or a registry entry for that path already exists.
+  (CONFIG-SPEC §3). Fails if the subfolder or a registry entry for that path already
+  exists.
 - **`MoveToCentral`** promotes an existing local store: it registers `name` for
   `projectPath` and moves `<projectPath>/.tasks` to `<central_root>/stores/<name>`,
   returning the store open at its new location (CONFIG-SPEC §5). The store's
@@ -72,12 +71,12 @@ const FileExt        = ".md"         // the per-issue file extension
   when there is no local store to promote, and `ErrStoreExists` when the name or the
   subfolder is taken. The registry entry is written **before** the files move, so an
   interrupted promote leaves the local store working, and it is **rolled back** when the
-  move returns an error, so the call can simply be retried (CONFIG-SPEC §5).
+  move returns an error, so the call can be retried (CONFIG-SPEC §5).
 - **`RenameCentral`** renames the central store `oldName` to `newName` — the subfolder
   under `stores/` and the registry entry both — and returns the new store directory.
   The folder moves first and is **moved back** if the registry write fails. Returns
-  `ErrStoreNotRegistered` for an unknown `oldName` and `ErrStoreExists` when `newName`
-  is taken.
+  `ErrStoreNotRegistered` for an unknown `oldName`, `ErrNoStore` when its subfolder is
+  missing, and `ErrStoreExists` when `newName` is taken.
 - **`RelinkCentral`** re-points the registry entry `name` at `projectPath`, for a
   project that moved on disk, and returns the canonical path recorded. It touches no
   files. `projectPath` must be **absolute** — a relative path is resolved against the
@@ -91,9 +90,7 @@ const FileExt        = ".md"         // the per-issue file extension
   It reads through the same seams as `Resolve` and never writes; a missing registry
   yields an empty slice, a corrupt one an error. It takes **no arguments**: the
   registry is global, so there is nothing a working directory or a store-name
-  override could select. Each entry carries its `Health`, classified by the same
-  test resolution applies, so enumerating the registry costs one `stat` per entry
-  and never reports a dangling or broken entry as usable.
+  override could select.
 - **`InitPublish`** and **`Publish`** publish the central stores to a git remote, the
   operation behind `taskmgr sync init` and `taskmgr sync`, and **`PublishStatus`** reads
   what they left
@@ -143,21 +140,20 @@ const FileExt        = ".md"         // the per-issue file extension
   `ResolveOptions.WorkDir` is resolved: git runs in the stores directory and would resolve
   it there instead. A URL with a scheme, or in scp form (`host:path`), is kept as given;
   an empty one is a `*ValidationError` on `remote`.
-- **`DerivePrefix`** turns a project path into the default ID prefix for a store
-  tracking it (CONFIG-SPEC §5): base name lowercased, non-alphanumerics stripped,
-  leading digits removed, truncated to 8, falling back to `task`. `Init` and
-  `InitCentral` apply it themselves when `prefix` is empty; it is exported so a
-  front end can *show* the default before creating anything, and so no front end
-  has to re-implement it. That matters because the prefix is stamped into every
+- **`DerivePrefix`** turns a project path into the default ID prefix by the rule of
+  CONFIG-SPEC §5. `Init` and `InitCentral` apply it when `prefix` is empty. It is
+  exported so a front end can *show* the default before creating anything, and so no
+  front end has to re-implement it. That matters because the prefix is stamped into every
   ID the store ever allocates and cannot be changed retroactively — two callers
   deriving it differently is unrecoverable.
 - **`Option`** values configure the store. `WithLogger` supplies the `log/slog`
   logger the store writes observability records to (hook timing, writes, IO errors;
-  see [MONITORING.md](../MONITORING.md)); without it the store is silent. The SDK does not read
-  *logging* configuration — a front end maps `TASKMGR_LOG` to a level and injects the
-  logger. (Store **resolution** is the one place the SDK reads the environment, and it
-  does so only through the `internal/env` seam — [ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §5 — so it stays
-  hermetically testable.)
+  see [MONITORING.md](../MONITORING.md)); without it the store is silent. The SDK does
+  not read *logging* configuration — a front end maps `TASKMGR_LOG` to a level and
+  injects the logger. (The SDK reads the environment — `HOME`, `TASKMGR_*`, the
+  hostname — only through the `internal/env` seam,
+  [ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §5, so it stays hermetically testable.)
+
   `WithLockTimeout` bounds how long each write waits for the store write lock (§7);
   without it, or with `d <= 0`, a write waits without a limit, so a later
   `WithLockTimeout(0)` clears an earlier bound. It bounds the writes of the returned
@@ -165,6 +161,13 @@ const FileExt        = ".md"         // the per-issue file extension
   is a store option, not a `context.Context` on each write: per-call variants would
   double the write API, and a front end that must not hang on a save needs a bound,
   not a cancel.
+
+  `WithClock` supplies the store's clock, at construction and never afterwards. A
+  setter after construction was rejected: it would write the clock unsynchronized on a
+  type that is safe for concurrent use. Construction-time injection also reaches the
+  stores a caller never builds directly: `Resolve` and `Open` pass their options down
+  (CONFIG-SPEC §4), where a setter could only reach a store already handed back. A
+  caller that must move time mid-run gives the closure its own state.
 
 ```go
 type ResolveOptions struct {
@@ -184,6 +187,7 @@ const (
     ResolvedCentral                         // central registry match
     ResolvedOverrideName                    // explicit store-name
 )
+func (k ResolveKind) String() string
 
 type StoreEntry struct {
     Path      string      // the project path the entry maps (canonicalized)
@@ -200,26 +204,25 @@ const (
     StoreBroken                      // a subfolder holding no config.yaml, or one that
                                      // could not be read — resolution reports it
 )
+func (h StoreHealth) String() string
 ```
+
+`ResolveKind.String()` returns the stable tokens `local` / `central` /
+`override_name`, which are the CLI's JSON contract (CLI-SPEC §6).
 
 `StoreHealth` carries the three cases resolution already acts on (CONFIG-SPEC §3),
 so a listing and a resolution can never disagree about an entry: a client that
 enumerates the registry sees the dangling and broken entries **before** opening
-them, rather than discovering them as an error per row. `String()` returns the
+them, rather than discovering them as an error per row. Classifying an entry costs at
+most two `stat` calls: the directory and its `config.yaml`. `String()` returns the
 stable tokens `ok` / `dangling` / `broken`, which are the CLI's JSON contract
 (CLI-SPEC §6).
 
-`Stores` returns an error only when the registry cannot be loaded (CONFIG-SPEC
-§3). A registry that loads yields **every** entry: a store directory whose
-`stat` fails for any reason other than "no such file or directory" is `StoreBroken`
-with the failure in `Detail`, and the listing continues with the next entry. One
-refused directory failing the call would drop every healthy store from the result
-and leave the caller no names to open one at a time. `Detail` is empty for every
-other entry, a broken store that merely lacks its `config.yaml` included.
-
-In production `Resolve` and `InitCentral` use the OS-backed `vfs`/`env` seams;
-hermetic tests inject in-memory/fake seams through the same internal hooks the store
-already uses for `vfs.Mem`, so resolution is exercised with no real `HOME` or disk.
+When `Stores` fails, and what one unreadable directory costs, is
+[CONFIG-SPEC §3](CONFIG-SPEC.md#3-central-root--registry--mappingyaml). A store
+directory whose `stat` fails for any reason other than "no such file or directory" is
+`StoreBroken` with the failure in `Detail`. `Detail` is empty for every other entry, a
+broken store that merely lacks its `config.yaml` included.
 
 One further symbol is exported but **not part of the consumer API**, because its
 argument type lives under `internal/` and no outside package can name it:
@@ -232,20 +235,6 @@ func InitWithVFS(root, prefix string, fs vfs.FS, opts ...Option) (*Store, error)
 engine's own tests. It routes through the same creation path as `Init`, so it
 applies the identical `ErrStoreExists` guard, prefix validation and `Option`
 values — a fixture must not be able to construct a store production could not.
-
-A clock is supplied at construction, through `WithClock`, and never afterwards:
-
-```go
-func WithClock(now func() time.Time) Option
-```
-
-This replaces a former `Store.SetNow` method. `SetNow` wrote the `now` field
-after construction, with no synchronization, on a type this section documents as
-safe for concurrent use — so the supported way to get deterministic timestamps
-was itself a data race. Construction-time injection also reaches the stores a
-caller never builds directly: `Resolve` and `Open` pass their options down
-(CONFIG-SPEC §4), where a setter could only reach a store already handed back. A
-caller that must move time mid-run gives the closure its own state.
 
 `Store` is the single gateway to a project's files; every read and write goes
 through it. It is safe for concurrent use within a process and across processes; the
@@ -288,8 +277,7 @@ entry that will not load; reporting those is what it is for.
 `HookChain` is the same two lists resolved into the hooks they contribute, in the order
 they run ([HOOK-SPEC](HOOK-SPEC.md) §3.5). It does not fail on a package that will not
 load either: it returns the hooks that did. This is the same rule as `Packages` and
-`GuideTopics`, and it is the answer to the state the method exists to explain — one
-broken entry used to empty the listing, hiding every gate that was still running. What is
+`GuideTopics`, so one broken entry never hides the gates still running. What is
 wrong with an entry is `Packages`' to report, and it reports all of them rather than the
 first.
 
@@ -425,31 +413,35 @@ Running it again with the same remote changes nothing.
    `publish_record_error` ([MONITORING.md](../MONITORING.md)), and the status shows the
    run before until the next run records.
 
-**`PublishStatus()`** reads the sync state without running a sync. It reads the
-per-user config for the machine ID, so an invalid one is refused as in the two other
-calls. `Remote`, `LastSync` and `Commit` come from the publish state file: a missing
-one is the zero value of each, with no error, and a damaged one is an error naming the
-file. `LastSync` and `Commit` are shown only when the record is of this machine's
-branch, so a `machine_id` changed since the last sync shows no sync. `SetUp` is a
-`.git` in `stores/` and a recorded remote: an init that stopped before its remote, or
-a `stores/` under git before any init, makes every publish fail and is not set up. A
-machine set up before the record existed shows `SetUp == false` until its next
-successful publish records. `Remote` is origin's URL, not its push URL, where the two
-differ. `Running`, `RunningPID` and
-`RunningSince` come from `.publish.lock` (below): empty content means no publish runs,
-and no lock is tried. Content is tried with the lock, without waiting, because a holder
-killed before it emptied the file leaves content under a free lock. A lock the try
-takes is free, so its content is stale: the status empties it before the release, the
-one write a status makes. A lock the try finds held is read again, and empty content
-then means no publish runs, because another status held the lock to empty a dead
-holder's content. While a try holds the lock, a publish or init that starts is refused
-with `ErrPublishBusy`, and that refusal can name the dead holder. Emptying the content
-makes this happen at most once per killed holder, not once per status call, so the
-cost is accepted. Two short windows remain, and a front end reads the result as a hint,
-not a promise: a holder that has taken the lock but not yet written its content shows
-as not running, and a status that read stale content can show it as running while
-another status empties it. The status runs no git, so a front end can call it as often
-as it redraws.
+**`PublishStatus()`** reads the sync state without running a sync. It runs no git, so a
+front end can call it as often as it redraws.
+
+- **Machine ID.** It reads the per-user config for the machine ID, so an invalid one is
+  refused as in the two other calls.
+- **`Remote`, `LastSync`, `Commit`** come from the publish state file. A missing file
+  is the zero value of each, with no error; a damaged one is an error naming the file.
+  `LastSync` and `Commit` are shown only when the record is of this machine's branch,
+  so a `machine_id` changed since the last sync shows no sync. `Remote` is origin's
+  URL, not its push URL, where the two differ.
+- **`SetUp`** is a `.git` in `stores/` and a recorded remote. An init that stopped
+  before its remote, or a `stores/` under git before any init, makes every publish
+  fail and is not set up.
+- **`Running`, `RunningPID`, `RunningSince`** come from `.publish.lock` (below). Empty
+  content means no publish runs, and no lock is tried. Content is tried with the lock,
+  without waiting, because a holder killed before it emptied the file leaves content
+  under a free lock:
+  - A lock the try takes is free, so its content is stale. The status empties it before
+    the release, the one write a status makes.
+  - A lock the try finds held is read again. Empty content then means no publish runs,
+    because another status held the lock to empty a dead holder's content.
+  - While a try holds the lock, a publish or init that starts is refused with
+    `ErrPublishBusy`, and that refusal can name the dead holder. Emptying the content
+    makes this happen at most once per killed holder, not once per status call, so the
+    cost is accepted.
+  - Two short windows remain, so a front end reads the result as a hint, not a promise:
+    a holder that has taken the lock but not yet written its content shows as not
+    running, and a status that read stale content can show it as running while another
+    status empties it.
 
 The record is a file of its own, not git history. A run with nothing new makes no commit,
 so the time of the last commit cannot tell a store with no changes from a sync that
@@ -489,7 +481,8 @@ delay a publish; a writer never waits for a publish longer than its `git add`.
 The back-off is bounded, like the push: when the locks are still not all held after
 2 minutes of trying, the call fails, holding none of them and having staged nothing, with
 `gave up after waiting 2m0s for the write lock of store "<name>", which another writer
-holds`, or `... for the central-root lock, which a registry change holds`. A publish runs
+holds; run 'taskmgr sync' again`, or `gave up after waiting 2m0s for the central-root
+lock, which a registry change holds; run 'taskmgr sync' again`. A publish runs
 unattended, so a store a hung writer holds must end the run, not keep it retrying under
 the publish lock; the next publish tries again.
 
@@ -501,23 +494,14 @@ without waiting: while one call holds it, another returns `ErrPublishBusy` at on
 runs no git. Waiting was rejected: a timer firing behind a hung run would stack one
 blocked process per tick, and the next tick publishes anyway.
 
-The holder writes its process ID and start time into the lock file, in place, so the lock
-it holds on the file stays held (CONFIG-SPEC §3). A refused call reads them back for its
-message: `another taskmgr sync is running (pid 4711, since 2026-11-13T14:02:00Z)`, the
-time in UTC, RFC 3339. Content it cannot read or parse — the holder has not written it
-yet, or a write was cut short — still refuses, with `another taskmgr sync is running`.
-The holder empties the file before it releases the lock, so a refusal names a holder that
-has ended only in one case: a `PublishStatus` holds the lock for its try over the content
-a killed holder left, and empties that content before it releases it (above). The content
-is informative only: content under a free lock — left by a holder killed before it
-emptied the file — never refuses a publish on its own, and is overwritten by the next
-holder, because the lock, not the content, decides whether a publish runs.
+A refused call names the holder from the lock file's content (CONFIG-SPEC §3):
+`another taskmgr sync is running (pid 4711, since 2026-11-13T14:02:00Z)`, or without the
+parenthesis when the content cannot be read.
 
 A pre-hook that runs a publish keeps it backing off: its own mutation holds a store lock
 the publish needs, so the publish retries until `hook_timeout` kills the hook or the
 back-off gives up after 2 minutes, whichever comes first. The publish holds no store or
 central lock meanwhile, so every other writer goes on.
-
 
 **The exclude file.** Both calls write `<central_root>/stores/.git/info/exclude` with
 one pattern per file the engine creates and removes on its own, because a snapshot of one
@@ -534,9 +518,9 @@ so renaming one in the engine cannot leave the mirror publishing it under the ne
 The file is the repository's own and is never committed, so a commit cannot edit a pattern
 away and a reader of the mirror never sees it; an edit made to it by hand is lost at the
 next publish. A file that already holds exactly these patterns is not written, so a
-publish with nothing new writes nothing. A `.gitignore` in `stores/` is the user's: the engine neither writes nor
-removes one. A tracked `.gitignore` written once by the init was rejected: it went stale
-the moment the engine renamed a transient file.
+publish with nothing new writes nothing. A `.gitignore` in `stores/` is the user's: the
+engine neither writes nor removes one. A tracked `.gitignore` written once by the init
+was rejected: it went stale the moment the engine renamed a transient file.
 
 **git runs unattended and in the stores' repository only.** Every git command both calls
 run goes through the process seam (ARCHITECTURE-SPEC §5), in `<central_root>/stores/`, and:
@@ -579,33 +563,36 @@ run goes through the process seam (ARCHITECTURE-SPEC §5), in `<central_root>/st
 
   A `.gitattributes` inside `stores/` is the user's, like a `.gitignore` there, and
   applies;
-- has no timeout, except the two commands that reach the remote: the push, and the
-  `ls-remote` after a failed push (below), which lists refs and moves no objects, so it
-  is ended after 1 minute. Every other command is local. The push is ended after
-  10 minutes by the process seam's timeout — SIGTERM to the git process, SIGKILL after
-  the seam's grace (HOOK-SPEC §7) — and the call fails with
-  `push timed out after 10m0s`, followed by what git wrote to stderr before then. A publish
-  runs unattended, from a timer or a service, so a dead connection must end the run
-  rather than hold the publish lock, and refuse every later publish, until someone
-  notices. The commit is kept, and the next publish pushes it (step 4 above). The limit
-  is generous because git cannot resume a push: a push cut off at the limit starts again
-  from nothing. 10 minutes carries about 75 MB at 1 Mbit/s. A shorter limit was rejected
-  because a slow link could then never publish a large store. A dead HTTPS connection
-  ends after a minute anyway, through the low-speed abort above; an ssh remote relies on
-  this limit alone. Unlike a
-  hook with a time limit, the push stays in the caller's process group, so a Ctrl-C
-  ends it together with the caller. A hook's own process group lets its timeout reach
-  the hook's whole process tree. For git, the cost of that group is a push that outlives
-  a Ctrl-C, runs outside the released publish lock with no time limit, and races the
-  next publish on the same branch. The timeout signals git alone, not git's transport
-  (ssh, `git-remote-https`): the transport ends when git's pipe to it closes or its
-  connection gives up. On Linux every git a publish runs also gets SIGKILL from the
-  kernel when the caller dies by any signal, not only the Ctrl-C its group gets — a
-  `kill` of the caller alone, the OOM killer. The kernel kills git only: a child does not
-  inherit the death signal, so the transport ends as above. A new process group for the
-  transport is rejected for the Ctrl-C cost already named. macOS has no such mechanism:
-  there, a caller killed alone leaves the push running, with no time limit, until git
-  gives up on the connection.
+- has no timeout, except the two commands that reach the remote. Every other command
+  is local. A publish runs unattended, from a timer or a service, so a dead connection
+  must end the run rather than hold the publish lock, and refuse every later publish,
+  until someone notices:
+  - **The `ls-remote` after a failed push** (below) lists refs and moves no objects, so
+    it is ended after 1 minute.
+  - **The push** is ended after 10 minutes by the process seam's timeout — SIGTERM to
+    the git process, SIGKILL after the seam's grace (HOOK-SPEC §7) — and the call fails
+    with `push timed out after 10m0s`, followed by what git wrote to stderr before then.
+    The commit is kept, and the next publish pushes it (step 4 above).
+  - **Why 10 minutes.** git cannot resume a push: a push cut off at the limit starts
+    again from nothing. 10 minutes carries about 75 MB at 1 Mbit/s. A shorter limit was
+    rejected because a slow link could then never publish a large store. A dead HTTPS
+    connection ends after a minute anyway, through the low-speed abort above; an ssh
+    remote relies on this limit alone.
+  - **The caller's process group.** Unlike a hook with a time limit, the push stays in
+    the caller's process group, so a Ctrl-C ends it together with the caller. A hook's
+    own process group lets its timeout reach the hook's whole process tree. For git, the
+    cost of that group is a push that outlives a Ctrl-C, runs outside the released
+    publish lock with no time limit, and races the next publish on the same branch.
+  - **The transport.** The timeout signals git alone, not git's transport (ssh,
+    `git-remote-https`): the transport ends when git's pipe to it closes or its
+    connection gives up. A new process group for the transport is rejected for the
+    Ctrl-C cost above.
+  - **Linux.** Every git a publish runs also gets SIGKILL from the kernel when the
+    caller dies by any signal, not only the Ctrl-C its group gets — a `kill` of the
+    caller alone, the OOM killer. The kernel kills git only: a child does not inherit
+    the death signal, so the transport ends as above.
+  - **macOS** has no such mechanism: there, a caller killed alone leaves the push
+    running, with no time limit, until git gives up on the connection.
 
 The user's own git identity is deliberately not used. A publish commit is a snapshot, not
 an authored change — who made each change is already in the issue's `creator`, `agent`
@@ -702,12 +689,11 @@ and is the text the `text` query field searches (QUERY-SPEC.md §2). Comments ar
 (§4, `Detail` / `Comments`).
 
 **`Description` is not populated by every read.** A body over `MaxInlineBody`
-lives in a content sidecar (TASK-STORAGE-SPEC §4.6). `Get` and `Detail` resolve
-it; the bulk read paths deliberately do not, and return an empty `Description`
-for such an issue — see §4. Where the body is stored is otherwise not exposed on
-`Issue`: the flag is an internal storage detail, so a caller can never construct
-an `Issue` whose flag disagrees with its `Description`, and any issue handed back
-by `Get`, `Detail` or `ResolveBody` is safe to pass to `Marshal`.
+lives in a content sidecar (TASK-STORAGE-SPEC §4.6), and `Description` is empty for
+such an issue on the bulk read paths ([§4 Body resolution](#body-resolution)). Where
+the body is stored is otherwise not exposed on `Issue`: the flag is an internal
+storage detail, so a caller can never construct an `Issue` whose flag disagrees with
+its `Description`.
 
 ### `Actor`
 
@@ -807,7 +793,6 @@ type Hook struct {
     Event string   `yaml:"event"`          // the lifecycle event that fires it
     When  string   `yaml:"when,omitempty"` // optional QUERY-SPEC filter over the new issue
     Run   []string `yaml:"run"`            // argv, executed directly (no shell); required
-
 }
 
 // PackageInfo is one use: entry and what it resolves to on this machine — or one
@@ -1019,16 +1004,12 @@ type ImportComment struct {
 }
 ```
 
-`UpdateInput` uses pointers so the zero value means "leave unchanged"; only set
-fields are applied.
-
-`Creator`, `Agent` and `Session` are intentionally absent from `UpdateInput`: they
-are provenance — set once at creation and never edited afterward. The SDK applies no identity default: an
-empty `CreateInput.Creator` is stored as empty (provenance simply unknown). The
-`$USER` fallback is a CLI-layer convenience (`--creator`, [CLI-SPEC.md](CLI-SPEC.md) §4), matching
-`--assignee` and comment `--author`; an embedder that wants attribution sets
-`Creator` itself. `Agent` and `Session` have no default at any layer: an empty pair
-is the ordinary case (a person acting directly), so there is nothing to fall back to.
+`Creator`, `Agent` and `Session` are absent from `UpdateInput`: they are provenance —
+set once at creation and never edited afterward. The SDK applies no identity default:
+an empty `CreateInput.Creator` is stored as empty. A front end that wants one fills
+`Creator` itself (the CLI's default: [CLI-SPEC.md](CLI-SPEC.md) §4). `Agent` and
+`Session` have no default at any layer: an empty pair is the ordinary case (a person
+acting directly), so there is nothing to fall back to.
 
 ### Filtering
 
@@ -1037,7 +1018,7 @@ type Filter struct {
     Expr          string    // filter expression (QUERY-SPEC.md); closed-scope auto-detected
     IncludeClosed bool      // scope: include closed issues (reads closed/ partition)
     Sort          SortField // presentation order
-    Reverse       bool      // reverse the sort order
+    Reverse       bool
     Offset        int       // matches to skip after sort/reverse, before Limit (0 = none)
     Limit         int       // 0 = no limit
 }
@@ -1066,11 +1047,10 @@ count from a single snapshot.
 - By default (`IncludeClosed:false`, no closed-referencing `Expr`)
   only the hot (active) set is scanned. The `closed/` partition is never opened.
 - `IncludeClosed:true`: reads both hot and cold partitions.
-- `Expr` satisfies the cold-scope predicate (QUERY-SPEC.md §5 — a `status == "closed"`
-  atom or any `closed`-field comparison; `status != "closed"` does **not** count):
-  cold partition is auto-included; `IncludeClosed` need not be set explicitly.
+- `Expr` satisfies the cold-scope predicate (QUERY-SPEC.md §5): the cold partition is
+  auto-included; `IncludeClosed` need not be set explicitly.
 - Callers must never rely on the cold partition being scanned silently — they must
-  explicitly opt in. `All()`, `Ready()`, `Blocked()`, and `Labels()` are always hot-only.
+  explicitly opt in.
 
 ### Structured criteria
 
@@ -1141,7 +1121,7 @@ Compilation: every non-empty group is AND-ed at the top level, and each multi-va
 group is wrapped in parentheses to protect precedence under the surrounding `&&`.
 All user-supplied string, enum, and date values are emitted **quoted** (with
 `"`→`\"` and `\`→`\\` escaping per QUERY-SPEC.md §3); the numeric `priority` is
-emitted bare. This puts the bareword/quoting rule in exactly one audited place.
+emitted bare.
 `Agent` and `Session` are plain equality clauses, and an empty one adds none — so
 `Criteria` cannot express "filed by no agent". That selection is `agent == ""` passed
 to `List` directly, the same escape a `Parent` of `nil` versus a non-nil `""` avoids
@@ -1207,7 +1187,7 @@ func (s *Store) ResolveBody(iss *Issue) error         // fill in an overflowed b
 
 #### Body resolution
 
-Reads split into two classes, and the difference is deliberate:
+Reads split into two classes:
 
 | Method | `Description` for an overflowed issue |
 |---|---|
@@ -1217,13 +1197,8 @@ Reads split into two classes, and the difference is deliberate:
 A bulk path never reads a content sidecar, so listing a thousand issues can never
 materialize gigabytes no matter what they contain. `ResolveBody` is how a caller
 fills in one of them; it is safe on any issue and a no-op when the body is
-already inline. After it returns, the issue is safe to hand to `Marshal`.
-
-> **Compatibility.** Before body overflow, every read populated `Description`.
-> Code that reads a body out of a bulk result must now call `ResolveBody` (or
-> `Get`) for issues large enough to have overflowed. This is a deliberate
-> breaking change, not a deprecation: there is no flag to restore the old
-> behaviour.
+already inline. An issue that `Get` or `Detail` returns, or that `ResolveBody` has
+filled, is safe to hand to `Marshal`.
 
 The one exception to "bulk paths do not read sidecars" is invisible from the
 outside: an expression that uses the `text` field is evaluated against a resolved
@@ -1267,10 +1242,7 @@ type Page struct {
   the engine is its sole implementation (the CLI just forwards a string). The
   grammar, fields, operators, and error semantics are defined in
   [QUERY-SPEC.md](QUERY-SPEC.md); a malformed expression returns a `*ParseError`
-  (§6), not a match.
-- **`List`** reads the active set by default; passing
-  `IncludeClosed:true` **or** an expression that satisfies the cold-scope predicate
-  (QUERY-SPEC.md §5) includes the cold partition. See Filter scope semantics in §3.
+  (§6), not a match. Its scope is the Filter scope semantics of [§3](#filtering).
 - **`ListPage`** runs the same selection/sort/paging as `List` and additionally
   returns `Total` — the count of all matches in scope **before** `Offset`/`Limit`
   are applied. The window and the total come from one directory snapshot, so a
@@ -1279,27 +1251,18 @@ type Page struct {
   is its own snapshot, so paging is not isolated across calls — a store mutated
   between page fetches can skip or repeat an item at a window boundary.
 - A structured caller reaches the same place through `Criteria.Build`:
-  `List(Filter{Expr: c.Build(), …})`. Cold scope is derived by applying the
-  cold-scope predicate (QUERY-SPEC.md §5) to the **built expression** — the same
-  detector any expression goes through — so a `Criteria` and a hand-written `Expr`
-  always scope identically, and `Filter.IncludeClosed` is the explicit override.
+  `List(Filter{Expr: c.Build(), …})`. Cold scope is derived from the built expression
+  (QUERY-SPEC.md §5); `Filter.IncludeClosed` is the explicit override.
   If `Criteria.Build` fails (the `*ValidationError` cases above — unknown `Status`
   / `Type`, or a negative priority bound), that error is returned and no scan runs.
-
-  > **Removed.** `Store.Query`, `Store.Find`, `Store.FindPage` and `FindOptions`
-  > were part of this surface until v0.9.0. Each forwarded to `List` or
-  > `ListPage` and none had a caller outside the engine's own tests, while
-  > `FindOptions` restated five of `Filter`'s six fields — so every new `Filter`
-  > field cost three declarations and two copy blocks, and a field left out of one
-  > of them was silently ignored rather than rejected. `Query(expr)` becomes
-  > `List(Filter{Expr: expr})`; `Find(c, opt)` becomes the `Criteria.Build` call
-  > above. `Criteria` and `Build` are unchanged.
+  There is no second entry point with its own options type: one that restates
+  `Filter`'s fields silently ignores a field left out of it.
 - **`Ready`** / **`Blocked`** / **`Labels`** are always hot-only. They are O(open)
-  and never read `closed/`. Use `List(Filter{IncludeClosed:true})` for history.
+  and never read `closed/`.
 - **`Ready`** / **`Blocked`** additionally exclude `TypeDoc`: a document is not
   work (TASK-STORAGE-SPEC §9). The bare `ready` / `blocked` query predicates apply
   the same exclusion, so the two surfaces cannot disagree.
-- **`Detail`** resolves `ParentRef`, `BlockedBy`, `Related`, computes `Blocks` and
+- **`Detail`** resolves `ParentRef`, `BlockedByRefs`, `RelatedRefs`, computes `Blocks` and
   `Children` by scanning, loads `Comments` from the sidecar, and resolves an
   overflowed body (reporting its origin in `BodyExternal`).
 - **`Comments`** / **`Detail.Comments`** return the **resolved effective log**: each
@@ -1380,12 +1343,13 @@ func (s *Store) RemoveRelated(a, b string) error           // severs both sides
   first in entry order. The edge-name phase refuses an edge that is neither a `Ref` of
   the set nor a valid ID, as `"<value>" is neither a ref of this set nor a valid issue
   ID`: the field check refuses the same value, but as an invalid ID only, which does not
-  tell a caller who misspelt a `Ref` that no entry has that name. A `*HookDeniedError` inside it carries the hints of the entries that passed
-  before it, since no result will. An empty set is a `*ValidationError`, and so is a
-  set of more than **256** entries: the lock is held across the hooks of every entry
-  (HOOK-SPEC §8), so the bound is what caps that hold. A failure no entry owns, such
-  as a store that cannot be listed, is returned unwrapped. The results
-  are in entry order; every issue of a set shares one `Created` instant.
+  tell a caller who misspelt a `Ref` that no entry has that name. A `*HookDeniedError`
+  inside it carries the hints of the entries that passed before it, since no result
+  will. An empty set is a `*ValidationError`, and so is a set of more than **256**
+  entries: the lock is held across the hooks of every entry (HOOK-SPEC §8), so the
+  bound is what caps that hold. A failure no entry owns, such as a store that cannot be
+  listed, is returned unwrapped. The results are in entry order; every issue of a set
+  shares one `Created` instant.
 
   `Create` is `CreateBatch` with one entry and returns that entry's error unwrapped,
   so the two cannot diverge. `Create` has no refs and skips the edge-name phase: it
@@ -1453,13 +1417,6 @@ func (s *Store) RemoveRelated(a, b string) error           // severs both sides
   already present, and removing one that is not, both succeed and **write
   nothing**: no file is rewritten, `updated` is not bumped, and no log record is
   emitted. Only a call that actually changes the stored list writes.
-
-  This is stated once, for all four, because they diverged on it: `RemoveDep`
-  rewrote the file and bumped `updated` unconditionally, while its peer
-  `RemoveRelated` detected the no-op. A caller could not reason about the family
-  — `dep rm` on an absent edge churned the `.md`, reordered `--sort updated`
-  results and produced a git diff for a command that changed nothing, while the
-  identical `rel rm` did not.
 
 ### Watch (change notification)
 
@@ -1534,9 +1491,9 @@ func Unmarshal(data []byte) (*Issue, error) // file bytes → Issue
 Exposed for tools that need to read or render a single file without a `Store`.
 Output conforms to the storage spec (frontmatter + verbatim markdown body).
 
-`Marshal` is unchanged by body overflow: it always writes the `Description` it is
-given, inline, and never errors on size. Splitting a large body across the `.md`
-and the content sidecar is the **store's** job (TASK-STORAGE-SPEC §4.6), not the
+`Marshal` always writes the `Description` it is given, inline, and never errors on
+size. Splitting a large body across the `.md` and the content sidecar is the
+**store's** job (TASK-STORAGE-SPEC §4.6), not the
 serializer's — which keeps this function pure and preserves the round-trip
 property that anything `Unmarshal` accepts, `Marshal` re-emits. The consequence
 is that a caller who marshals an issue and writes the bytes into the hot
@@ -1585,7 +1542,7 @@ Sentinel errors, testable with `errors.Is`:
 
 ```go
 var (
-    ErrNotFound           // issue not found
+    ErrNotFound           // no issue has the ID in either partition
     ErrAlreadyExists      // an explicit CreateInput.ID / ImportInput.ID is already taken
     ErrNoStore            // no store found (no local .tasks and no registry match)
     ErrStoreExists        // a store already exists at the create/move target
@@ -1596,17 +1553,16 @@ var (
     ErrNotPublishing      // stores/ has no .git, or no remote origin: run sync init
     ErrPublishBranch      // stores/ is detached, or on a branch other than machine/<machine-id>
     ErrMachineIDClash     // a failed push to a branch with a commit this work tree never made
-    ErrGitMissing         // git is not on PATH
+    ErrGitMissing         // the process seam cannot find git on PATH
     ErrPublishBusy        // another publish or init holds the publish lock
     ErrStoreBusy          // a write of a store opened WithLockTimeout timed out on the write lock
 )
 ```
 
 `ErrStoreBusy` is returned by every write (§4), and by `UpdateConfig` and `SetConfig`
-(§1), of a store opened `WithLockTimeout`
-when another writer held the write lock for the whole timeout. The write wrote
-nothing and ran no hook, so the caller can try it again. The message names the
-store directory and the timeout.
+(§1), of a store opened `WithLockTimeout` when another writer held the write lock for
+the whole timeout. The write wrote nothing and ran no hook, so the caller can try it
+again. The message names the store directory and the timeout.
 
 The five publishing sentinels are returned by `InitPublish` and `Publish` (§1, Publishing
 the central stores). Each is wrapped in a message that names the directory and the
@@ -1622,13 +1578,8 @@ grammar (storage spec §3) is not found without a lookup. The second argument of
 removes a stored value that is not an ID. `RemoveRelated` then looks it up only to cut the
 inverse side, which it skips when no issue has that ID.
 
-`Resolve` returns `ErrNoStore` when neither a local store nor a registry match is
-found, and `ErrStoreNotRegistered` when an explicit `StoreName` has no entry.
-`RenameCentral` and `RelinkCentral` return `ErrStoreNotRegistered` for the store they
-were asked to edit, and `ErrNoStore` when its subfolder is missing; `MoveToCentral`
-returns `ErrNoStore` when there is no local store to promote. A corrupt
-`config.yaml` or `mapping.yaml`, or a registry with a duplicate canonical `path`,
-is reported as a (non-sentinel) configuration error (CONFIG-SPEC §2–§3).
+A corrupt `config.yaml` or `mapping.yaml`, or a registry with a duplicate canonical
+`path`, is reported as a (non-sentinel) configuration error (CONFIG-SPEC §2–§3).
 
 `ErrAlreadyExists` is returned by `Create`, `CreateBatch` and `Import` when the caller
 supplies an explicit `ID` the store already holds, and by `CreateBatch` when two entries
@@ -1648,7 +1599,7 @@ func (e *BatchEntryError) Error() string // "entry 3 (ref \"schema\"): …"
 func (e *BatchEntryError) Unwrap() error
 ```
 
-`ErrPackageMissing` distinguishes a `use:` entry whose directory is simply not there
+`ErrPackageMissing` distinguishes a `use:` entry whose directory is not there
 from one that is there and unusable — "install this" rather than "repair this". It is
 what sets `PackageInfo.Status` to `PackageMissing`, and it wraps the error every
 mutation fails with while the entry stands (HOOK-SPEC §3.4).
@@ -1686,8 +1637,8 @@ mutations still work on an issue the engine would not have written. A write that
 the offending field is refused as usual; a write that only removes entries from `Labels`,
 `BlockedBy` or `Related` does not touch that list in this sense, so `RemoveDep`,
 `RemoveRelated` and `UpdateInput.RemoveLabels` work on a list that is over its bound or
-holds a duplicate or a non-ID value. Without the rule an invalid field no input
-struct exposes froze its issue permanently: it could never be closed or re-linked again.
+holds a duplicate or a non-ID value. Without the rule, an invalid field that no input
+struct exposes would freeze its issue: it could never be closed or re-linked.
 
 The rule covers dangling references and cycles too. An `Update` that leaves `Parent`
 alone passes on a stored parent cycle or a dangling parent, and an `Update` that sets
@@ -1729,13 +1680,13 @@ func (e *HookDeniedError) Error() string
 
 ## 7. Concurrency & durability contract
 
-- **One writer per store.** Every mutating method serializes against all others,
-  whether separate processes or goroutines in one process: an in-process mutex
-  serializes goroutines, and an exclusive advisory `flock` on `.tasks/.lock`
-  serializes processes. Reads are lock-free.
-- **Bounded wait.** A write waits for both locks without a limit, unless the store was
-  opened `WithLockTimeout(d)`. Then a goroutine waits for both, in the same order and
-  the same queue as an unbounded writer, and the write returns `ErrStoreBusy` (§6)
+- **Writes serialize, reads are lock-free** and dedup across partitions, as
+  TASK-STORAGE-SPEC §7 states. A read takes a fresh snapshot per call and returns an
+  `*Issue` the caller may mutate without affecting disk.
+- **Bounded wait.** A write waits for both locks — the in-process mutex and the
+  store's `flock` — without a limit, unless the store was opened `WithLockTimeout(d)`.
+  Then a goroutine waits for both, in the same order and the same queue as an
+  unbounded writer, and the write returns `ErrStoreBusy` (§6)
   when `d` runs out first. The goroutine goes on waiting, because a `flock` wait cannot
   be cancelled, and releases both locks as soon as it holds them; until then it keeps
   one goroutine and one open file. Polling with a non-blocking `flock` was rejected:
@@ -1745,12 +1696,6 @@ func (e *HookDeniedError) Error() string
 - **Atomic writes.** Each file write is temp-file + `fsync` + `rename`, so a reader
   never observes a torn file — except the append-only comment sidecar (§4), which is
   grown with `O_APPEND` + `fsync` rather than rewritten.
-- **Read consistency.** A read takes a fresh snapshot per call and returns an
-  `*Issue` the caller may mutate without affecting disk. A scan spanning both
-  partitions (`IncludeClosed`) reads two directories, so it is **not** a single
-  atomic snapshot: a concurrent close/reopen (a cross-partition move) can briefly
-  make an issue visible in both or neither. Reads dedup by ID, so an issue never
-  appears twice; a transient omission, if any, clears on the next call.
 
 ---
 

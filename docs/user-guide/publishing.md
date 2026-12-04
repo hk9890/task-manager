@@ -1,7 +1,6 @@
 # Publishing your stores
 
 This page covers publishing this machine's central stores to a private GitHub repository.
-Each machine publishes to its own branch, and nothing else writes to that branch.
 
 Only central stores are published — the ones under `<central_root>/stores/`, by default
 `~/.taskmgr/stores/` ([Where your tasks live](stores.md)). A project's own `.tasks/` already travels with that
@@ -45,8 +44,7 @@ push to works the same way.
    ```
 
    This makes `<central_root>/stores/` a git repository on the branch `machine/laptop`.
-   The lock and temp files `taskmgr` creates while it writes are never published; it adds
-   no file to your stores for that. Running it again with the same URL changes nothing.
+   Running it again with the same URL changes nothing.
 
 4. **Publish:**
 
@@ -67,16 +65,10 @@ pushes it. With nothing new it prints `Nothing to publish: no change since the l
 and pushes nothing, and makes no network call; it only records when it ran. `--json` reports
 what it did, for a script that runs it.
 
-A sync never publishes a half-written ticket: while it stages the changes, every write to
-your central stores waits, for as long as the local staging takes. When a write is already
-in progress, sync waits for it to finish, for up to 2 minutes, and blocks nothing while it
-waits. The commit and the push to the remote do not hold anyone up. Only one sync runs at a time: a second one stops at once and says
-which one is running, so a scheduled sync that fires during yours simply fails that
-once. A push that has not finished after 10 minutes is stopped; the commit stays, and the
-next sync pushes it. git cannot resume a push, so the limit leaves a slow connection
-room: about 75 MB at 1 Mbit/s. Over HTTPS, a push that moves almost nothing for a minute
-ends sooner, with git's own message; over ssh, only the 10 minutes apply. Your tickets on
-this machine are never changed; sync only reads them.
+Only one sync runs at a time; a second one fails at once and names the one running. A
+push that is stopped for taking too long keeps its commit, and the next sync pushes it. Sync only reads
+your tickets; it never changes them. `taskmgr sync --help` and
+[When sync refuses](#when-sync-refuses) give the limits.
 
 To see what a sync is doing, or where a slow one is stuck, run it with
 `TASKMGR_LOG=debug taskmgr sync`: each step and each git command it runs are printed on

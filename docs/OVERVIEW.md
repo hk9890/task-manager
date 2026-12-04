@@ -14,7 +14,7 @@ github.com/hk9890/task-manager     root module — the taskmgr CLI (cobra)
 │   ├── commands.go               the machine catalog, derived from the live tree
 │   └── taskmgr/                  package main
 ├── sdk/tasks/                    separate module — the storage engine and the public API
-│   ├── internal/vfs/             the disk seam: FS interface, osFS, and Mem for tests
+│   ├── internal/vfs/             the disk seam: the FS interface, the OS implementation, and Mem for tests
 │   ├── internal/exec/            the process seam: hooks, and git for publishing
 │   ├── internal/env/             the environment seam: HOME, TASKMGR_*, the hostname and the PID
 │   ├── internal/query/           the filter-expression engine — pure, imports nothing of tasks
@@ -30,30 +30,13 @@ github.com/hk9890/task-manager     root module — the taskmgr CLI (cobra)
 
 ## Key concepts
 
-The invariants a design has to respect.
-[ARCHITECTURE-SPEC](specs/ARCHITECTURE-SPEC.md) states each in full; these are the shapes
-to hold in mind while reading the code.
-
-- **One writer.** Only `sdk/tasks` touches a store, under a `flock`, validating and writing
-  atomically. Every other guarantee rests on it.
-- **Pure core, imperative shell.** A file in `sdk/tasks` is pure core unless
-  `sdk/tasks/importboundary_test.go` lists it — and pure core may declare no `*Store`
-  method, not merely avoid an import.
-- **Three seams.** `internal/vfs`, `internal/exec` and `internal/env` are the only packages
-  that call `os`/`syscall`.
-- **Derived edges are never stored.** `parent`, `blocked_by` and `related` are written;
-  children, "blocks" and the inverse of `related` are computed, so the graph cannot
-  contradict itself.
-- **`ready` and `blocked` come from the graph, not the `status` field.** The `blocked`
-  status is a manual label the engine never sets or clears.
-- **Hot/cold partition.** Active issues at the store root, closed ones under `closed/`, so
-  a list costs O(open); a body over `MaxInlineBody` moves to a sidecar to keep it that way.
-- **Policy lives in hooks, not the core.** A behaviour that can be a hook is a hook.
+The invariants a design has to respect are
+[ARCHITECTURE-SPEC §7](specs/ARCHITECTURE-SPEC.md#7-core-invariants) and the records in
+[decisions/](decisions/).
 
 ## Specifications
 
-The specs are **normative** — code that disagrees with one is a bug, and a behaviour
-change updates its spec in the same commit.
+The specs are **normative**. Which one owns a subject:
 
 | Spec | Owns |
 |---|---|
@@ -76,8 +59,8 @@ rg -n 'Use:\s+"' cmd/                                    # every command the CLI
 rg -n '^func \(s \*Store\)' sdk/tasks/                   # every operation the engine offers
 rg -n '^\tErr\w+' sdk/tasks/*.go                         # the error sentinels callers match with errors.Is
 rg -n 'kind: field' sdk/tasks/internal/query/parse.go    # every query field and the operators it allows
-rg -n 'mayImport\w+|mayDeclareStoreMethods' -A20 sdk/tasks/importboundary_test.go  # the four shell exemption lists
-rg -n '^func validateFields' -A90 sdk/tasks/validate.go  # every field constraint enforced before a write
+rg -n 'mayImport\w+ :=|mayDeclareStoreMethods :=|^\t\t"\w+\.go":' sdk/tasks/importboundary_test.go  # the four shell exemption lists
+rg -n 'add\("' sdk/tasks/validate.go                    # every field constraint enforced before a write
 rg -n 'MaxInlineBody|joinInlineBody' sdk/tasks/overflow.go      # the body-overflow watermarks
 rg -n '<field-name>' sdk/tasks/frontmatter.go            # how a stored field is read and written
 ```

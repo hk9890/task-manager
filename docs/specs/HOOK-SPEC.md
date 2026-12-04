@@ -10,34 +10,23 @@ ready-work (ARCHITECTURE-SPEC.md §1); rules like "tests must pass before close"
 "a feature needs a Definition-of-Done section" are hooks. They are declared in a **hook
 package** — a directory holding a manifest and the scripts the hooks run (§3.6) — which a
 configuration file names in its `use:` list, per repository or, for a machine rather than
-a repository, in the per-user config (§3.5).
-Hooks are the project's **extension system**: the core stays minimal and
-earns every feature it keeps, and anything that *can* live in a hook is a hook rather than
-engine code (ARCHITECTURE-SPEC.md §9–§10).
+a repository, in the per-user config (§3.5). A behaviour that can be a hook is a hook
+([decision 0007](../decisions/0007-policy-lives-in-hooks-and-the-engine-holds-none.md)).
 
 The primary caller is an **autonomous agent** that files and closes its own work — the
 same audience as the CLI (CLI-SPEC.md) and the query language (QUERY-SPEC.md). Hooks exist
 mainly so such an agent cannot silently skip policy: a gate denies with a structured reason
 and an optional hint, the agent reads it, fixes the work on its side, and retries. That
 framing is why the surfaces are machine-readable (JSON denial, hints, a versioned payload)
-and why hooks **never mutate** the issue themselves (§1, §10) — they tell the agent what to
-change; they do not change it.
-
-The contract is uniform:
-
-- the **engine** classifies the transition and fires the matching named event
-  (`pre-close`, `post-create`, …) — a script never diffs `old`/`new` to discover what
-  happened;
-- every event delivers the **same input** — `{event, old, new}` on stdin;
-- a hook **decides or reacts; it never edits the issue**. The write path stays the sole
-  author of on-disk state (ARCHITECTURE-SPEC.md §6 write path, §7 one-writer invariant).
+and why a gate reports what to change instead of changing it (§1).
 
 ---
 
 ## 1. Principles
 
 1. **Gate or notify, never mutate.** A pre-hook allows/denies; a post-hook reacts.
-   Neither edits the issue — the engine writes exactly what it validated.
+   Neither edits the issue — the engine writes exactly what it validated
+   ([decision 0008](../decisions/0008-a-hook-gates-or-notifies-and-never-changes-an-issue.md)).
 2. **Classified by transition, not by command.** `pre-close` fires whenever an issue
    *becomes* closed — `taskmgr close` or `taskmgr update --status closed` alike. A gate
    keyed on a verb would be trivially evaded.
@@ -87,14 +76,14 @@ Consequences:
   holds for every front end — it is not a CLI-level short-circuit.
 - A denied `pre-create` creates no file — the issue simply never comes into existence.
 
-### 2.2 Not hooked in v1
+### 2.2 Events not hooked
 
-Out of scope, additive later:
+These writes are not transitions and fire no event:
 
 - comment add/edit/remove;
-- dependency-specific events — `dep add`/`dep rm` and `blocked_by`/`related` changes via
-  `update` fire `pre-update`/`post-update` like any other edit, but there is no event
-  dedicated to dependency changes.
+- dependency and related-link edits — `dep add`/`dep rm`, `rel add`/`rel rm`.
+
+A `parent` change goes through `update`, so it fires `pre-update`/`post-update`.
 
 ---
 
@@ -108,7 +97,7 @@ prefix: proj
 hook_timeout: 2s                  # store-wide: max runtime for ANY single hook. Default 2s.
 
 use:
-  - name: doc-policy              # <taskmgr home>/packages/doc-policy
+  - name: doc-policy              # resolved in the installed package repositories (§3.5)
   - path: packages/repo-policy    # relative to the directory holding this file
 ```
 
@@ -127,7 +116,7 @@ Either `use:` list is editable by hand or with `taskmgr package` (CLI-SPEC.md §
 A single, **store-wide** wall-clock limit applied to **every** hook process the store
 runs, inherited ones included; there is no per-hook timeout. Go duration string (`"2s"`,
 `"5m"`); default **`2s`**; `0` disables it. It may also be set in the per-user config as
-a fallback, where the store's own value wins (§3.5 rule 3).
+a fallback, where the store's own value wins (§3.5 merge rule 4).
 
 **A package cannot set it.** The limit is how long the store lock may be held (§8), so a
 package that could raise it would extend that for every project on the machine, from a
@@ -147,13 +136,6 @@ The 2-second default suits fast structural validators. **A project that runs a t
 suite on close must raise it** (e.g. `hook_timeout: 5m`) — and should weigh the lock
 cost in §8. Exceeding the limit is a hook error (§7): a deny for pre-hooks, a warning
 for post-hooks.
-
-A test gate's value over the existing commit/CI gate (docs/TESTING.md) is **real-time,
-per-transition feedback**: the agent that closes a task learns in the same call that the
-work is not green, with a structured reason to act on, instead of discovering it later at
-commit or push. The cheaper, lower-overlap cases — fast structural validators (DoD section
-present, label shape) and post-hook notifications — should lead a project's hook
-configuration.
 
 ### 3.2 Hook fields
 
@@ -257,7 +239,7 @@ CONFIG-SPEC.md applies to naming a store. Nothing about a package's **origin** i
 in a config file — no URL, no revision — so resolution never reaches the network and a
 hook is never fetched during a `create` or a `close`. What a machine installed from is
 recorded by the clone itself, in the repository under `<taskmgr home>/packages`, and read
-only by `taskmgr package repo list` (CLI-SPEC §2.4).
+only by the `taskmgr package repo` commands (CLI-SPEC §2.4).
 
 **Resolving a `name:` entry (normative).** The directories under `<taskmgr home>/packages`
 are the installed **package repositories**; each holds packages as its own top-level
@@ -268,7 +250,7 @@ directories. A name is looked up in every one of them:
    reported rather than refused, because a store config travels in git and legitimately
    names a package the machine reading it does not have.
 3. More than one does → an **error** naming both repositories. Effective ids are
-   `pkg:<package>:<hook>` (rule 2 below), so two directories under one name would mint the
+   `pkg:<package>:<hook>` (§3.2), so two directories under one name would mint the
    same ids and a denial could not say which package refused. An ordering rule would be
    deterministic and undebuggable; the name is refused instead, which is one command away
    from a fix that shadowing never reaches.
@@ -286,15 +268,13 @@ A repository directory is named like a package (§3.6), so anything else under
    order and each package's hooks in manifest order. The effective chain for an event is
    `[per-user…] ++ [store…]`; §4's "first deny wins" then selects within it, so a
    machine-wide gate is what surfaces when both would deny.
-2. **Effective ids are `pkg:<package>:<hook>`** (§3.2). The package name is part of the
-   id, so a denial always says which package to open, and `taskmgr hook list` prints the
-   same string.
+2. **Each hook keeps its effective id** (§3.2) in the merged chain, so a denial always
+   says which package to open, and `taskmgr hook list` prints the same string.
 3. **A package contributes once**, from the list that named it first — which is the
-   per-user one. Identity is the **package name** as well as the resolved directory:
-   effective ids are `pkg:<package>:<hook>` (rule 2), so two directories under one name
-   would mint the same ids and a denial could not say which package refused. An entry
-   repeating either is reported `shadowed` by `taskmgr package list`, with the directory
-   that won, rather than dropped silently. Making a duplicate an error instead would let
+   per-user one. Identity is the **package name** as well as the resolved directory, for
+   the reason of resolution rule 3 above. An entry repeating either is reported
+   `shadowed` by `taskmgr package list`, with the directory that won, rather than
+   dropped silently. Making a duplicate an error instead would let
    one person's machine-wide install break the repository for every colleague who has it
    — the install of a package machine-wide *and* into a store is a two-step a package's
    own instructions may well recommend. Shadowing is not the suppression rule 5 forbids:
@@ -352,9 +332,9 @@ hooks:
 | `guide` | no | The guide sections this package contributes, in print order (§3.7). |
 | `overview` | no | One fragment printed in the guide's **overview**, rather than waiting to be asked for (§3.7). |
 
-Both lists are optional, and a package that sets neither is legal but contributes
-nothing. A package with `guide` alone is the ordinary shape for a convention that
-is taught but not mechanically checkable.
+Every key is optional. A manifest that sets none of `hooks`, `guide` and `overview` is
+legal and contributes nothing. A package with `guide` alone is the ordinary shape for a
+convention that is taught but not mechanically checkable.
 
 **Resolving `argv[0]` (normative).** When the first element of a hook's `run` is a
 relative path **containing a path separator**, it resolves against the package directory.
@@ -444,12 +424,9 @@ topic is listed alongside the built-in jobs.
 routes on: it reads the line and fetches the topic it needs. A built-in job's line
 says what the job is; a package topic's line, with no `summary`, says only which
 package it came from — and a line that gives no reason to open a topic is one the
-caller does not open. Measured, an agent decomposing a review fetched `types`,
-whose id it could guess, and never `decomposing`, whose id it could not, though that
-was the topic holding the rules for the job it was doing. The cap is one line
-because the line *is* the budget: the list lands in every caller's context on every
-run. A summary that needs more room is the fragment's opening paragraph in the
-wrong place.
+caller does not open. The cap is one line because the line *is* the budget: the list
+lands in every caller's context on every run. A summary that needs more room is the
+fragment's opening paragraph in the wrong place.
 
 **An `into` that names no job is not an error.** Which jobs exist is a property of
 the binary, and this manifest is parsed on the **write path**: a package naming a
@@ -465,9 +442,8 @@ unqualified `taskmgr guide` prints. It takes the reserved id `overview`, so its
 effective topic is `pkg:<package>:overview` and a `guide:` entry may not claim
 that id: one id space, one meaning.
 
-It is capped at **1 KiB**, eight times tighter than a section, and the cap is the
-design rather than a limit to work around. This text lands in the context of every
-caller of the guide, including callers with no interest in the subject, so it has
+Its cap (**Size**, below) is the design rather than a limit to work around. This text
+lands in the context of every caller of the guide, including callers with no interest in the subject, so it has
 room to state what the store expects and name the topic that explains it — and no
 room to explain it here. A package that needs more than that is describing a
 section, and `guide:` is where a section goes.
@@ -484,7 +460,7 @@ something most of them cannot use.
 files, is denied, reads the reason, and retries. That loop works and costs a round
 trip per rule. A fragment states the rule before the first attempt, from the same
 directory and the same version as the hook that enforces it, so prose and gate
-cannot drift apart. The primary caller is the autonomous agent of §1, which reads
+cannot drift apart. The primary caller is the autonomous agent of the introduction, which reads
 the guide before it does anything — that is the moment a convention is cheapest to
 learn.
 
@@ -517,10 +493,10 @@ broken package on a machine would do that to every project on it.
 marked as cut, never dropped: the text goes verbatim into a caller's context, so
 an uncapped fragment lets one package spend it all, while a silently absent
 section teaches nothing at all. With **no line break under the cap** — the ordinary
-shape of one paragraph under the 1 KiB overview cap — the cut falls at the last whole
+shape of one paragraph under the overview cap — the cut falls at the last whole
 character instead, never mid-sequence: this text is pasted into a caller's context and
 wrapped as JSON, where a broken character is not a cosmetic problem. The mark names the
-cap that applied, which for an `overview` fragment is the 1 KiB one.
+cap that applied.
 
 **Trust.** A fragment's text reaches an agent's instructions unaltered, so a package
 author writes directly into the reasoning of whoever installs it. That is not a new
@@ -559,8 +535,6 @@ lock; post-hooks run **after** it is released.
 
 Notes:
 
-- **Deny short-circuits; hints aggregate.** Only the *decision* stops early (at the first
-  deny). Advisory hints from every hook that ran are gathered and surfaced together.
 - **No partial state.** A denied transition (step 4) leaves the store byte-for-byte
   unchanged.
 - **A set is gated as a whole.** `CreateBatch` (SDK-SPEC §4; `create --from` in the
@@ -578,15 +552,9 @@ Notes:
   denial would then have to delete issues other processes had already read. A gate
   that must inspect a referenced issue treats *not found* as "being created in the
   same set" and allows.
-- **"Fire-and-forget" = non-vetoing, not asynchronous.** Post-hooks run synchronously
-  after the write so their hints and warnings can be surfaced; they simply cannot change
-  the outcome. With the 2-second default the added wait is small.
-- **Observability.** Every hook invocation is logged with its event, `id`, issue id,
-  decision, and **wall-clock duration**; a hook that exceeds `hook_timeout` or errors is
-  logged at a higher level. The logged decision distinguishes the phases, because only a
-  pre-hook can block a write: a pre-hook refusal is `deny`, a post-hook failure is `warn`,
-  and a hook that misbehaved is `error` in either phase (§7). Hook timing is the main
-  signal for the in-lock cost of §8 — see [MONITORING.md](../MONITORING.md).
+- **Observability.** Every hook invocation is logged with its wall-clock duration, the
+  signal for the in-lock cost of §8. The record shape is
+  [MONITORING.md § What is logged](../MONITORING.md#what-is-logged).
 - **Environment.** Each hook process inherits the parent environment plus:
 
   | Variable | Value |
@@ -594,12 +562,13 @@ Notes:
   | `TASKMGR_HOOK_EVENT` | the event, e.g. `pre-close` / `post-close` |
   | `TASKMGR_HOOK_ID` | the hook's **effective** id, `pkg:<package>:<hook>` (§3.2) |
   | `TASKMGR_ISSUE_ID` | the issue's id |
-  | `TASKMGR_STORE` | absolute path to the `.tasks/` directory |
+  | `TASKMGR_STORE` | absolute path to the store's data directory: `.tasks/` for a local store, `<central_root>/stores/<name>` for a central one |
   | `TASKMGR_PAYLOAD_SCHEMA` | the input-payload schema version (§5) |
 
   The **canonical** input is the JSON on **stdin** (§5); the env vars are conveniences.
-  `cwd` is the project root, with the one fallback in §3.2. `TASKMGR_STORE` always names
-  the data directory, so a hook that must not depend on either reads it from there.
+  `cwd` is the project root, with the one fallback in §3.2. `TASKMGR_STORE` names the
+  data directory whatever the `cwd` is, so a hook that reads a store file takes the path
+  from `TASKMGR_STORE`, not from `cwd`.
 
 ---
 
@@ -631,8 +600,7 @@ The engine writes one JSON object to the hook's **stdin** and closes it:
 **plus** the `description` body, with empty optional fields omitted exactly as in the CLI's
 JSON output. Because hooks fire inside the `Store` (§4), the **engine** owns this payload
 serializer: CLI-SPEC §6 `issueDTO` defines the field shape — a contract the two must keep
-identical — not an importable symbol. The `taskmgr` rendering DTO lives in the CLI package
-and is deliberately not reachable from the engine (the CLI imports the SDK, never the reverse).
+identical — not an importable symbol.
 
 ```json
 {
@@ -656,17 +624,15 @@ session filed it. Both are absent when a person filed the issue directly, so a g
 reading them must treat "no agent" as the ordinary case rather than a defect.
 
 **Derived relationships (`blocks`, `children`) are not included** — they need a store
-scan and most hooks don't use them. A hook that does can query the store itself (it has
-`TASKMGR_STORE` and the CLI on `PATH`), e.g. to refuse closing an epic with open children:
+scan and most hooks don't use them. A hook that does can query the store itself: its
+`cwd` is the project root, so `taskmgr` on `PATH` resolves the same store. For example,
+to refuse closing an epic with open children:
 
 ```sh
-open_children=$(taskmgr -C "$TASKMGR_STORE/.." list --json \
+open_children=$(taskmgr list --json \
   -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"" | jq length)
 [ "$open_children" -eq 0 ] || { echo "epic has $open_children open children" >&2; exit 1; }
 ```
-
-`closed` is a date field: the only bare booleans are `ready` and `blocked`
-([QUERY-SPEC](QUERY-SPEC.md) §2), so `!closed` is a parse error.
 
 ### 5.2 Example — `pre-create` (structure validation)
 
@@ -674,10 +640,10 @@ open_children=$(taskmgr -C "$TASKMGR_STORE/.." list --json \
 {
   "schema": 1,
   "event": "pre-create",
-  "issue_id": "proj-0050",
+  "issue_id": "proj-3k9f2x",
   "old": null,
   "new": {
-    "id": "proj-0050", "title": "Add export", "status": "open",
+    "id": "proj-3k9f2x", "title": "Add export", "status": "open",
     "type": "feature", "priority": 2, "creator": "hans",
     "agent": "claude-code", "session": "81735307-43f7-458b-a4c5-fe1602ffc6d6",
     "created": "2026-06-13T11:00:00Z", "updated": "2026-06-13T11:00:00Z",
@@ -717,8 +683,7 @@ empty — interpreted by outcome:
   engine supplies a generic reason naming the hook.
 
 Hooks are **not** expected to emit JSON, and the engine does **not** parse their output as
-a structured verdict. There is no mechanism for a hook to write labels or any other field
-onto the issue — hooks never change tasks.
+a structured verdict.
 
 ### 6.2 Surfacing
 
@@ -726,17 +691,8 @@ onto the issue — hooks never change tasks.
   returned together, even when the overall result is *allow*.
 - **First deny wins.** The pre-chain stops at the first denying hook (§4); that hook's
   reason is the denial reason. Hints gathered before it are still surfaced.
-- **CLI.** On success, hints print as notes (and post-hook warnings, if any). With
-  `--json`, the result carries `"hints": [...]` and `"warnings": [...]`. On a pre-deny:
-  exit `1`, a `taskmgr: ` message on stderr, and with `--json` a structured error:
-
-  ```json
-  { "error": "hook_denied", "event": "pre-close", "hook": "pkg:repo-policy:tests-before-close",
-    "issue_id": "proj-0042", "exit": 1,
-    "reason": "3 unit tests failing; HEAD not clean",
-    "hints": ["run `make fmt` before retrying"] }
-  ```
-
+- **CLI.** Hints, warnings and the `hook_denied` error shape are
+  [CLI-SPEC §6](CLI-SPEC.md#6-json-output-shapes)'s.
 - **SDK.** A typed error on denial (event, hook id, exit code, reason); hints and
   post-hook warnings are returned to the caller on success.
 
@@ -746,14 +702,15 @@ onto the issue — hooks never change tasks.
 
 A **deny** (exit `1`–`125` on a pre-hook) is the gate doing its job. A **hook error** is
 the hook itself misbehaving. For pre-hooks both **block the write** (fail-closed); for
-post-hooks both are **warnings** (the write already committed). They differ only in the
-reported category, for diagnosis.
+post-hooks both are **warnings** (the write already committed). They differ in the
+reason text, in `exit` (`-1` when the hook never exited), and in the log record's
+`decision` (`error`, [MONITORING.md](../MONITORING.md#deny-vs-warn-vs-error)).
 
 | Condition | Pre-hook | Post-hook |
 |---|---|---|
-| Binary missing / not executable (`126`/`127`, spawn failure) | Deny, category `hook_error` | Warning |
-| `hook_timeout` exceeded (§3.1) | `SIGTERM`, then `SIGKILL` after a 2s grace → Deny, `hook_error` | Warning |
-| Killed by a signal | Deny, `hook_error` | Warning |
+| Binary missing / not executable (`126`/`127`, spawn failure) | Deny | Warning |
+| `hook_timeout` exceeded (§3.1) | `SIGTERM`, then `SIGKILL` after a 2s grace → Deny | Warning |
+| Killed by a signal | Deny | Warning |
 
 ### 7.1 Timeout kill and the process group
 
@@ -766,8 +723,8 @@ open — which stalls the engine for the full grace on top of `hook_timeout` (§
 
 Three consequences:
 
-- The **2-second SIGKILL grace is fixed and additive** to `hook_timeout` (§3.1).
-  It is only reached by a hook that ignores SIGTERM.
+- The **SIGKILL grace** is only reached by a hook that ignores SIGTERM; what it adds
+  to the worst case is in §3.1.
 - **Both signals go to the group.** The escalation after the grace is a SIGKILL to
   the whole group, not to the spawned process alone — otherwise a child that traps
   or ignores SIGTERM outlives the command as an orphan, which is the exact leak
@@ -804,12 +761,12 @@ and a denial is atomic. Why the gate runs in the lock is
 
 **The cost:** while a pre-hook runs, the store-wide `flock` is held, so all other writers
 block until it returns, and a writer of a store opened `WithLockTimeout` gives up with
-`ErrStoreBusy` when its timeout runs out first (SDK-SPEC §7). The worst case is `hook_timeout` + the 2-second SIGKILL grace
-(§3.1, §7.1) — ~4s at the default. **If you raise `hook_timeout` to run a test suite on
-close, you serialize all writes for that duration.** A set (`CreateBatch`, §4) holds
+`ErrStoreBusy` when its timeout runs out first (SDK-SPEC §7). The worst case per hook is
+the §3.1 ceiling. **If you raise `hook_timeout` to run a test suite on close, you
+serialize all writes for that duration.** A set (`CreateBatch`, §4) holds
 the lock across the `pre-create` chains of all its entries — the same total as filing
 them one by one, but in one stretch, which is what makes the set all-or-nothing. Its
-worst case is therefore the single-write ceiling **times the number of entries**, which a
+worst case is therefore that of a single write **times the number of entries**, which a
 set caps at 256.
 Post-hooks avoid this by running outside the lock. The cost is not hidden: every hook's
 wall-clock duration is logged (§4, [MONITORING.md](../MONITORING.md)), so a
@@ -820,49 +777,36 @@ project can see exactly how long its gates hold the lock and decide whether to r
 
 ## 9. Surface and versioning
 
-- **Engine-level.** Hooks fire from the `Store` mutation path, so the CLI and every SDK
-  consumer are gated uniformly (ARCHITECTURE-SPEC.md §3); there is no CLI-only hook path.
-  The one exception is bulk import, below.
-- **Suppression is scoped to bulk import, not a general flag.** The everyday mutations
-  (`Create` / `Update` / `Close` / `Reopen`) always run hooks — there is no
-  `WithHooks(false)` on them, so the no-bypass guarantee (§7) is a property of those
-  methods. Bulk loading is instead a **distinct call** — `Store.Import` (SDK-SPEC.md §4),
-  the direct write of a complete end-state used for import and migration tooling —
-  which takes an explicit option to run hooks or omit them, defaulting to
-  **omit** (re-importing N issues should not fire N create/close gates). The only ungated
+- **Suppression is scoped to bulk import, not a general flag.** Hooks are engine-level
+  (§1 principle 6), with one exception. `Create` / `Update` / `Close` / `Reopen` always
+  run hooks, so the no-bypass guarantee (§7) is a property of those methods. Bulk
+  loading is a **distinct call** — `Store.Import` (SDK-SPEC.md §4), the direct write of
+  a complete end-state used for import and migration tooling — and runs hooks only when
+  `ImportInput.RunHooks` is true. The default is false: re-importing N issues should not
+  fire N create/close gates. The only ungated
   path is therefore an import a caller opts into deliberately; the `taskmgr` CLI's ordinary
   commands always run with hooks **enabled**.
 - **Payload version.** The stdin payload carries `schema` (§5). Adding a field is additive;
   a removal/repurpose is breaking and is versioned with the SDK module (cf. QUERY-SPEC.md §7).
-- **Spec sync.** Hooks span several specs, which stay consistent (per REVIEWING.md): the
-  `config.yaml` schema carries `hook_timeout` and `use` (TASK-STORAGE-SPEC.md §4.2); the
-  pre/post-hook steps sit in the write path (ARCHITECTURE-SPEC.md §6); the run-or-omit-hooks
-  flag on `Import` and the hook-denied error are in SDK-SPEC.md (§3/§4/§6); and the `hints` /
-  `warnings` fields and the `hook_denied` error shape are in CLI-SPEC.md §6. A change to the
-  hook contract updates all of them together.
+- **Where else hooks are specified.** The `config.yaml` schema carries `hook_timeout` and
+  `use` (TASK-STORAGE-SPEC.md §4.2); the pre/post-hook steps sit in the write path
+  (ARCHITECTURE-SPEC.md §6); `ImportInput.RunHooks` and the hook-denied error are in
+  SDK-SPEC.md (§3/§4/§6); and the `hints` / `warnings` fields and the `hook_denied` error
+  shape are in CLI-SPEC.md §6.
 
 ---
 
 ## 10. Non-goals
 
-Deliberately excluded, with rationale:
+Deliberately excluded. The linked section holds each rationale.
 
-- **No bypass / skip mechanism**
-  ([decision 0010](../decisions/0010-a-gate-has-no-bypass.md)). To relax or remove a gate,
-  edit the package or drop it from the `use:` list.
-- **Hooks never mutate issues**
-  ([decision 0008](../decisions/0008-a-hook-gates-or-notifies-and-never-changes-an-issue.md)).
-  No writing labels or any field from a hook output; hooks gate (pre) or notify (post)
-  only: a hook denies with a reason/hint (e.g. "label `area:*` required") and the caller
-  applies the change on its side and retries.
-- **No per-hook `timeout`, `workdir`, or error policy.** One `hook_timeout` per store (§3.1); cwd is
-  the project root (§3.2); fail-closed (pre) / warn (post) is uniform.
-- **`when` reads only `new`** — no `old.`/`new.` cross-state qualifiers.
-- **No comment- or dependency-specific events** (§2.2).
-- **No package installer, and no origin in a `use:` entry** (§3.5). taskmgr never fetches
-  or extracts; a package is a directory somebody put there. Recording where one came from
-  and at what revision is additive — two optional keys on an entry — and is left until a
-  package is actually distributed.
-- **No per-entry override of the missing-package failure** (§3.4). A `use:` entry means
-  the configuration depends on that package, and one fixed behaviour is easier to reason
-  about than a switch that can silently disable a gate.
+- **No bypass or skip mechanism** — §7,
+  [decision 0010](../decisions/0010-a-gate-has-no-bypass.md).
+- **No hook output that edits an issue** — §1,
+  [decision 0008](../decisions/0008-a-hook-gates-or-notifies-and-never-changes-an-issue.md).
+- **No per-hook `timeout`, `workdir`, or error policy** — §3.2.
+- **No `old.`/`new.` qualifiers in `when`** — §3.3.
+- **No comment or dependency events** — §2.2.
+- **No origin in a `use:` entry** — §3.5. Resolution never reaches the network;
+  installing is `taskmgr package repo add`, at install time only.
+- **No per-entry override of the missing-package failure** — §3.4.

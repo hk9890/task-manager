@@ -1,9 +1,10 @@
 # Running
 
-**Local delta —** use the `run` skill for the generic launch-and-drive flow; everything
-below is this repository's delta and wins where the two disagree. What each command *does*
-is `taskmgr <command> --help` and [user-guide/](user-guide/); the automated suites are
-[TESTING.md](TESTING.md)'s, and reading a captured run is [MONITORING.md](MONITORING.md)'s.
+**Local delta —** call the Skill tool with `run` for the generic launch-and-drive flow;
+everything below is this repository's delta and wins where the two disagree. What each
+command *does* is `taskmgr <command> --help` and [user-guide/](user-guide/); the automated
+suites are [TESTING.md](TESTING.md)'s, and reading a captured run is
+[MONITORING.md](MONITORING.md)'s.
 
 Tracker work is outside this file: filing, updating and closing this project's own
 issues uses the installed `taskmgr` against the real `task-manager` store, which the
@@ -19,8 +20,8 @@ go build -o bin/taskmgr ./cmd/taskmgr   # then invoke ./bin/taskmgr
 mise run taskmgr -- ready               # builds first, then runs in YOUR shell's directory
 ```
 
-`mise run taskmgr` is the one that respects where you are standing; a plain `mise run`
-task executes at the project root, which is the wrong store for a reproduction.
+Every other `mise run` task runs at the project root, which is the wrong store for a
+reproduction.
 
 ## Point every run at a scratch store first
 
@@ -53,15 +54,14 @@ directory resolves to.
    fixture is a few commands, and the state is inspectable with `cat` between steps.
 3. Replay the exact invocation, flags included. `--json` is the stable surface; the human
    table is not.
-4. Read the exit code and stderr together: every error is `taskmgr: <message>` on stderr
-   with an empty stdout and exit `1`. `TASKMGR_LOG=debug` adds structured records on the
-   same stream ([MONITORING.md](MONITORING.md)), and `--json` on stdout stays clean of both.
+4. Read the exit code and stderr together: an error is `taskmgr: <message>` on stderr at
+   exit `1`; under `--json` a hook denial prints the `hook_denied` object on stdout
+   instead. `TASKMGR_LOG=debug` adds structured records on stderr
+   ([MONITORING.md](MONITORING.md)).
 
 ## Drive a hook by hand
 
-A hook is the only path that runs code this repository did not write, so it is the one
-reproduction with a moving part. A hook lives in a package, so write one into the scratch
-store, point the store at it, then trigger the transition:
+Write a package into the scratch store, add it, then trigger the transition:
 
 ```bash
 mkdir -p "$scratch/.tasks/packages/probe"
@@ -81,5 +81,5 @@ EOF
 The denial names the hook `pkg:probe:probe`, so a reproduction that spans several
 packages still says which one refused.
 
-A write that hangs is a pre-hook running: it holds the store lock until
-`hook_timeout` ends it.
+A write that hangs is a pre-hook holding the store lock; read the `hook` record
+([MONITORING.md § Hook timing](MONITORING.md#hook-timing)).
