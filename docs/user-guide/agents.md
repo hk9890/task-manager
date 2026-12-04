@@ -57,7 +57,7 @@ taskmgr guide --list             # every topic as data (--json for JSON)
 - **Exit `0` on success, `1` on any error.** The message goes to stderr prefixed
   `taskmgr: `, and stdout stays empty — so a failed command never leaves half a JSON
   document to parse. The exception is a hook denial under `--json`: it prints a
-  `hook_denied` object on stdout and no stderr line
+  `hook_denied` object on stdout and no `taskmgr: ` line
   ([Hooks](hooks.md#a-worked-example)).
 - **Logs never mix into output.** `TASKMGR_LOG=debug` writes structured records to stderr;
   stdout stays clean.

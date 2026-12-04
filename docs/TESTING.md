@@ -5,15 +5,15 @@ map of the layers: [implementation/TESTING-STRATEGY.md](implementation/TESTING-S
 the rules are below.
 
 ```bash
-mise run fmt               # rewrite formatting; the gates run fmt:check, which only reports
+mise run fmt                # rewrite formatting; the gates run fmt:check, which only reports
 mise run vet
 mise run lint
-mise run test
-mise run test:integration
-mise run test:all
-mise run check:docs        # the doc gate (docs/DOCUMENTING.md)
-mise run quality           # pre-commit
-mise run quality:full      # pre-handoff
+mise run test               # L1 + L2, both modules
+mise run test:integration   # L3 + L4 (integration build tag), both modules
+mise run test:all           # test + test:integration
+mise run check:docs         # the doc gate (docs/DOCUMENTING.md)
+mise run quality            # pre-commit: fmt:check, vet, lint, check:docs, L1/L2, build:all, fuzz seeds
+mise run quality:full       # pre-handoff: quality + L3/L4
 ```
 
 `make` fallback: `make test` (both modules), `make test-sdk` / `make test-cli` for

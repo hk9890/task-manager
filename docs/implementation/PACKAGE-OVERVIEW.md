@@ -59,8 +59,9 @@ tables. List them with `rg --files sdk/tasks --max-depth 1 -g '*.go' -g '!*_test
    them are in `list.go`.
 3. **`cmd` reaches a store's files, the registry and the per-user config only
    through `sdk/tasks`.** It reads input files itself (`--from`, `--file`,
-   `--description-file`) and installs package repositories itself
-   (`taskmgr package repo add`).
+   `--description-file`), and the `taskmgr package repo` commands run git and
+   touch the package directory themselves: `add` clones, `update` pulls, and
+   `list` reads each repository's remote URL.
 4. **`internal/query` must not import `tasks`** (import cycle); it evaluates over `Row`.
 5. **Single writer:** every mutation runs through `Store` under the `vfs` lock;
    writes are atomic except where [ARCHITECTURE-SPEC §6](../specs/ARCHITECTURE-SPEC.md#6-write-path)

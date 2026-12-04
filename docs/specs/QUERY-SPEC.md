@@ -82,7 +82,8 @@ operator a field does not support is a parse error (§4).
   is a legal `priority` literal; only `0`–`4` are storable, so an out-of-range bound
   simply matches all or none (`priority < 5` matches every issue, `priority == 7`
   matches none) instead of erroring.
-- **`assignee` / `creator` / `agent` / `session`** — string matching as below.
+- **`assignee` / `creator` / `agent` / `session`** — `==` / `!=` are exact;
+  `~` is true iff the value contains the operand as a case-insensitive substring.
   `agent` and `session` hold the coding-agent provenance recorded at creation
   (TASK-STORAGE-SPEC §4.3). Both are empty on an issue a person filed directly, so
   `agent == ""` selects exactly those. Neither is an enum: the set of agents is

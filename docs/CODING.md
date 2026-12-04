@@ -36,7 +36,7 @@ the sentinel and the refs git leaves behind, never git's text.
 
 | Change | Goes in |
 |---|---|
-| CLI command / flag | `cmd/`, registered with `rootCmd.AddCommand` in its own file's `init()`; calls the SDK, never the FS, git or any store file. A selector every subcommand of a group reads is that group's own *persistent* flag (`configFlags` on `config`), which also makes it accept in both positions |
+| CLI command / flag | `cmd/`, registered with `rootCmd.AddCommand` in its own file's `init()`; calls the SDK, never the FS, git or any store file — except that it reads input files (`--from`, `--file`, `--description-file`), and `package repo add`/`update`/`list` run git and touch the package directory. A selector every subcommand of a group reads is that group's own *persistent* flag (`configFlags` on `config`), which also makes it accept in both positions |
 | Stored field / store behaviour | `sdk/tasks` (`model`/`frontmatter`/`validate`/`store`) |
 | Filter-expression language | `sdk/tasks/internal/query` (pure; no `os`, no `tasks` import) |
 | Any disk operation | `sdk/tasks/internal/vfs` (the seam) — never inline `os` elsewhere |

@@ -270,10 +270,16 @@ Refuse to close an epic that still has open children:
 ```sh
 #!/bin/sh
 # epic-policy/hooks/epic-children.sh — pre-close
-open=$(taskmgr list --json \
-  -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"" | jq length)
+children=$(taskmgr list --json \
+  -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"") ||
+  { echo "cannot list the epic's children" >&2; exit 1; }
+open=$(printf '%s' "$children" | jq length)
 [ "$open" -eq 0 ] || { echo "epic still has $open open children" >&2; exit 1; }
 ```
+
+The hook finds the store from its working directory. If the project directory is gone,
+`taskmgr list` does not find this store. When it fails, the hook denies with a message
+that says so.
 
 ```yaml
 # epic-policy/taskmgr-package.yaml

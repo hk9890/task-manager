@@ -32,7 +32,7 @@ func DerivePrefix(path string) string                            // project path
 type Option func(*Store)
 func WithLogger(l *slog.Logger) Option   // structured observability sink (MONITORING.md)
 func WithLockTimeout(d time.Duration) Option // bound a write's wait for the write lock (§7)
-func WithClock(now func() time.Time) Option  // stamps Created/Updated/Closed; nil keeps the wall clock
+func WithClock(now func() time.Time) Option  // stamps issue and comment times; nil leaves the clock unchanged
 ```
 
 Package-level constants naming the on-disk layout (TASK-STORAGE-SPEC §2), so a
@@ -151,8 +151,9 @@ const FileExt        = ".md"         // the per-issue file extension
   see [MONITORING.md](../MONITORING.md)); without it the store is silent. The SDK does
   not read *logging* configuration — a front end maps `TASKMGR_LOG` to a level and
   injects the logger. (The SDK reads the environment — `HOME`, `TASKMGR_*`, the
-  hostname — only through the `internal/env` seam,
-  [ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §5, so it stays hermetically testable.)
+  hostname — only through the `internal/env` seam, and a hook or git child gets its
+  environment through the process seam, `internal/exec`
+  ([ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §5), so it stays hermetically testable.)
 
   `WithLockTimeout` bounds how long each write waits for the store write lock (§7);
   without it, or with `d <= 0`, a write waits without a limit, so a later
@@ -425,7 +426,8 @@ front end can call it as often as it redraws.
   URL, not its push URL, where the two differ.
 - **`SetUp`** is a `.git` in `stores/` and a recorded remote. An init that stopped
   before its remote, or a `stores/` under git before any init, makes every publish
-  fail and is not set up.
+  fail and is not set up. A machine set up before the record existed shows
+  `SetUp == false` until its next successful publish records.
 - **`Running`, `RunningPID`, `RunningSince`** come from `.publish.lock` (below). Empty
   content means no publish runs, and no lock is tried. Content is tried with the lock,
   without waiting, because a holder killed before it emptied the file leaves content

@@ -625,12 +625,16 @@ reading them must treat "no agent" as the ordinary case rather than a defect.
 
 **Derived relationships (`blocks`, `children`) are not included** — they need a store
 scan and most hooks don't use them. A hook that does can query the store itself: its
-`cwd` is the project root, so `taskmgr` on `PATH` resolves the same store. For example,
-to refuse closing an epic with open children:
+`cwd` is the project root, so `taskmgr` on `PATH` resolves the same store. Under the
+§3.2 fallback the `cwd` is the data directory, from which resolution does not reach
+this store, so the hook must handle a failed `taskmgr`. For example, to refuse closing
+an epic with open children:
 
 ```sh
-open_children=$(taskmgr list --json \
-  -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"" | jq length)
+children=$(taskmgr list --json \
+  -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"") ||
+  { echo "cannot list the epic's children" >&2; exit 1; }
+open_children=$(printf '%s' "$children" | jq length)
 [ "$open_children" -eq 0 ] || { echo "epic has $open_children open children" >&2; exit 1; }
 ```
 
@@ -691,8 +695,9 @@ a structured verdict.
   returned together, even when the overall result is *allow*.
 - **First deny wins.** The pre-chain stops at the first denying hook (§4); that hook's
   reason is the denial reason. Hints gathered before it are still surfaced.
-- **CLI.** Hints, warnings and the `hook_denied` error shape are
-  [CLI-SPEC §6](CLI-SPEC.md#6-json-output-shapes)'s.
+- **CLI.** In human mode, hints and post-hook warnings print on stderr as `hint: ` and
+  `warning: ` lines, so stdout stays clean. The `--json` fields and the `hook_denied`
+  error shape are [CLI-SPEC §6](CLI-SPEC.md#6-json-output-shapes)'s.
 - **SDK.** A typed error on denial (event, hook id, exit code, reason); hints and
   post-hook warnings are returned to the caller on success.
 

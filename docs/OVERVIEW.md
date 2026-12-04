@@ -30,9 +30,13 @@ github.com/hk9890/task-manager     root module — the taskmgr CLI (cobra)
 
 ## Key concepts
 
-The invariants a design has to respect are
-[ARCHITECTURE-SPEC §7](specs/ARCHITECTURE-SPEC.md#7-core-invariants) and the records in
-[decisions/](decisions/).
+- The engine is a pure core and an imperative shell over three seams: disk, process,
+  environment — [ARCHITECTURE-SPEC §5](specs/ARCHITECTURE-SPEC.md#5-the-engine).
+- Ready and blocked come from the `blocked_by` graph, not from the `status` field —
+  [TASK-STORAGE-SPEC §9](specs/TASK-STORAGE-SPEC.md#9-ready--blocked-semantics).
+- The invariants a design has to respect are
+  [ARCHITECTURE-SPEC §7](specs/ARCHITECTURE-SPEC.md#7-core-invariants) and the records
+  in [decisions/](decisions/).
 
 ## Specifications
 

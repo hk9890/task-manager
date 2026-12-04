@@ -130,5 +130,7 @@ into `closed/`, which git records as a rename, so history survives.
 - **Merge conflicts are per-issue.** Two branches editing different issues touch different
   files. There is no shared index or counter file to collide on.
 - **`taskmgr` should be the only writer.** It validates every field and takes a lock before
-  writing, so nothing malformed or half-written lands. Edit a file by hand only if you
-  keep its `id` equal to its filename; a mismatch will not load.
+  writing, so nothing malformed or half-written lands. If you edit a file by hand, keep
+  its YAML valid: one file that does not parse makes every `list`, `ready` and `blocked`
+  in the store fail. Keep its `id` equal to its filename too. Nothing checks this: `list`
+  shows the `id`, but a command given that `id` does not find the file.
