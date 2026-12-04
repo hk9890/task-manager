@@ -55,7 +55,8 @@ nil. Coverage says where to look; the assertion is still the work.
 - Tests sit next to the code (`sdk/tasks/*_test.go`).
 - Fixtures: `sdk/tasks/internal/storetest` — `.Mem()` for L2, `.TempDir(t)` for L3,
   `.NewRawFixture(t, root)` to write raw bytes into a `.tasks/` tree (malformed
-  frontmatter, a hand-seeded `closed/` entry). Never hand-roll a real `.tasks/`:
+  frontmatter, a hand-seeded `closed/` entry), and `.RawInto(t, s, fs)` to write them
+  into a store on `vfs.Mem`. Never hand-roll a real `.tasks/`:
   the raw fixture is what you reach for instead. `cmd/` tests can't import it;
   they use the public `Store` API, or the built binary at L4.
 - **Deterministic time:** `Store.now` inside package `tasks`, `tasks.WithClock`
@@ -91,7 +92,8 @@ nil. Coverage says where to look; the assertion is still the work.
   `//go:build integration`. The spec conformance suites
   (`spec_*_conformance_test.go`) fork the binary under their own name.
   `TestTestLayout_ForkingTestsFollowConventions` (`cmd/test_layout_test.go`) fails
-  on a tagged file that holds a test under any other name.
+  on a tagged file that holds a test under any other name, and on an untagged
+  `*_cli_test.go` file.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`.
 - **Durability:** assert the parent-directory fsync through the `fsyncDirFn` seam

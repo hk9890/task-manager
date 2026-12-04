@@ -22,15 +22,17 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
 // TestTestLayout_ForkingTestsFollowConventions enforces the cmd/ half of the
 // test-layer file rules of docs/TESTING.md § Conventions: a file that builds
-// only with the integration tag and holds a test is named *_cli_test.go, or
-// spec_*_conformance_test.go for a spec conformance suite. A tagged file with no
-// test, such as a helper, may have any name.
+// only with the integration tag and holds a test, benchmark or fuzz target is
+// named *_cli_test.go, or spec_*_conformance_test.go for a spec conformance
+// suite, and a *_cli_test.go file carries the tag. A tagged file with no test,
+// such as a helper, may have any name.
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	files, err := filepath.Glob("*_test.go")
@@ -45,7 +47,11 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !integrationOnly || strings.HasSuffix(name, "_cli_test.go") || isSpecConformanceSuite(name) {
+		forkName := strings.HasSuffix(name, "_cli_test.go") || isSpecConformanceSuite(name)
+		if !integrationOnly && strings.HasSuffix(name, "_cli_test.go") {
+			t.Errorf("cmd/%s is named *_cli_test.go but builds without the integration tag (%s)", name, rule)
+		}
+		if !integrationOnly || forkName {
 			continue
 		}
 		hasTest, err := declaresTest(name)
@@ -77,14 +83,19 @@ func buildsOnlyWithIntegrationTag(path string) (bool, error) {
 	return inWith && !inWithout, err
 }
 
-// declaresTest reports whether the file declares a top-level func Test*.
+// testFuncRE matches the names go test runs: Test, Benchmark or Fuzz, then
+// nothing or a character that is not a lowercase letter.
+var testFuncRE = regexp.MustCompile(`^(Test|Benchmark|Fuzz)([^a-z]|$)`)
+
+// declaresTest reports whether the file declares a function go test runs.
+// TestMain is not one.
 func declaresTest(path string) (bool, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 	if err != nil {
 		return false, err
 	}
 	for _, decl := range f.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name != "TestMain" && testFuncRE.MatchString(fn.Name.Name) {
 			return true, nil
 		}
 	}

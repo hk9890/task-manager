@@ -22,11 +22,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
-// TestUserGuide_NamesOnlyRealFlags fails if docs/user-guide or README.md names a
-// taskmgr flag no command in the live tree defines. A reader copies these
-// examples, so a renamed or removed flag leaves a command that fails.
+// TestUserGuide_NamesOnlyRealFlags fails if docs/user-guide or README.md gives a
+// taskmgr command a flag that command does not define, or names a flag no
+// command defines. A reader copies these examples, so a renamed or removed flag
+// leaves a command that fails.
 func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join("..", "docs", "user-guide", "*.md"))
 	if err != nil {
@@ -34,7 +37,19 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 	}
 	paths = append(paths, filepath.Join("..", "README.md"))
 
+	subcommands := make(map[string]bool)
+	for _, c := range rootCmd.Commands() {
+		subcommands[c.Name()] = true
+		for _, alias := range c.Aliases {
+			subcommands[alias] = true
+		}
+	}
 	defined := definedFlags()
+	// Examples a page shows failing on purpose, by file and command words.
+	failsOnPurpose := map[string]bool{
+		"docs/user-guide/queries.md: list --all --status open --type bug": true,
+	}
+
 	checked := 0
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
@@ -42,10 +57,28 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 		name := filepath.ToSlash(strings.TrimPrefix(path, ".."+string(filepath.Separator)))
-		for _, f := range taskmgrFlagsIn(string(data)) {
-			checked++
-			if !defined[f.name] {
-				t.Errorf("%s:%d names --%s, which no taskmgr command defines — fix the doc or the flag", name, f.line, f.name)
+		for _, use := range taskmgrUsesIn(string(data), subcommands) {
+			if use.args == nil {
+				checked++
+				if !defined[use.flag] {
+					t.Errorf("%s:%d names --%s, which no taskmgr command defines — fix the doc or the flag", name, use.line, use.flag)
+				}
+				continue
+			}
+			flags := longFlags(use.args)
+			if len(flags) == 0 || strings.HasPrefix(use.args[0], "<") || failsOnPurpose[name+": "+strings.Join(use.args, " ")] {
+				continue
+			}
+			c, _, err := rootCmd.Find(use.args)
+			if err != nil || c == rootCmd {
+				t.Errorf("%s:%d runs taskmgr %s, which names no command — fix the doc", name, use.line, strings.Join(use.args, " "))
+				continue
+			}
+			for _, flag := range flags {
+				checked++
+				if !definesFlag(c, flag) {
+					t.Errorf("%s:%d gives %q the flag --%s, which it does not define — fix the doc or the flag", name, use.line, c.CommandPath(), flag)
+				}
 			}
 		}
 	}
@@ -54,69 +87,164 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 	}
 }
 
-// docFlag is one flag a doc names, by name without dashes and 1-based line.
-type docFlag struct {
-	name string
+// definesFlag reports whether c accepts --name, its own flags and the ones it
+// inherits included.
+func definesFlag(c *cobra.Command, name string) bool {
+	c.InitDefaultHelpFlag()
+	return c.LocalFlags().Lookup(name) != nil || c.InheritedFlags().Lookup(name) != nil
+}
+
+var flagNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]+$`)
+
+// longFlags returns the names of the --flags among args, up to a bare "--".
+func longFlags(args []string) []string {
+	var out []string
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		name, ok := strings.CutPrefix(a, "--")
+		if !ok {
+			continue
+		}
+		name, _, _ = strings.Cut(name, "=")
+		if flagNameRE.MatchString(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// docUse is one taskmgr use a doc shows, at its 1-based line: a command with
+// its words after `taskmgr` in args, or, with args nil, a lone --flag in a
+// prose code span.
+type docUse struct {
 	line int
+	args []string
+	flag string
 }
 
 var (
-	codeFenceRE = regexp.MustCompile("^\\s*(```|~~~)")
+	codeFenceRE = regexp.MustCompile("^\\s*(`{3,}|~{3,})")
 	codeSpanRE  = regexp.MustCompile("`([^`]+)`")
+	envAssignRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 )
 
-// taskmgrFlagsIn returns the flags a Markdown text names as taskmgr flags: those
-// after `taskmgr ` on a line of a code block (and its `\` continuation lines),
-// those after `taskmgr ` in a code span, and a code span that starts with a flag.
-// A flag after a pipe, `;`, `&&` or `)` belongs to another program and is not
-// returned, nor is a flag of a line or span that does not run taskmgr.
-func taskmgrFlagsIn(text string) []docFlag {
-	var out []docFlag
-	add := func(segment string, line int) {
-		for _, m := range guideFlagRE.FindAllString(segment, -1) {
-			out = append(out, docFlag{name: strings.TrimPrefix(m, "--"), line: line})
-		}
-	}
-
-	inFence, continued := false, false
-	for i, line := range strings.Split(text, "\n") {
+// taskmgrUsesIn returns the taskmgr uses a Markdown text shows. In a code block
+// a command is taskmgr where `taskmgr` is its first word; a line that ends in
+// `\` continues on the next. In prose a code span is a taskmgr command where
+// its first word is `taskmgr` or one of subcommands, and a span that starts
+// with `--` names lone flags.
+func taskmgrUsesIn(text string, subcommands map[string]bool) []docUse {
+	var out []docUse
+	lines := strings.Split(text, "\n")
+	fence := ""
+	for i := 0; i < len(lines); i++ {
 		n := i + 1
-		if codeFenceRE.MatchString(line) {
-			inFence, continued = !inFence, false
+		line := lines[i]
+		if m := codeFenceRE.FindStringSubmatch(line); m != nil {
+			// A fence closes only on a run of its own character, at least as long.
+			trimmed := strings.TrimSpace(line)
+			switch {
+			case fence == "":
+				fence = m[1]
+			case strings.Trim(trimmed, fence[:1]) == "" && len(trimmed) >= len(fence):
+				fence = ""
+			}
 			continue
 		}
-		if inFence {
-			segment, ok := line, continued
-			if at := strings.Index(line, "taskmgr "); at >= 0 {
-				segment, ok = line[at:], true
+		if fence != "" {
+			for strings.HasSuffix(line, `\`) && i+1 < len(lines) {
+				i++
+				line = strings.TrimSuffix(line, `\`) + " " + lines[i]
 			}
-			if !ok {
-				continue
+			for _, words := range shellCommands(line) {
+				if len(words) > 0 && words[0] == "taskmgr" {
+					out = append(out, docUse{line: n, args: words[1:]})
+				}
 			}
-			command, cut := taskmgrCommand(segment)
-			add(command, n)
-			continued = !cut && strings.HasSuffix(strings.TrimSpace(command), `\`)
 			continue
 		}
 		for _, m := range codeSpanRE.FindAllStringSubmatch(line, -1) {
 			span := m[1]
-			switch {
-			case strings.HasPrefix(span, "taskmgr "):
-				command, _ := taskmgrCommand(span)
-				add(command, n)
-			case strings.HasPrefix(span, "--"):
-				add(guideFlagRE.FindString(span), n)
+			if strings.HasPrefix(span, "--") {
+				for _, flag := range longFlags(strings.Fields(span)) {
+					out = append(out, docUse{line: n, flag: flag})
+				}
+				continue
+			}
+			for _, words := range shellCommands(span) {
+				switch {
+				case len(words) == 0:
+				case words[0] == "taskmgr":
+					out = append(out, docUse{line: n, args: words[1:]})
+				case subcommands[words[0]]:
+					out = append(out, docUse{line: n, args: words})
+				}
 			}
 		}
 	}
 	return out
 }
 
-// taskmgrCommand returns segment up to the first pipe, `;`, `&&` or `)`, and
-// whether it cut anything off.
-func taskmgrCommand(segment string) (string, bool) {
-	if end := strings.IndexAny(segment, "|;&)"); end >= 0 {
-		return segment[:end], true
+// shellCommands splits one shell line into its simple commands, each as its
+// words with quotes removed. A command ends at an unquoted `|`, `&`, `;`, `(`,
+// `)` or `$(`; a `#` that starts a word ends the line. A leading `$ ` prompt and
+// leading VAR=value assignments are dropped from each command.
+func shellCommands(line string) [][]string {
+	var (
+		commands [][]string
+		words    []string
+		word     strings.Builder
+		inWord   bool
+		quote    rune
+	)
+	endWord := func() {
+		if inWord {
+			words = append(words, word.String())
+			word.Reset()
+			inWord = false
+		}
 	}
-	return segment, false
+	endCommand := func() {
+		endWord()
+		for len(words) > 0 && (words[0] == "$" || envAssignRE.MatchString(words[0])) {
+			words = words[1:]
+		}
+		if len(words) > 0 {
+			commands = append(commands, words)
+		}
+		words = nil
+	}
+	runes := []rune(line)
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				word.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			endWord()
+		case r == '#' && !inWord:
+			endCommand()
+			return commands
+		case r == '&' && i > 0 && (runes[i-1] == '>' || runes[i-1] == '<'):
+			word.WriteRune(r) // a redirection such as 2>&1
+		case strings.ContainsRune("|&;()", r):
+			endCommand()
+		case r == '$' && i+1 < len(runes) && runes[i+1] == '(':
+			endCommand()
+			i++
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	endCommand()
+	return commands
 }

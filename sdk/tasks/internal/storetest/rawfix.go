@@ -71,6 +71,13 @@ func NewRawFixture(t *testing.T, root string) *RawFixture {
 	return &RawFixture{t: t, fs: fs, taskDir: taskDir}
 }
 
+// RawInto returns a RawFixture that writes raw files into the existing store s,
+// which is built on fs. It is how an L2 test on a vfs.Mem puts a store into a
+// state the API refuses to make.
+func RawInto(t *testing.T, s *tasks.Store, fs vfs.FS) *RawFixture {
+	return &RawFixture{t: t, fs: fs, taskDir: s.Dir()}
+}
+
 // WriteIssue writes raw bytes to .tasks/<name>. name must be a bare filename
 // (e.g. "tst-0001.md" or "closed/tst-0002.md"); no path traversal.
 func (rf *RawFixture) WriteIssue(name string, data []byte) {

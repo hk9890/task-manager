@@ -78,6 +78,12 @@ func AssertStoreInvariants(t testing.TB, s *tasks.Store, fs vfs.FS) {
 func storeInvariantViolations(s *tasks.Store, fs vfs.FS) ([]string, error) {
 	var out []string
 
+	// A filesystem that does not hold the store would read as an empty closed/
+	// and turn invariants 1 and 4 off without a sign.
+	if _, err := fs.Stat(s.Dir()); err != nil {
+		return nil, fmt.Errorf("the filesystem passed does not hold the store at %s: %w", s.Dir(), err)
+	}
+
 	// --- collect the hot (active) set via the public API --------------------
 	hotIssues, err := s.All()
 	if err != nil {

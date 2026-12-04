@@ -17,7 +17,6 @@
 package storetest
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,25 +33,27 @@ func TestInvariants_Mem_DetectsSplitBrain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InitWithVFS: %v", err)
 	}
-	for _, name := range []string{"tst-0001.md", "closed/tst-0001.md"} {
-		path := filepath.Join(s.Dir(), name)
-		if err := m.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		status := "open"
-		if filepath.Dir(name) == "closed" {
-			status = "closed"
-		}
-		if err := m.WriteAtomic(path, issueMD("tst-0001", status), 0o644); err != nil {
-			t.Fatalf("WriteAtomic %s: %v", path, err)
-		}
-	}
+	rf := RawInto(t, s, m)
+	rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
+	rf.WriteIssue("closed/tst-0001.md", issueMD("tst-0001", "closed"))
 
 	got, err := storeInvariantViolations(s, m)
 	if err != nil {
 		t.Fatalf("storeInvariantViolations: %v", err)
 	}
 	wantViolation(t, got, "invariant C1 violated")
+}
+
+// A filesystem that does not hold the store would read as an empty closed/ and
+// turn invariants 1 and 4 off without a sign; the checker must refuse it.
+func TestInvariants_WrongFS_IsAnError(t *testing.T) {
+	s, err := tasks.InitWithVFS("/", "tst", vfs.NewMem())
+	if err != nil {
+		t.Fatalf("InitWithVFS: %v", err)
+	}
+	if _, err := storeInvariantViolations(s, vfs.NewMem()); err == nil {
+		t.Error("storeInvariantViolations with a filesystem that lacks the store: got nil error")
+	}
 }
 
 // issueMD returns a well-formed issue .md. extra lines are appended into the
