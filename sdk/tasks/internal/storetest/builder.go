@@ -225,11 +225,9 @@ func (b *Builder) materialize(s *tasks.Store) {
 
 	// Pass 2: apply parent, blockers, and status for each issue.
 	for _, spec := range b.issues {
-		if len(spec.blockers) > 0 {
-			for _, blk := range spec.blockers {
-				if err := s.AddDep(spec.id, blk); err != nil {
-					b.t.Fatalf("storetest: AddDep(%q, %q): %v", spec.id, blk, err)
-				}
+		for _, blk := range spec.blockers {
+			if err := s.AddDep(spec.id, blk); err != nil {
+				b.t.Fatalf("storetest: AddDep(%q, %q): %v", spec.id, blk, err)
 			}
 		}
 		if spec.parent != "" {
@@ -252,7 +250,7 @@ func (b *Builder) materialize(s *tasks.Store) {
 		}
 	}
 
-	// Pass 3: add comments (AddComment now returns *Comment, not *Issue).
+	// Pass 3: add comments.
 	for _, cs := range b.comments {
 		if _, err := s.AddComment(cs.issueID, cs.by, cs.body); err != nil {
 			b.t.Fatalf("storetest: AddComment(%q): %v", cs.issueID, err)

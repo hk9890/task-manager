@@ -496,7 +496,6 @@ func guideCap(t tasks.GuideTopic) int {
 	return tasks.MaxGuideFragmentBytes
 }
 
-// guideFlags holds this command's own flags.
 var guideFlags struct{ list bool }
 
 // guideDTO is the --json shape of `guide`: the printed text, wrapped.

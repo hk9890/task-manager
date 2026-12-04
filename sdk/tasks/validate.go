@@ -132,48 +132,25 @@ func fieldViolations(iss *Issue) []*ValidationError {
 		add("closed", "closed issue must have a closed timestamp")
 	}
 
-	// assignee: 0-128 chars; single line; no control characters.
-	if len([]rune(iss.Assignee)) > maxAssigneeLen {
-		add("assignee", "must be at most %d characters, got %d", maxAssigneeLen, len([]rune(iss.Assignee)))
-	}
-	if strings.ContainsRune(iss.Assignee, '\n') {
-		add("assignee", "must be a single line (no newline characters)")
-	}
-	if hasControlChar(iss.Assignee) {
-		add("assignee", "must not contain control characters")
-	}
-
-	// creator: 0-128 chars; single line; no control characters.
-	if len([]rune(iss.Creator)) > maxCreatorLen {
-		add("creator", "must be at most %d characters, got %d", maxCreatorLen, len([]rune(iss.Creator)))
-	}
-	if strings.ContainsRune(iss.Creator, '\n') {
-		add("creator", "must be a single line (no newline characters)")
-	}
-	if hasControlChar(iss.Creator) {
-		add("creator", "must not contain control characters")
-	}
-
-	// agent: 0-128 chars; single line; no control characters.
-	if len([]rune(iss.Agent)) > maxAgentLen {
-		add("agent", "must be at most %d characters, got %d", maxAgentLen, len([]rune(iss.Agent)))
-	}
-	if strings.ContainsRune(iss.Agent, '\n') {
-		add("agent", "must be a single line (no newline characters)")
-	}
-	if hasControlChar(iss.Agent) {
-		add("agent", "must not contain control characters")
-	}
-
-	// session: 0-128 chars; single line; no control characters.
-	if len([]rune(iss.Session)) > maxSessionLen {
-		add("session", "must be at most %d characters, got %d", maxSessionLen, len([]rune(iss.Session)))
-	}
-	if strings.ContainsRune(iss.Session, '\n') {
-		add("session", "must be a single line (no newline characters)")
-	}
-	if hasControlChar(iss.Session) {
-		add("session", "must not contain control characters")
+	// assignee, creator, agent, session: 0-128 chars; single line; no control characters.
+	for _, f := range []struct {
+		name, value string
+		max         int
+	}{
+		{"assignee", iss.Assignee, maxAssigneeLen},
+		{"creator", iss.Creator, maxCreatorLen},
+		{"agent", iss.Agent, maxAgentLen},
+		{"session", iss.Session, maxSessionLen},
+	} {
+		if len([]rune(f.value)) > f.max {
+			add(f.name, "must be at most %d characters, got %d", f.max, len([]rune(f.value)))
+		}
+		if strings.ContainsRune(f.value, '\n') {
+			add(f.name, "must be a single line (no newline characters)")
+		}
+		if hasControlChar(f.value) {
+			add(f.name, "must not contain control characters")
+		}
 	}
 
 	// labels: 0-64 items; each 1-64 chars matching ^[a-z0-9][a-z0-9:._/-]*$; unique.
@@ -215,11 +192,8 @@ func fieldViolations(iss *Issue) []*ValidationError {
 	if iss.Parent == iss.ID {
 		add("parent", "issue cannot be its own parent")
 	}
-	for _, id := range iss.BlockedBy {
-		if id == iss.ID {
-			add("blocked_by", "issue cannot block itself")
-			break
-		}
+	if slices.Contains(iss.BlockedBy, iss.ID) {
+		add("blocked_by", "issue cannot block itself")
 	}
 	if slices.Contains(iss.Related, iss.ID) {
 		add("related", "issue cannot relate to itself")

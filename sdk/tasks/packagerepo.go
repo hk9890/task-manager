@@ -50,8 +50,7 @@ type PackageRepo struct {
 // PackageReposDir returns <home>/packages, the directory the installed package
 // repositories live in.
 func PackageReposDir() (string, error) {
-	e := env.NewOS()
-	home, err := taskmgrHome(e)
+	home, err := taskmgrHome(env.NewOS())
 	if err != nil {
 		return "", err
 	}

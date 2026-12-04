@@ -31,7 +31,7 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
-// out and errOut are where command output goes. They are the process's own
+// stdout and stderr are where command output goes. They are the process's own
 // streams for a real invocation and whatever Run was handed for an in-process
 // one; see setOutput in root.go. Command code writes through these rather than
 // naming os.Stdout directly, which is what makes output assertable without
@@ -138,16 +138,8 @@ const (
 
 // edgeResultDTO is the --json shape of the four edge commands: `dep add`,
 // `dep rm`, `rel add` and `rel rm`. commentDeleteDTO below is the fifth of the
-// same family, `comment rm`.
-//
-// These five printed an inline map[string]string with three different key
-// vocabularies — "dependent"/"blocker" for one pair, "a"/"b" for the other, and
-// an "op" that read "add"/"rm" while the log records for the identical
-// operations read "dep_add"/"dep_remove". None of the shapes appeared in
-// CLI-SPEC §6 and no test covered them, so nothing held the keys in place: a
-// rename during ordinary work would have changed a released command's output
-// with nothing to report it. The op values below are the log's own constants
-// (log.go), so one operation now has one name across the JSON and the records.
+// same family, `comment rm`. The op values are the log's own constants (log.go),
+// so one operation has one name across the JSON and the records.
 //
 // The edge is named "from"/"to" for both pairs. A dependency reads from the
 // dependent to its blocker; a related link is stored on "from" and derived on
@@ -267,8 +259,6 @@ func toDetailDTO(store string, d *tasks.Detail) detailDTO {
 	}
 	return out
 }
-
-// --- human-readable rendering ---
 
 // printIssueTable renders a compact one-line-per-issue table.
 func printIssueTable(issues []*tasks.Issue) {
@@ -409,7 +399,7 @@ func printBody(d *tasks.Detail, full bool) {
 	_, _ = fmt.Fprintf(stdout, "\n%s\n", truncateRunes(body, showBodyLimit))
 	where := "--fields description or --json for the full body"
 	if d.BodyExternal {
-		where = fmt.Sprintf("full content in %s/%s, or --fields description, or --json", "content", d.ID)
+		where = fmt.Sprintf("full content in content/%s, or --fields description, or --json", d.ID)
 	}
 	_, _ = fmt.Fprintf(stdout, "\n[body is %d bytes; showing the first %d — %s]\n", len(body), showBodyLimit, where)
 }

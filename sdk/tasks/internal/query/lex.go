@@ -85,7 +85,6 @@ func tokenize(src string) ([]token, *ParseError) {
 
 // next reads the next token from l.src at l.pos.
 func (l *lexer) next() token {
-	// Skip whitespace.
 	for l.pos < len(l.src) && isWhitespace(l.src[l.pos]) {
 		l.pos++
 	}

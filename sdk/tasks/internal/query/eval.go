@@ -16,25 +16,14 @@
 
 package query
 
-// eval.go — Row interface, Predicate interface, and Compile function.
-//
-// Compile parses a filter expression (QUERY-SPEC.md §1) and returns a
-// Predicate that can be evaluated against any Row. The internal/query package
-// is PURE: no os, no vfs, no tasks import. The tasks package adapts
-// *tasks.Issue → Row and uses Compile from here.
-//
-// Interface summary:
-//
-//	type Row interface { Field(name string) (Value, bool); Ready() bool; Blocked() bool }
-//	type Predicate interface { Match(row Row) bool }
-//	func Compile(expr string) (*Compiled, error)  // *ParseError on malformed
+// The internal/query package is PURE: no os, no vfs, no tasks import. The
+// tasks package adapts *tasks.Issue → Row and uses Compile from here.
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
-
-// ---- additional Value type (for label sets) ---------------------------------
 
 // StringSetValue represents the set of labels on an issue. The Row
 // implementation for the tasks package populates this type for the "label"
@@ -45,8 +34,6 @@ type StringSetValue struct {
 }
 
 func (*StringSetValue) valueMarker() {}
-
-// ---- Row interface ----------------------------------------------------------
 
 // Row is an abstract view of a single issue used during predicate evaluation.
 // It is the only interface the evaluator calls; the tasks package adapts
@@ -74,16 +61,12 @@ type Row interface {
 	Blocked() bool
 }
 
-// ---- Predicate interface ---------------------------------------------------
-
 // Predicate is a compiled filter expression that can be evaluated against a
 // Row. The always-true predicate (empty expression) always returns true.
 type Predicate interface {
 	// Match returns true if the Row satisfies the predicate.
 	Match(row Row) bool
 }
-
-// ---- Compile ---------------------------------------------------------------
 
 // Compile parses the filter expression and returns a *Compiled ready to
 // evaluate against Row values. An empty or whitespace-only expression compiles
@@ -103,8 +86,6 @@ func Compile(expr string) (*Compiled, error) {
 		NeedsText:   nodeReferencesText(node),
 	}, nil
 }
-
-// ---- compiled predicate implementation -------------------------------------
 
 // Compiled is a parsed filter expression: the predicate, plus the scope facts
 // the caller must know before it decides what to read.
@@ -189,10 +170,8 @@ func evalCmp(n *CmpNode, row Row) bool {
 		return evalTextField(n, row)
 	case "priority":
 		return evalIntField(n, row)
-	case "created", "updated":
-		return evalDateField(n, row, false)
-	case "closed":
-		return evalDateField(n, row, true)
+	case "created", "updated", "closed":
+		return evalDateField(n, row)
 	}
 	// Unknown field — include conservatively.
 	return true
@@ -248,19 +227,9 @@ func evalLabelField(n *CmpNode, row Row) bool {
 	}
 	switch n.Op {
 	case "==":
-		for _, m := range members {
-			if m == sv.S {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(members, sv.S)
 	case "!=":
-		for _, m := range members {
-			if m == sv.S {
-				return false
-			}
-		}
-		return true
+		return !slices.Contains(members, sv.S)
 	case "~":
 		lower := strings.ToLower(sv.S)
 		for _, m := range members {
@@ -339,15 +308,14 @@ func cmpInt(a int, op string, b int) bool {
 //   - "created" / "updated": if the field is absent or the time is zero, every
 //     ordering comparison (==, !=, <, <=, >, >=) returns false. A missing
 //     created/updated has no value to satisfy any bound. This is consistent with
-//     how the closed field handles absence. (closedIsSpecial=false path)
-func evalDateField(n *CmpNode, row Row, closedIsSpecial bool) bool {
+//     how the closed field handles absence.
+func evalDateField(n *CmpNode, row Row) bool {
 	dv, ok := n.Value.(*DateValue)
 	if !ok {
 		return true
 	}
 	fieldVal, present := row.Field(n.Field)
 	if !present {
-		// Absent field: no value can satisfy any comparison → false.
 		return false
 	}
 	fv, ok := fieldVal.(*DateValue)
@@ -355,7 +323,6 @@ func evalDateField(n *CmpNode, row Row, closedIsSpecial bool) bool {
 		return false
 	}
 	if fv.T.IsZero() {
-		// Zero time is treated as "not set" → false for all comparisons.
 		return false
 	}
 	return cmpTime(fv.T, n.Op, dv.T)

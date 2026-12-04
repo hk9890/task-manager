@@ -110,9 +110,7 @@ func Execute() {
 // and returns the exit code the process would use: 0 on success, 1 on any
 // failure. A nil args is the empty argument list, not the process's own.
 //
-// This is the entry point tests use. Asserting on output previously meant
-// `go build` plus a fork, which is why 120 of the CLI's 121 tests sat behind the
-// integration tag and its pure helpers had no tests at all.
+// This is the entry point tests use.
 //
 // Run is NOT safe for concurrent use within one process: the command tree and
 // the output writers are package-level state, reset per invocation rather than
