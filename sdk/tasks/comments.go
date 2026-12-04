@@ -19,11 +19,6 @@ package tasks
 // comments.go — the comment log: the public *Store methods and the sidecar
 // append/read/resolve primitives underneath them.
 //
-// The four methods lived in store.go, while ARCHITECTURE-SPEC §5's file table
-// named this file as the owner of the comment sidecar — so the table and the
-// code disagreed, and store.go carried a sixth responsibility it was not
-// credited with. The methods sit here now, next to the primitives they drive.
-//
 // The comment sidecar is an append-only multi-document YAML stream stored at
 // .tasks/comments/<id>.yml. Each YAML document represents one comment
 // (original, edit revision, or tombstone). No prior document is ever rewritten.
@@ -134,7 +129,6 @@ func marshalCommentDoc(c Comment) []byte {
 	}
 	_ = enc.Close()
 
-	// Prepend the document separator.
 	out := make([]byte, 0, len(docSeparator)+buf.Len())
 	out = append(out, []byte(docSeparator)...)
 	out = append(out, buf.Bytes()...)
@@ -150,8 +144,7 @@ func appendCommentDoc(fs vfs.FS, path string, c Comment) error {
 	if err := fs.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("comments dir: %w", err)
 	}
-	data := marshalCommentDoc(c)
-	return fs.Append(path, data, 0o644)
+	return fs.Append(path, marshalCommentDoc(c), 0o644)
 }
 
 // readCommentStream reads the sidecar at path and returns all comment
@@ -185,7 +178,6 @@ func parseCommentStream(data []byte) ([]Comment, error) {
 		if err := yaml.Unmarshal([]byte(part), &d); err != nil {
 			return nil, fmt.Errorf("parse comment document: %w", err)
 		}
-		// Parse the created timestamp.
 		created, tsErr := parseTimestamp(d.Created)
 		if tsErr != nil {
 			return nil, fmt.Errorf("comment %s: bad created timestamp %q: %w", d.ID, d.Created, tsErr)
@@ -737,7 +729,6 @@ func (s *Store) EditComment(id, commentID string, by Actor, body string) (*Comme
 			return err
 		}
 
-		// Validate that the target comment exists.
 		if err := s.requireReplaceTarget(sidecarPath, commentID); err != nil {
 			return err
 		}

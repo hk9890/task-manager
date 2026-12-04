@@ -26,9 +26,6 @@ That creates the store under `~/.taskmgr/stores/my-project/` and records, in a r
 that this project directory is tracked by it. Afterwards `taskmgr` works exactly as before
 from inside the project — the store is just somewhere else.
 
-A central store is byte-for-byte an ordinary store. Nothing about the files or the commands
-changes; only where the directory sits.
-
 ## How a directory picks its store
 
 In order:
@@ -61,14 +58,13 @@ select. Both are what a half-finished move leaves behind.
 
 A health is read from the store directory. If `store list` cannot read one — a
 permission it was refused, say — the row is `broken` and the reason is printed under the
-table (`detail` in `--json`); every other store is still listed. It is never `dangling`:
-a directory it was refused is not a directory that is gone, and only one of the two is
-repaired by deleting the entry.
+table (`detail` in `--json`); every other store is still listed. Fix the permission; do
+not delete the entry, because the store is still there.
 
 ## Working on another project's store
 
-`--store-name` is not only the tie-breaker above. It works on every command, read and write
-alike, so any registered store answers from anywhere.
+`--store-name` works on every command, read and write alike, so any registered store
+answers from anywhere.
 
 ```bash
 taskmgr store list                        # the names to choose from
@@ -79,11 +75,9 @@ taskmgr --store-name reports create --title "Export drops the BOM" --type bug
 Prefer it to `-C <path>`: it takes a name, not the other project's location. This is what
 lets an agent file a bug against a project it is not working in.
 
-Two things change once the store is not the one you are standing in:
-
-- **IDs belong to one store.** The prefix comes from the project directory name, so two
-  projects with the same directory name share one. `--json` output carries the store name
-  on every issue — keep the two together, and pass them together.
+- **IDs belong to one store.** The prefix defaults to the project directory name, so two
+  projects with the same directory name can share one. `--json` output carries the store name on every issue — keep
+  the two together, and pass them together.
 - **Hooks are the target project's.** A write runs the hooks configured in the store you
   named, with that project as the working directory, so a `create` can trigger checks in a
   repository you are not standing in ([Hooks](hooks.md)).
@@ -99,20 +93,12 @@ taskmgr store move --rename  --to new-name     # rename the central store here
 taskmgr store move --relink  --to my-project   # this directory is where that store's project moved to
 ```
 
-The store travels whole, `config.yaml` included, so the ID prefix and the list of hook
-packages survive and every existing ID stays valid.
+`--central` deletes the local `.tasks/` with no prompt; commit the removal yourself.
+`taskmgr store move --help` has the rest.
 
-Two things to know before promoting:
-
-- **The local `.tasks/` is gone afterwards.** There is no confirmation prompt, and nothing
-  touches git — committing the removal is yours to do.
-- **A package kept inside the store moves with it.** A hook that runs a script from its own
-  package keeps working, because the script is found relative to the package
-  ([Hooks](hooks.md)). A package named by name lives under your taskmgr home instead, so it
-  is per machine and unaffected either way.
-
-There is no `unlink` command. The registry is one short YAML file at
-`~/.taskmgr/mapping.yaml`; delete an entry by hand.
+There is no `unlink` command. The registry is one short YAML file,
+`<central_root>/mapping.yaml` (`~/.taskmgr/mapping.yaml` by default); delete an entry by
+hand.
 
 ## Configuration
 
@@ -141,7 +127,5 @@ The list of hook packages is a list rather than a value and has its own verbs,
 There is no home to create up front: everything has a built-in default, and the files are
 written only by a command that needs to persist central state.
 
-`$TASKMGR_DIR` is **rejected**, not ignored. It used to point at a store directory; a
-command fails outright if it is set, rather than quietly writing into whichever store the
-walk-up happened to find. Unset it, and name the store with `--store-name` or run from
-inside the project.
+`$TASKMGR_DIR` is rejected; see
+[Troubleshooting](troubleshooting.md#taskmgr_dir-is-set--but-is-no-longer-supported).

@@ -30,6 +30,7 @@
 package tasks
 
 import (
+	"bytes"
 	"fmt"
 
 	"go.yaml.in/yaml/v3"
@@ -220,7 +221,7 @@ func matchUseNode(oldNodes []*yaml.Node, used []bool, ref PackageRef) *yaml.Node
 }
 
 func encodeDoc(root *yaml.Node) ([]byte, error) {
-	var buf yamlBuffer
+	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(yamlIndent)
 	if err := enc.Encode(root); err != nil {
@@ -231,14 +232,3 @@ func encodeDoc(root *yaml.Node) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
-
-// yamlBuffer is a minimal io.Writer sink; bytes.Buffer would do, but the package
-// otherwise imports no bytes and this keeps the dependency surface flat.
-type yamlBuffer struct{ b []byte }
-
-func (w *yamlBuffer) Write(p []byte) (int, error) {
-	w.b = append(w.b, p...)
-	return len(p), nil
-}
-
-func (w *yamlBuffer) Bytes() []byte { return w.b }

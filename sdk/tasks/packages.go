@@ -523,7 +523,7 @@ func refShape(ref PackageRef) error {
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || strings.HasPrefix(clean, "../") {
 		return fmt.Errorf("use entry: path %q leaves the directory holding this config file; a package path must stay inside it (use `name:` for a package installed under the taskmgr home)", ref.Path)
 	}
-	if base := filepath.Base(filepath.Clean(path)); !validPackageName(base) {
+	if base := filepath.Base(clean); !validPackageName(base) {
 		return fmt.Errorf("use entry: path %q ends in %q, which is not a usable package name: the directory name is the package name", ref.Path, base)
 	}
 	return nil
@@ -619,9 +619,6 @@ func isAbsAnyPlatform(a0 string) bool {
 // clonePackageRefs copies a `use:` list so a caller editing the result cannot
 // reach the one a Store is already running with.
 func clonePackageRefs(refs []PackageRef) []PackageRef {
-	if refs == nil {
-		return nil
-	}
 	return append([]PackageRef(nil), refs...)
 }
 

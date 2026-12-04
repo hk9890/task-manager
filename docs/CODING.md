@@ -1,10 +1,6 @@
 # Coding
 
-Read [OVERVIEW.md](OVERVIEW.md) and the specs in `specs/` first. For the package
-map and the test layers, read
-[implementation/PACKAGE-OVERVIEW.md](implementation/PACKAGE-OVERVIEW.md) and
-[implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md); for the
-logging/observability design, see [MONITORING.md](MONITORING.md).
+What a change to this repository needs in order to work.
 
 ## Build & test
 
@@ -32,14 +28,15 @@ Code that runs git decides only on its exit status and on plumbing output (`rev-
 porcelain message: git translates them, and a new release may reword them. git's message
 goes into an error or a log record as text to pass on, never as a value to compare.
 Where only a message would tell a case apart, ask git a plumbing question instead, as
-`remoteDiverged` does in `sdk/tasks/publishrun.go`. A test against real git holds to the
-same rule: it asserts the sentinel and the refs git leaves behind, never git's text.
+the publish's divergence check does in `sdk/tasks/publishrun.go` (`ls-remote`, then
+`merge-base --is-ancestor`). A test against real git holds to the same rule: it asserts
+the sentinel and the refs git leaves behind, never git's text.
 
 ## Where changes go
 
 | Change | Goes in |
 |---|---|
-| CLI command / flag | `cmd/`, registered with `rootCmd.AddCommand` in its own file's `init()`; calls the SDK, never the FS, git or any store file. A selector every subcommand of a group reads is that group's own *persistent* flag (`configFlags` on `config`), which also makes it accept in both positions |
+| CLI command / flag | `cmd/`, registered with `rootCmd.AddCommand` in its own file's `init()`; calls the SDK, never the FS, git or any store file — except that it reads input files (`--from`, `--file`, `--description-file`), and `package repo add`/`update`/`list` run git and touch the package directory. A selector every subcommand of a group reads is that group's own *persistent* flag (`configFlags` on `config`), which also makes it accept in both positions |
 | Stored field / store behaviour | `sdk/tasks` (`model`/`frontmatter`/`validate`/`store`) |
 | Filter-expression language | `sdk/tasks/internal/query` (pure; no `os`, no `tasks` import) |
 | Any disk operation | `sdk/tasks/internal/vfs` (the seam) — never inline `os` elsewhere |
@@ -53,22 +50,10 @@ same rule: it asserts the sentinel and the refs git leaves behind, never git's t
 
 ## How to test
 
-- Pure logic → **L1** (no FS). Store orchestration & error paths → **L2** on
-  `vfs.Mem` (with fault injection). Durability, `flock`, round-trip → **L3** real
-  temp dir. CLI → **L4**, in-process through `cmd.Run(args, stdout, stderr) int`
-  unless the process itself is the subject (exit codes as a shell sees them,
-  stdin, signals, two processes contending the lock) — those fork the binary
-  behind the `integration` tag.
-- Build fixtures with `sdk/tasks/internal/storetest`; never hand-roll a real
-  `.tasks/`. Deterministic time via `Store.now` inside package `tasks`, via
-  `tasks.WithClock` at construction from `cmd/` and external consumers. Details in
-  [TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md).
+Which layer a test belongs in, and its fixtures: [TESTING.md](TESTING.md).
 
 ## Modules
 
-Two modules: root (the CLI) and `sdk/` (minimal-dep — `go.yaml.in/yaml/v3`, and `fsnotify` inside `internal/vfs`). The
-committed `go.work` wires local builds to the in-tree SDK; the root `go.mod` has no
-`replace` and pins the published `sdk vX.Y.Z` for consumers. `mise run build:all`
-compiles both so a cross-module break fails the gate.
-Run `mise run tidy` after changing imports. Authoritative:
-[ARCHITECTURE-SPEC §4](specs/ARCHITECTURE-SPEC.md).
+Two modules, root (the CLI) and `sdk/`, wired by the committed `go.work`. Run
+`mise run tidy` after changing imports. Authoritative:
+[ARCHITECTURE-SPEC §4](specs/ARCHITECTURE-SPEC.md#4-modules).

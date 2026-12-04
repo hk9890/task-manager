@@ -309,10 +309,10 @@ func resolveCommentBody(cmd *cobra.Command, file, arg string, argGiven bool, emp
 	case argGiven:
 		body = arg
 	default:
-		return "", fmt.Errorf("%s", missingMsg)
+		return "", errors.New(missingMsg)
 	}
 	if strings.TrimSpace(body) == "" {
-		return "", fmt.Errorf("%s", emptyMsg)
+		return "", errors.New(emptyMsg)
 	}
 	return body, nil
 }

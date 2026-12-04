@@ -126,11 +126,9 @@ func (m *Mem) checkFault(op, path string) error {
 		}
 		matched, err := filepath.Match(f.pathGlob, path)
 		if err != nil {
-			// Invalid glob — skip it.
 			continue
 		}
 		if matched {
-			// Consume this fault (remove from slice).
 			m.faults = append(m.faults[:i], m.faults[i+1:]...)
 			return f.err
 		}
@@ -172,10 +170,8 @@ func (m *Mem) ReadDir(dir string) ([]os.DirEntry, error) {
 		return nil, err
 	}
 
-	// Normalise dir: ensure no trailing slash (except root).
 	dir = filepath.Clean(dir)
 
-	// Collect direct children: files and directories.
 	seen := make(map[string]bool)
 	var entries []os.DirEntry
 
@@ -191,7 +187,7 @@ func (m *Mem) ReadDir(dir string) ([]os.DirEntry, error) {
 
 	for d := range m.dirs {
 		if d == dir {
-			continue // skip the directory itself
+			continue
 		}
 		if filepath.Dir(d) == dir {
 			name := filepath.Base(d)
@@ -331,7 +327,6 @@ func (m *Mem) Rename(oldpath, newpath string) error {
 		return err
 	}
 
-	// Reject attempts to rename a directory.
 	if m.dirs[oldpath] {
 		return fmt.Errorf("vfs.Mem.Rename: renaming directories is not supported: %s", oldpath)
 	}
@@ -341,7 +336,6 @@ func (m *Mem) Rename(oldpath, newpath string) error {
 		return fmt.Errorf("%w: %s", os.ErrNotExist, oldpath)
 	}
 
-	// Require the destination parent directory to exist.
 	if err := m.requireParentDir(newpath, "destination parent directory"); err != nil {
 		return err
 	}
@@ -439,7 +433,6 @@ func (m *Mem) Remove(name string) error {
 	}
 
 	if _, ok := m.files[name]; !ok {
-		// Also check if it is a directory.
 		if m.dirs[name] {
 			delete(m.dirs, name)
 			m.changed(name)

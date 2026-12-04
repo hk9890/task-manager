@@ -635,7 +635,6 @@ func (s *Store) getUnresolved(id string) (*Issue, error) {
 	if !validIssueID(id) {
 		return nil, errNotFound(id)
 	}
-	// Try the hot directory first.
 	data, err := s.fs.ReadFile(s.filePath(id))
 	if err == nil {
 		return parseIssue(id, data)
@@ -643,7 +642,6 @@ func (s *Store) getUnresolved(id string) (*Issue, error) {
 	if !vfs.IsNotExist(err) {
 		return nil, err
 	}
-	// Fall through to closed/.
 	data, err = s.fs.ReadFile(s.closedFilePath(id))
 	if err != nil {
 		if vfs.IsNotExist(err) {
@@ -1171,12 +1169,9 @@ func (s *Store) createSet(entries []BatchEntry) (results []*MutationResult, fail
 // without its .md). It returns what it could not remove, so the caller's error
 // names every issue left behind.
 func (s *Store) removeCreated(all []*Issue, written []int) error {
-	issues := make([]*Issue, len(written))
-	for n, i := range written {
-		issues[n] = all[i]
-	}
 	var left []error
-	for _, iss := range issues {
+	for _, i := range written {
+		iss := all[i]
 		for _, path := range []string{s.filePath(iss.ID), s.contentPath(iss.ID)} {
 			if err := s.fs.Remove(path); err != nil && !vfs.IsNotExist(err) {
 				left = append(left, fmt.Errorf("%s was written and could not be removed: %w", iss.ID, err))
@@ -1225,7 +1220,6 @@ func (s *Store) Update(id string, in UpdateInput) (*MutationResult, error) {
 			return err
 		}
 
-		// Determine whether this Update requests a lifecycle transition.
 		requestsClose := in.Status != nil && (*in.Status).IsClosed() && !iss.Status.IsClosed()
 		requestsReopen := in.Status != nil && !(*in.Status).IsClosed() && iss.Status.IsClosed()
 		isCurrentlyClosed := iss.Status.IsClosed()
@@ -1281,7 +1275,7 @@ func (s *Store) Update(id string, in UpdateInput) (*MutationResult, error) {
 			return fmt.Errorf("%w: %s", ErrImmutable, id)
 		}
 
-		old = cloneIssue(iss) // snapshot before applying changes
+		old = cloneIssue(iss)
 		applyNonStatusFields(iss, in)
 		if in.Status != nil {
 			s.applyStatus(iss, *in.Status, "")

@@ -45,18 +45,15 @@ import (
 	"time"
 )
 
-// ---- field metadata ---------------------------------------------------------
-
 type fieldKind int
 
 const (
 	fieldEnum   fieldKind = iota // status, type
 	fieldInt                     // priority
-	fieldString                  // assignee, parent, label
+	fieldString                  // assignee, creator, agent, session, parent
 	fieldStrSet                  // label (same ops as string)
 	fieldText                    // text (only ~)
 	fieldDate                    // created, updated, closed
-	fieldBool                    // ready, blocked (bare only)
 )
 
 type fieldInfo struct {
@@ -116,8 +113,6 @@ func tokenSet(tokens []string) map[string]bool {
 	}
 	return set
 }
-
-// ---- parser -----------------------------------------------------------------
 
 // maxExprDepth is the maximum allowed nesting depth for parenthesised
 // sub-expressions. Expressions deeper than this return a *ParseError instead
@@ -191,7 +186,7 @@ func (p *parser) parseOrExpr() (Node, *ParseError) {
 		return nil, err
 	}
 	for p.peek().Kind == tokOr {
-		p.consume() // consume "||"
+		p.consume()
 		right, err := p.parseAndExpr()
 		if err != nil {
 			return nil, err
@@ -208,7 +203,7 @@ func (p *parser) parseAndExpr() (Node, *ParseError) {
 		return nil, err
 	}
 	for p.peek().Kind == tokAnd {
-		p.consume() // consume "&&"
+		p.consume()
 		right, err := p.parseUnary()
 		if err != nil {
 			return nil, err
@@ -221,7 +216,7 @@ func (p *parser) parseAndExpr() (Node, *ParseError) {
 // parseUnary = [ "!" ] primary
 func (p *parser) parseUnary() (Node, *ParseError) {
 	if p.peek().Kind == tokNot {
-		p.consume() // consume "!"
+		p.consume()
 		operand, err := p.parsePrimary()
 		if err != nil {
 			return nil, err
@@ -240,7 +235,7 @@ func (p *parser) parsePrimary() (Node, *ParseError) {
 			return nil, parseErr(tok.Pos, "expression nesting too deep (max %d levels)", maxExprDepth)
 		}
 		defer func() { p.depth-- }()
-		p.consume() // consume "("
+		p.consume()
 		inner, err := p.parseExpr()
 		if err != nil {
 			return nil, err
@@ -249,7 +244,7 @@ func (p *parser) parsePrimary() (Node, *ParseError) {
 			tok := p.peek()
 			return nil, parseErr(tok.Pos, "expected ')' but got %q", tok.Val)
 		}
-		p.consume() // consume ")"
+		p.consume()
 		return inner, nil
 	}
 	return p.parsePredicate()
@@ -267,33 +262,28 @@ func (p *parser) parsePredicate() (Node, *ParseError) {
 
 	name := tok.Val
 
-	// Check for bare boolean predicates: ready, blocked.
 	if knownBareFields[name] {
 		p.consume()
 		return &BareNode{Pos: tok.Pos, Name: name}, nil
 	}
 
-	// Must be a comparison field.
 	fi, ok := knownFields[name]
 	if !ok {
 		return nil, parseErr(tok.Pos, "unknown field or predicate %q", name)
 	}
-	p.consume() // consume field name
+	p.consume()
 
-	// Next must be an operator.
 	opTok := p.peek()
 	op, perr := p.parseOp()
 	if perr != nil {
 		return nil, perr
 	}
 
-	// Validate operator is permitted for this field.
-	if !opAllowed(fi.allowOps, op) {
+	if !slices.Contains(fi.allowOps, op) {
 		return nil, parseErr(opTok.Pos, "operator %q is not permitted for field %q", op, name)
 	}
 
-	// Parse and validate the value.
-	val, perr := p.parseValue(name, fi, op)
+	val, perr := p.parseValue(name, fi)
 	if perr != nil {
 		return nil, perr
 	}
@@ -314,13 +304,11 @@ func (p *parser) parseOp() (string, *ParseError) {
 }
 
 // parseValue reads and validates the value token for the given field.
-func (p *parser) parseValue(field string, fi fieldInfo, op string) (Value, *ParseError) {
+func (p *parser) parseValue(field string, fi fieldInfo) (Value, *ParseError) {
 	tok := p.peek()
 
-	// Collect the raw string from the token.
 	switch tok.Kind {
 	case tokString, tokWord, tokNumber:
-		// acceptable
 	default:
 		return nil, parseErr(tok.Pos, "expected value for field %q, got %q", field, tok.Val)
 	}
@@ -333,12 +321,6 @@ func (p *parser) parseValue(field string, fi fieldInfo, op string) (Value, *Pars
 		return p.parseDateValue(tok)
 	case fieldEnum:
 		return p.parseEnumValue(field, tok)
-	case fieldString, fieldStrSet:
-		// Any string or bareword is fine (no further validation).
-		return &StringValue{S: tok.Val}, nil
-	case fieldText:
-		// Only ~ is allowed (enforced above); any string is fine as pattern.
-		return &StringValue{S: tok.Val}, nil
 	}
 	return &StringValue{S: tok.Val}, nil
 }
@@ -354,11 +336,7 @@ func (p *parser) parseIntValue(tok token) (Value, *ParseError) {
 	// QUERY-SPEC §2/§3/§4: priority is a non-negative integer with no upper
 	// bound. Out-of-range bounds (e.g. priority < 5, priority == 7) evaluate
 	// normally: the first matches every issue, the second matches none.
-	// The grammar `number = digit {digit}` cannot produce a negative literal,
-	// but we keep this guard defensively.
-	if n < 0 {
-		return nil, parseErr(tok.Pos, "priority must be a non-negative integer, got %d", n)
-	}
+	// The grammar `number = digit {digit}` cannot produce a negative literal.
 	return &IntValue{N: n}, nil
 }
 
@@ -392,16 +370,6 @@ func (p *parser) parseEnumValue(field string, tok token) (Value, *ParseError) {
 	return &StringValue{S: s}, nil
 }
 
-// opAllowed reports whether op is in the allowed list.
-func opAllowed(allowed []string, op string) bool {
-	for _, a := range allowed {
-		if a == op {
-			return true
-		}
-	}
-	return false
-}
-
 // ---- §5 scope walks (surfaced as Compiled.NeedsClosed / .NeedsText) --------
 
 // nodeReferencesClosedWork reports whether the expression refers to closed work
@@ -409,14 +377,7 @@ func opAllowed(allowed []string, op string) bool {
 // it is accurate rather than a heuristic over the expression text. Compile runs
 // it once and publishes the answer as Compiled.NeedsClosed.
 func nodeReferencesClosedWork(n Node) bool {
-	if n == nil {
-		return false
-	}
 	switch v := n.(type) {
-	case *TrueNode:
-		return false
-	case *BareNode:
-		return false
 	case *NotNode:
 		return nodeReferencesClosedWork(v.Operand)
 	case *BinNode:
@@ -431,10 +392,7 @@ func nodeReferencesClosedWork(n Node) bool {
 			}
 		}
 		// any comparison against the "closed" date field (any operator) counts
-		if v.Field == "closed" {
-			return true
-		}
-		return false
+		return v.Field == "closed"
 	}
 	return false
 }
@@ -450,9 +408,6 @@ func nodeReferencesClosedWork(n Node) bool {
 // "text" does not trigger it. Compile publishes the answer as
 // Compiled.NeedsText.
 func nodeReferencesText(n Node) bool {
-	if n == nil {
-		return false
-	}
 	switch v := n.(type) {
 	case *NotNode:
 		return nodeReferencesText(v.Operand)

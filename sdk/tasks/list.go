@@ -400,6 +400,5 @@ func (s *Store) ListPage(f Filter) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	total := len(matches)
-	return Page{Issues: window(matches, f.Offset, f.Limit), Total: total}, nil
+	return Page{Issues: window(matches, f.Offset, f.Limit), Total: len(matches)}, nil
 }

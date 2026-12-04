@@ -1,9 +1,7 @@
 # CLI Specification — `taskmgr`
 
-This document specifies the `taskmgr` command-line interface: every command, its
-arguments and options, and what it does. `taskmgr` is the agent-facing front end to
-a `.tasks` store (see [TASK-STORAGE-SPEC.md](TASK-STORAGE-SPEC.md) for the on-disk
-format it operates on).
+`taskmgr` is the agent-facing front end to a `.tasks` store;
+[TASK-STORAGE-SPEC.md](TASK-STORAGE-SPEC.md) owns the on-disk format.
 
 ---
 
@@ -28,7 +26,7 @@ taskmgr <command> [subcommand] [args] [flags]
 | `TASKMGR_HOME` | The taskmgr home holding the global config and (by default) the central store root. Default `~/.taskmgr`. See [CONFIG-SPEC.md](CONFIG-SPEC.md) §1. |
 | `TASKMGR_LOG` | Log level for observability output: `debug`, `info`, `warn`, `error` (default `warn`; an unknown value falls back to `warn`). Records always go to stderr as text. See [MONITORING.md](../MONITORING.md). |
 | `TASKMGR_NO_AGENT` | Turns coding-agent detection off for one run (§1.1). Any value other than empty, `0` or `false` counts as set. |
-| `TASKMGR_DIR` | **Withdrawn — rejected, not ignored.** Any non-empty value fails the command with an error naming it. It once overrode the store directory, as `--store-path` did; that flag now fails as unknown, and an exported variable gets the same treatment rather than silently misfiling every write into whatever store the walk-up finds. See [CONFIG-SPEC.md](CONFIG-SPEC.md) §4. |
+| `TASKMGR_DIR` | **Rejected.** Any non-empty value fails the command with an error naming it ([CONFIG-SPEC.md](CONFIG-SPEC.md) §4). |
 
 ### 1.1 Coding-agent detection
 
@@ -77,23 +75,31 @@ own start-up environment onto writes it makes months later
 - **Human (default):** compact, aligned tables for lists; a labelled block for a
   single issue.
 - **JSON (`--json`):** stable, `snake_case` shapes (§6). Pretty-printed, HTML
-  escaping disabled. This is the contract for agents and tools.
+  escaping disabled.
 
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `1` | Any error (not found, validation failure, no store, I/O). The message is printed to stderr, prefixed `taskmgr: `. |
+| `1` | Any error (not found, validation failure, no store, I/O). |
 
 ### Errors & help on misuse
 
-All errors go to stderr prefixed `taskmgr: ` and leave stdout empty (exit `1`), but
-two classes are presented differently:
+All errors go to stderr prefixed `taskmgr: ` and leave stdout empty (exit `1`). Three
+cases print to stdout on error:
+
+- A pre-hook denial under `--json` prints the `hook_denied` object on stdout
+  (§6) and no `taskmgr: ` line.
+- `import --batch` prints its result array on stdout even when a record failed, then
+  the `taskmgr: ` failure count on stderr (§4).
+- `package repo update` without `--json` prints one line per repository on stdout
+  (`Updated <name>`, or `<name>: <error>`), then the first failure on stderr (§2.4).
+
+Two classes of error are presented differently:
 
 - **Runtime errors** (not found, validation failure, dependency cycle, no store, …)
-  print the message alone — terse and self-explanatory. They are *not* wrapped in
-  usage text.
+  print the message alone — terse and self-explanatory.
 - **Misuse** — wrong positional args, a missing required flag, or an unknown/bad
   flag — prints a compact **help block**: the error, the command's one-line purpose,
   its usage line and a synthesised example, its own flags (or, for a command group,
@@ -141,10 +147,10 @@ To filter by status and type: taskmgr -C /srv/proj list --all -q 'status == "ope
 
 Any other unknown flag, and a field name on a command without `-q` (`show <id> --status
 open`), prints the help block unchanged. The bare predicates `ready` and `blocked` get
-no hint. The field names are a copy held by the CLI, checked against the engine's field
-table by a test, so a new query field owes an entry there. A flag per field was
-rejected: it would be a second filter surface to keep in step with the grammar, and
-could not express `!=`, `~` or `||`.
+no hint. The field names are a copy in `cmd/usage.go` (`filterFieldOps`), checked
+against the engine's field table by a test, so a new query field owes an entry there.
+A flag per field was rejected: it would be a second filter surface to keep in step with
+the grammar, and could not express `!=`, `~` or `||`.
 
 ### Store resolution
 
@@ -153,8 +159,8 @@ front end uses), in this order — full algorithm in [CONFIG-SPEC.md](CONFIG-SPE
 §4:
 
 1. an explicit **override** — `--store-name`;
-2. otherwise **local walk-up** from `--dir` (or cwd) for a `.tasks` directory (the
-   long-standing behaviour — a local store always wins);
+2. otherwise **local walk-up** from `--dir` (or cwd) for a `.tasks` directory (a
+   local store always wins);
 3. otherwise the **central registry** — if a central store is mapped to the current
    project path, use it.
 
@@ -164,14 +170,7 @@ project path recorded by `init --central` (CONFIG-SPEC §4, `W`).
 
 Most commands fail with a "no store" error if none of these resolves; `init` and
 `where` are the exceptions. The error is actionable rather than a dead end — `taskmgr:
-no .tasks directory found — run 'taskmgr init' to create one`. `taskmgr where` (§2.1)
-never errors on no-store — it reports the outcome (including "nothing resolved") and
-exits `0`, since reporting resolution is its whole job.
-
-Agents can self-orient without external docs: `taskmgr guide` (§5) prints a
-workflow how-to, `taskmgr commands` (§5) prints the machine catalog, and every
-command supports `--help`. The root help and `init` success output both point at
-`taskmgr guide`.
+no .tasks directory found — run 'taskmgr init' to create one`.
 
 ---
 
@@ -194,10 +193,8 @@ Create a new store for the current project — locally by default, or centrally 
   store and adds a registry entry mapping the current project path to it. `--store-name`
   must match the store-name grammar (CONFIG-SPEC §3). Fails if that subfolder or a
   registry entry for this path already exists.
-- If `--prefix` is omitted it is derived from the project directory name (lowercased,
-  non-alphanumerics stripped, leading digits removed, truncated to 8 characters; falls back to `task`).
-  This holds for both local and central stores — prefixes are per project, with no
-  global default (CONFIG-SPEC §5).
+- If `--prefix` is omitted it is derived from the project directory name, for local and
+  central stores alike (CONFIG-SPEC §5).
 - `--dir`/`-C` is made absolute against the working directory **before** the prefix and
   the store name are derived from its last element. `-C .` would otherwise derive from
   `"."` and take the `task` fallback — into a prefix that is then immutable — and `-C ..`
@@ -205,30 +202,18 @@ Create a new store for the current project — locally by default, or centrally 
 - **Output:** the store path and chosen prefix (`{"dir","prefix"}` in JSON; with
   `--central`, also `store`, the registry name).
 
----
-
-## 2.1 Store inspection and relocation
+### 2.1 Store inspection and relocation
 
 Two read-only commands surface the central setup, and one editing verb moves a
-store between locations. `unlink` — dropping an entry — remains a use-gated
-follow-up; the registry is one short YAML file the user can hand-edit
-(CONFIG-SPEC §5).
+store between locations.
 
-### `taskmgr where`
+#### `taskmgr where`
 
 Show which store the current working directory resolves to and **why** — the diagnostic
-for the resolution rule above. It mirrors the engine's `ResolveKind` (SDK-SPEC §1)
-verbatim, so the override distinction is not lost:
+for the resolution rule above. Never errors on no-store; exits `0` with `kind: none`.
+**Output (JSON):** `whereDTO` (§6).
 
-- `kind`: `local` | `central` | `override_name`, or `none` when nothing resolves.
-- `store`: the registry name (omitted for a local store, which has none).
-- `store_path`: the resolved store directory (omitted when `kind` is `none`).
-- `project_path`: the project the store tracks (the store's parent for a local store;
-  omitted when `kind` is `none`).
-
-Never errors on no-store; exits `0` with `kind: none`. **Output (JSON):** `whereDTO` (§6).
-
-### `taskmgr store list`
+#### `taskmgr store list`
 
 Enumerate the registry entries — each entry's project `path`, `store` name, the store
 directory, and its `health`: `ok`, `dangling` (no subfolder) or `broken` (a subfolder
@@ -237,19 +222,14 @@ acts on (CONFIG-SPEC §3).
 Listing them is what makes a store switcher possible: the caller sees the entries that
 will not open before it offers them, instead of one error per selected row.
 
-Classification is a `stat` per entry, not an open, so the listing stays a read and
-never takes a store's lock. Only "no such file or directory" makes an entry `dangling`;
-a `stat` that fails for any other reason makes it `broken` and puts the failure in the
-row's `detail`, rather than reporting a store it could not read as gone
-(CONFIG-SPEC §3). The other entries are still listed and the command exits `0`; only a
-registry that cannot be loaded exits `1`.
+Every entry is listed and the command exits `0`; only a registry that cannot be loaded
+exits `1` (classification: CONFIG-SPEC §3).
 
 - **Output (human):** the table, then one `<store>: <detail>` line per entry that
   carries a detail.
+- **Output (JSON):** array of `storeEntryDTO` (§6).
 
-- **Output (JSON):** array of `storeListDTO` (§6).
-
-### `taskmgr store move`
+#### `taskmgr store move`
 
 Move a store between locations, in one of three modes. Exactly one mode flag is
 required, and they are mutually exclusive.
@@ -277,19 +257,12 @@ required, and they are mutually exclusive.
   the symlink-resolved form, as entry creation is, so a project cannot be claimed twice
   across a symlink). `--dir`/`-C` is made absolute against the working directory before
   it is recorded.
-- A store keeps its `config.yaml` verbatim across all three modes, so the ID prefix and
-  the `use:` list travel with it and existing IDs stay valid. A package the store holds
-  by path — under `.tasks/packages/` — moves with the tree, and its hooks' relative
-  `argv[0]` resolves against wherever the package now is
-  ([HOOK-SPEC](HOOK-SPEC.md) §3.6), so a gate that shipped with the repository keeps
-  working after a promote. What does **not** follow the store is a `name:` entry, which
-  resolves per machine, or an argv path a hook builds itself at run time from its working
-  directory — that is still the project root, which the move does not change.
+- A store keeps its `config.yaml` verbatim in all three modes, so its prefix and `use:`
+  list survive and existing IDs stay valid. What a promote moves with the tree, and what
+  it does not, is CONFIG-SPEC §5's.
 - **Output:** the store name, store path, and project path (`storeMoveDTO` in JSON, §6).
 
----
-
-## 2.2 Configuration commands
+### 2.2 Configuration commands
 
 `taskmgr config` reads and writes configuration. Two files are addressable and every
 subcommand selects between them the same way:
@@ -299,7 +272,6 @@ subcommand selects between them the same way:
 | default | the resolved store's `config.yaml` (TASK-STORAGE-SPEC §4.2) | yes |
 | `--global` | the per-user `config.yaml` (CONFIG-SPEC §2) | no |
 
-Because `--global` resolves no store, it works in a directory where nothing resolves.
 `--global` is a persistent flag on the group, so it is accepted in both positions:
 `taskmgr config --global list` and `taskmgr config list --global` are the same command.
 
@@ -312,13 +284,10 @@ the change there, so two concurrent invocations editing different keys keep both
 `taskmgr package` (§2.3) edits the same two files under the same locks; it is a separate
 group because the `use:` list is a list rather than a scalar key.
 
-### `taskmgr config keys`
+#### `taskmgr config keys`
 
 List every supported key with its scope (`store` / `global`), whether it is writable,
 and what it means. It is the static catalog, so it reads nothing and needs no store.
-
-The `use:` list of hook packages is a list, not a scalar, and is absent from this table:
-it is managed with `taskmgr package` (§2.3).
 
 - **Output (JSON):** array of `configKeyDTO` (§6).
 
@@ -336,14 +305,14 @@ it is managed with `taskmgr package` (§2.3).
 A package cannot set `hook_timeout`; the limit bounds how long the store lock is held, so
 it is the machine owner's to set (HOOK-SPEC §3.1).
 
-### `taskmgr config list [--global]`
+#### `taskmgr config list [--global]`
 
 Show the current value of every key of one file, with the scope and the file's path.
 
 - **Output (JSON):** `configListDTO` (§6). In human output an empty value renders
   `(unset)`.
 
-### `taskmgr config get <key> [--global]`
+#### `taskmgr config get <key> [--global]`
 
 Print one key's value and nothing else, so a script can consume it without parsing. An
 unset key prints an empty line and exits `0`. An unknown key exits `1` and names the keys
@@ -351,19 +320,17 @@ that would have worked.
 
 - **Output (JSON):** `configValueDTO` (§6).
 
-### `taskmgr config set <key> <value> [--global]`
+#### `taskmgr config set <key> <value> [--global]`
 
 Set one key. A read-only key exits `1`, and so does an **empty** `<value>`: clearing a key
 is `unset`'s job, and a wrapper passing an unset shell variable would otherwise delete the
 key and exit `0`.
 
-### `taskmgr config unset <key> [--global]`
+#### `taskmgr config unset <key> [--global]`
 
 Clear one key, restoring its documented default. A read-only key exits `1`.
 
----
-
-## 2.3 Hook packages
+### 2.3 Hook packages
 
 A hook package is a directory holding a manifest and the scripts its hooks run
 (HOOK-SPEC §3.6). taskmgr never authors one and never extracts one: a package has a single
@@ -382,7 +349,7 @@ reached at install time and never on the hook path, so resolving a `use:` entry 
 `taskmgr package` takes the same `--global` selector as `taskmgr config`, in either
 position, with the same two targets.
 
-### `taskmgr package add <name> [--path] [--global]`
+#### `taskmgr package add <name> [--path] [--global]`
 
 Append one entry to the target file's `use:` list.
 
@@ -396,10 +363,7 @@ repositories: `<taskmgr home>/packages/<repo>/<name>`, for whichever repository 
 that name (HOOK-SPEC §3.5). The two forms are separate because a reference states which it
 is rather than leaving a loader to guess.
 
-A name **two** installed repositories provide exits `1`, naming both, rather than
-resolving by an ordering rule: effective ids are `pkg:<package>:<hook>`, so two
-directories under one name mint the same ids and a denial could not say which package
-refused.
+A name **two** installed repositories provide exits `1`, naming both (HOOK-SPEC §3.5).
 
 The package is **loaded and checked before the entry is written**, so one that could
 never run is refused here rather than at the next unrelated mutation. The check resolves
@@ -414,7 +378,7 @@ already in the file exits `1`.
   that is not installed, or whose name an earlier entry already provides, adds a warning
   line to the human output.
 
-### `taskmgr package rm <name> [--path] [--global]`
+#### `taskmgr package rm <name> [--path] [--global]`
 
 Remove one entry from the target file's `use:` list. `--path` and `--global` select the
 entry and the file exactly as they do for `add`, and an entry is matched by what it
@@ -432,7 +396,7 @@ deletes one (HOOK-SPEC §3.6).
 
 - **Output:** the entry that was removed (`packageRemovedDTO` in JSON, §6).
 
-### `taskmgr package list [--global]`
+#### `taskmgr package list [--global]`
 
 List the `use:` entries that apply, each with the directory it resolves to on this
 machine and its status:
@@ -458,7 +422,7 @@ no store.
 
 - **Output (JSON):** array of `packageDTO` (§6).
 
-### `taskmgr hook list`
+#### `taskmgr hook list`
 
 List every hook that gates the resolved store, in the order it runs: the per-user
 config's packages first, then the store's, each package's hooks in manifest order
@@ -478,9 +442,7 @@ the state it exists to explain, hiding every gate still in force behind one brok
 
 - **Output (JSON):** array of `hookDTO` (§6).
 
----
-
-## 2.4 Package repositories
+### 2.4 Package repositories
 
 A **package repository** is a git repository whose top-level directories are hook
 packages. Cloning it into `<taskmgr home>/packages/<repo>` *is* installing it: there is no
@@ -500,7 +462,7 @@ meaning here; passing it exits `1` rather than being ignored.
 into any failure — an unreachable host, a missing key and a diverged branch are all its
 message to give.
 
-### `taskmgr package repo add <url> [--as <name>]`
+#### `taskmgr package repo add <url> [--as <name>]`
 
 Clone `url` into `<taskmgr home>/packages/<name>`.
 
@@ -522,7 +484,7 @@ and clobbering either deletes packages some config still names.
   warning — it is a clone that succeeded, and what is wrong with it is the reader's to fix
   upstream.
 
-### `taskmgr package repo list`
+#### `taskmgr package repo list`
 
 List the installed repositories, sorted by name, each with the packages it provides, which
 of those the per-user config uses, and its `origin` URL. A package is used when a `use:`
@@ -540,7 +502,7 @@ repositories provide is visible before it is refused.
 
 - **Output (JSON):** array of `repoDTO` (§6).
 
-### `taskmgr package repo update [name]`
+#### `taskmgr package repo update [name]`
 
 `git pull --ff-only` one installed repository, or every one of them when no name is given.
 
@@ -554,7 +516,7 @@ gated by the new version at its next write.
 - **Output (JSON):** array of `repoAddedDTO` (§6), one per repository pulled, without
   `packages`. Printed only when every pull succeeded.
 
-### `taskmgr package repo rm <name>`
+#### `taskmgr package repo rm <name>`
 
 Delete one installed repository from `<taskmgr home>/packages`.
 
@@ -571,27 +533,22 @@ warnings and one name in `still_used`.
 - **Output:** the repository that was removed, and the packages a config still uses
   (`repoRemovedDTO` in JSON, §6).
 
----
-
-## 2.5 Publishing the central stores
+### 2.5 Publishing the central stores
 
 `taskmgr sync` publishes this machine's central stores to a git remote, as a read-only
 mirror on the branch `machine/<machine-id>` that only this machine pushes. The operation
 is the SDK's — `InitPublish` and `Publish` — and every step, the locks it takes, the files
-it keeps out and the git settings it runs under are stated in
+it keeps out, its timeouts and signal handling, and the git settings it runs under are
+stated in
 [SDK-SPEC § Publishing the central stores](SDK-SPEC.md#publishing-the-central-stores).
-This section is the command surface over it.
 
 Both commands resolve no store, so `--dir` and `--store-name` have no effect on them.
 `git` must be on `PATH`. Every refusal of the operation — an invalid machine ID, no
 `sync init` yet, another remote, a branch other than `machine/<machine-id>`, a push to a
 branch another machine wrote, a push of a branch rewritten here after it was published,
-any other failed push, a push that timed out, a store
-still busy after 2 minutes, another `sync` or `sync init` running — exits `1` with its
-message on stderr and prints nothing on stdout. A failed push prints git's own message
-after the explanation. git runs with the user's line-ending, attributes, fsmonitor, hook
-and signing settings turned off, so the published files are the stores' own bytes; the
-list is SDK-SPEC's.
+any other failed push, a push that timed out, a store still busy after 2 minutes, another
+`sync` or `sync init` running — exits `1` with its message on stderr and prints nothing
+on stdout. A failed push prints git's own message after the explanation.
 
 - **One at a time.** A `sync` or `sync init` while another runs on the machine does not
   wait: it exits `1` with `another taskmgr sync is running (pid <pid>, since <time>)`,
@@ -600,31 +557,19 @@ list is SDK-SPEC's.
   instead of queueing behind it. A front end reading the sync status holds the same lock
   for a moment when a killed sync left its process ID behind. A sync that starts in that
   moment exits `1` the same way and names the killed one, once (SDK-SPEC §1).
-- **A push has 10 minutes.** A push not finished by then is stopped and exits `1` with
-  `push timed out after 10m0s`; the commit is kept and the next `sync` pushes it. git
-  cannot resume a push, so the limit leaves a slow link room: about 75 MB at 1 Mbit/s. An
-  HTTPS push that moves under 1000 bytes/s for 60 seconds ends sooner, with git's own
-  message; an ssh push has only the 10 minutes (SDK-SPEC). After a push that fails with
-  an exit status, `sync` asks each push URL for the branch's tip, for at most a minute
-  each (SDK-SPEC). A Ctrl-C
-  during a push ends both `taskmgr` and the push. On Linux any signal that kills
-  `taskmgr` also kills git; git's transport (ssh, `git-remote-https`) then ends when its
-  pipe to git closes or its connection gives up (SDK-SPEC). git never prompts for
-  credentials: a push that has none, or whose credentials the remote refuses, ends at
-  once, and `sync` exits `1` with `push of machine/<machine-id> to <push URLs> failed`,
-  the push to run by hand to see what git needs, and git's message (SDK-SPEC).
+- **A push that times out** exits `1` with `push timed out after 10m0s`; the commit is
+  kept and the next `sync` pushes it.
+- **A push without usable credentials** exits `1` with
+  `push of machine/<machine-id> to <push URLs> failed`, the push to run by hand to see
+  what git needs, and git's message.
 - **A busy store has 2 minutes.** `sync` waits for a store another `taskmgr` writes to,
   holding no store lock, and exits `1` with `gave up after waiting 2m0s for the write lock of
   store "<name>"…` when it is still busy then; the next `sync` tries again.
-- **Logging.** Both commands pass the CLI's logger (`TASKMGR_LOG`, §1) to the SDK.
-  `TASKMGR_LOG=debug` puts each stage, each git command and the outcome on stderr; the
-  records are [MONITORING.md § Publishing](../MONITORING.md#publishing)'s. At the default
-  level a failed run also writes its `publish_error` record — and a failed git command its
-  `publish_git` record — to stderr, before the `taskmgr: <message>` line. The exception is
-  a refusal because another sync runs: its `publish_error` record is info, so at the
-  default level that run prints only its `taskmgr:` line.
+- **Logging.** Both commands pass the CLI logger (`TASKMGR_LOG`, §1) to the SDK; the
+  records and their levels are
+  [MONITORING.md § Publishing](../MONITORING.md#publishing)'s.
 
-### `taskmgr sync init --remote <url>`
+#### `taskmgr sync init --remote <url>`
 
 Make `<central_root>/stores/` a git repository on the branch `machine/<machine-id>` that
 publishes to `url`.
@@ -646,15 +591,15 @@ branch with no commit yet is moved to `machine/<machine-id>`.
   the SDK returns it; an scp-form address (`git@host:path`) prints as typed. The remote
   `origin` keeps the URL as given.
 
-### `taskmgr sync`
+#### `taskmgr sync`
 
 Commit what changed under `<central_root>/stores/` and push it to `machine/<machine-id>`.
 
 - **Output (human):** one line — the commit and the push, the push alone, or
-  `Nothing to publish: no change since the last sync`. A push names the remote by the
-  name the SDK returns (`PublishResult.RemoteName`), not one the CLI keeps. That last line says nothing about
-  the remote, which a sync with nothing new does not reach, and stays true when nothing
-  was ever pushed.
+  `Nothing to publish: no change since the last sync`. The `Nothing to publish` line says
+  nothing about the remote, which a sync with nothing new does not reach, and stays true
+  when nothing was ever pushed. A push names the remote by the name the SDK returns
+  (`PublishResult.RemoteName`), not one the CLI keeps.
 - **Output (JSON):** `syncDTO` (§6).
 
 ---
@@ -666,7 +611,7 @@ Commit what changed under `<central_root>/stores/` and push it to `machine/<mach
 Show full detail for each named issue, in argument order: all fields, resolved
 relationships (parent, blocked-by, related, plus derived **blocks** and
 **children**), the description body, and comments (the **resolved** log — edits
-applied, deleted comments removed; see storage spec §4.4). Human output separates
+applied, deleted comments removed; TASK-STORAGE-SPEC §4.4). Human output separates
 two issues with a blank line.
 
 Every ID resolves before anything prints: one that does not exist fails the whole
@@ -701,10 +646,9 @@ unbounded, so a doc holding a generated page would otherwise flood a terminal on
 every `show`.
 
 - **Output (JSON):** an array of `detailDTO` (§6), one element per ID in argument
-  order — an array of one for a single ID. Never truncated. Until v0.10.0 `show`
-  took one ID and printed the bare object; a shape that followed the argument count
-  was rejected, because a caller passing a list of variable length would get an
-  object the day the list had one element. Read a single issue as `.[0]`.
+  order — an array of one for a single ID. Never truncated. A shape that followed the
+  argument count was rejected, because a caller passing a list of variable length would
+  get an object the day the list had one element. Read a single issue as `.[0]`.
 
 ### `taskmgr list [-q <expr>] [options]`
 
@@ -733,16 +677,8 @@ grammar, the full field/operator table, value syntax, and error semantics are
 defined once, at the engine layer, in **[QUERY-SPEC.md](QUERY-SPEC.md)**; the CLI
 passes the string to the SDK unchanged. The `-q` flag help carries inline examples,
 and `taskmgr guide` (§5) restates the grammar in brief, so an agent in a terminal —
-without QUERY-SPEC.md in context — can still discover and use it.
-
-```
-status == "open"
-status == "open" && priority <= 1
-type == bug && label ~ "area:db"
-ready && priority <= 2
-text ~ "drill" && !blocked
-closed > "2026-01-01"
-```
+without QUERY-SPEC.md in context — can still discover and use it. Examples:
+QUERY-SPEC §6.
 
 Scope: closed issues are excluded unless `--all` is passed or the expression
 satisfies the cold-scope predicate (a `status == "closed"` atom or a `closed`
@@ -856,7 +792,7 @@ Create a new issue and allocate its ID.
 | `--title <t>` | — | **Required** unless `--from` is given. Issue title. |
 | `--description <md>` | empty | Description (markdown body). |
 | `--description-file <path>` | — | Read the description from a file (`-` = stdin). |
-| `--type <t>` | `task` | `task` \| `bug` \| `feature` \| `epic` \| `chore` \| `doc`. `doc` carries a document rather than work: it is an ordinary issue but never appears in `ready` / `blocked` (TASK-STORAGE-SPEC §9). Use `--description-file` to load a page from disk; a large body is stored in the content sidecar automatically (§4.6). |
+| `--type <t>` | `task` | `task` \| `bug` \| `feature` \| `epic` \| `chore` \| `doc`. `doc` carries a document rather than work: it is an ordinary issue but never appears in `ready` / `blocked` (TASK-STORAGE-SPEC §9). Use `--description-file` to load a page from disk; a large body is stored in the content sidecar automatically (TASK-STORAGE-SPEC §4.6). |
 | `--priority <n>` | `2` | `0` (critical) … `4` (trivial). |
 | `--assignee <a>` | empty | Assignee. |
 | `--creator <a>` | `$USER` | Creator — who filed the issue; recorded once at creation. |
@@ -868,8 +804,7 @@ Create a new issue and allocate its ID.
 | `--related <id>` | — | Related issue ID; repeatable. |
 | `--from <path>` | — | Create a set of issues from a YAML file (`-` = stdin). Replaces every option above except `--creator`, `--agent` and `--session`, `--title` included; see below. |
 
-- **Output:** the new ID (`{"id", "store"}` in JSON; `store` is the registry name of
-  the store it landed in, omitted for a local store — §6).
+- **Output:** the new ID (`createResultDTO` in JSON, §6).
 
 #### `taskmgr create --from <path>`
 
@@ -918,8 +853,7 @@ above under their JSON names, plus `ref`:
 - **Output:** one `Created <id>` line per issue in file order, with `(<ref>)` after
   the ID where the entry has one. JSON: an array of `{"ref", "id", "store", "hints",
   "warnings"}` in file order — the map from the file's names to the new IDs.
-- A denied set under `--json` prints the `hook_denied` object (§6) with `entry` (the
-  1-based position) and `ref` in place of `issue_id`, since the issue never existed.
+- A denied set under `--json` prints the `hook_denied` object (§6).
 
 `import --batch` is not this: it writes verbatim end-states, skips hooks by default,
 needs edges that already exist, and lands each record independently.
@@ -967,7 +901,7 @@ The envelope is a JSON object (timestamps RFC3339):
   the adapter.
 - **Timestamps** are preserved as given. An unset `updated_at` inherits
   `created_at`; an unset `created_at` inherits the store clock. A `closed` status
-  requires (or defaults `closed_at` to `updated_at`).
+  without `closed_at` takes `updated_at`.
 - **Validation is strict and atomic**: the whole envelope — fields, references,
   and every comment — is validated before anything is written, so control
   characters, bad enums, or dangling edges reject the record wholesale. The adapter
@@ -975,14 +909,13 @@ The envelope is a JSON object (timestamps RFC3339):
 - **Output:** `{"source_id", "id", "store"}` for a single import; with `--batch`, a
   JSON array of `{"source_id", "id", "store", "error"}` (one per record, `[]` for an
   empty stream) and a
-  **non-zero exit if any record failed** (the others still land). `store` is the
+  **exit `1` if any record failed** (the others still land). `store` is the
   registry name the records landed in, omitted for a local store (§6), so the
   source-ID → taskmgr-ID map an adapter builds says which store it maps into.
 
 ### `taskmgr update <id> [options]`
 
-Apply a partial update. Only the flags you pass change; everything else is left
-as-is.
+Apply a partial update.
 
 | Option | Meaning |
 |---|---|
@@ -1023,8 +956,8 @@ another status, use `update --status`.)
 Record that `<dependent>` is blocked by `<blocker>`. Idempotent; rejects
 self-dependency and any edge that would create a cycle.
 
-Refused while `<dependent>` stores a blocker that names no issue (storage spec §10). The
-message names that stored value and the repair: `blocked_by: stored value "<value>" is
+Refused while `<dependent>` stores a blocker that names no issue (TASK-STORAGE-SPEC
+§10). The message names that stored value and the repair: `blocked_by: stored value "<value>" is
 not a valid issue ID; remove it with 'taskmgr dep rm'`, or
 `… references an issue that does not exist; …` for a valid ID. The message names the
 command and prints no command line: the value is stored text, not something to paste
@@ -1049,8 +982,8 @@ keeps its bare message: `blocked_by: issue cannot block itself`, or
 Remove a blocking dependency. Removing one that is not present succeeds and
 writes nothing — the file is not rewritten and `updated` is not bumped
 (SDK-SPEC §4, the shared no-op contract of the four edge commands). A removal is never
-refused for the values that stay in the list (storage spec §10), and `<blocker>` may be
-a stored value that is not an ID.
+refused for the values that stay in the list (TASK-STORAGE-SPEC §10), and `<blocker>`
+may be a stored value that is not an ID.
 
 ### `taskmgr rel add <a> <b>`
 
@@ -1123,8 +1056,8 @@ Idempotent.
 | `taskmgr statuses` | The valid status values, in display order. |
 | `taskmgr types` | The valid issue types, in display order. |
 | `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). |
-| `taskmgr commands [name...]` | Machine-readable catalog of every command: name, purpose, flags and a usage example, derived from the live command tree (never drifts), and the shape of its `--json` output (§5.2). With names, only those entries (§5.2). YAML by default; `--json` for JSON. Intended for agents. |
-| `taskmgr guide [topic...]` | A workflow-shaped how-to in named parts: the issue model, the everyday command loop, the filter language, and what this store adds. Bare, it prints the **overview** — the roster and where to go next, not the whole guide. Owned and emitted by the binary; hand-maintained prose (unlike the derived `commands`), with conformance tests keeping its model lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The prose companion to `commands` — both are kept. Topics: §5.1 below. |
+| `taskmgr commands [name...]` | Machine-readable catalog of every command: name, purpose, flags and a usage example, derived from the live command tree, and the shape of its `--json` output (§5.2). With names, only those entries (§5.2). YAML by default; `--json` for JSON. |
+| `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
 
 ### 5.1 Guide topics
 
@@ -1263,8 +1196,7 @@ the `output` of `commands` itself.
 Stable `snake_case` DTOs. Optional fields are omitted when empty. `taskmgr commands`
 serves the field names and types of each command from the binary (§5.2).
 
-**`issueDTO`** — emitted by `create` (`id` and `store` only), `list`, `search`,
-`ready`, and nested in others:
+**`issueDTO`** — emitted by `list`, `search`, `ready`, and nested in others:
 
 ```json
 {
@@ -1282,8 +1214,10 @@ serves the field names and types of each command from the binary (§5.2).
 store**, which has no registry entry to take a name from. It is what makes a merged
 result set from several stores unambiguous; the ID does not, because a prefix is
 derived from the project directory name, so two projects whose directories share a
-name share a prefix (CONFIG-SPEC §5). `create` carries it beside the `id` for the same
-reason.
+name share a prefix (CONFIG-SPEC §5).
+
+**`createResultDTO`** — emitted by `create`: `{id, store, hints, warnings}`. `store` is
+as in `issueDTO`, for the same reason; `hints` and `warnings` are the hook output below.
 
 **`refDTO`** — a lightweight reference (no body): `{id, title, type, status, priority}`.
 
@@ -1307,10 +1241,12 @@ Emitted by `blocked`. The array is empty for an issue whose open blockers cannot
 **`treeDTO`** — `issueDTO` plus `ready` and `blocked` (both bool, always present) and
 `children` (`treeDTO[]`, omitted when empty). Emitted by `tree`.
 
-**`whereDTO`** — emitted by `where`. `kind` is one of `local` | `central` |
-`override_name` | `none` (mirrors the engine's `ResolveKind`, SDK-SPEC §1).
-`store_path` and `project_path` are omitted when `kind` is `none`, and `store` for a
-local store:
+**`whereDTO`** — emitted by `where`: `{kind, store, store_path, project_path}`. `kind`
+is one of `local` | `central` | `override_name`, or `none` when nothing resolves; it
+mirrors the engine's `ResolveKind` (SDK-SPEC §1) verbatim, so the override distinction
+is not lost. `store` is the registry name, omitted for a local store, which has none.
+`store_path` is the resolved store directory, and `project_path` the project the store
+tracks (the store's parent for a local store); both are omitted when `kind` is `none`:
 
 ```json
 { "kind": "central", "store": "my-project",
@@ -1318,7 +1254,7 @@ local store:
   "project_path": "/home/you/dev/my-project" }
 ```
 
-**`storeListDTO`** — emitted by `store list`, one per registry entry:
+**`storeEntryDTO`** — emitted by `store list`, one per registry entry:
 `{path, store, store_path, health, detail}` (the project path, the registry name, the
 resolved store directory, `ok` | `dangling` | `broken` — §2.1 — and why the store
 directory could not be read). `health` is always present; it mirrors the engine's
@@ -1408,11 +1344,7 @@ its peer.
 
 The `op` values of both are the engine's own log operation names
 ([MONITORING.md](../MONITORING.md)), so one operation carries one name in the
-JSON and in the records. These five shapes were undocumented and untested until
-v0.9.0, and printed three different key vocabularies — `dependent`/`blocker` for
-one pair, `a`/`b` for the other, and an `op` of `add`/`rm` that did not match the
-log. Nothing held those keys in place, so a rename during ordinary work would
-have changed released output with no gate to catch it.
+JSON and in the records.
 
 **`hookDTO`** — emitted by `hook list` (an array): `{id, event, when, run, package,
 scope}`. `id` is the **effective** id `pkg:<package>:<hook>` (HOOK-SPEC §3.2), so it is
@@ -1426,7 +1358,7 @@ their output alongside the normal result. On success the JSON carries optional
 that runs hooks, `import --run-hooks` included, in both its single-envelope and
 `--batch` forms — `--json` is the contract for the adapter driving an import, and
 a post-hook that failed on an imported issue must not leave exit 0 and a result
-object with no trace of it. A pre-hook **denial** exits non-zero and
+object with no trace of it. A pre-hook **denial** exits `1` and
 prints a structured error:
 
 ```json
@@ -1436,54 +1368,5 @@ prints a structured error:
 ```
 
 A set refused by `create --from` carries `"entry"` (the 1-based position in the file)
-and `"ref"` (omitted when the entry has none) instead of `"issue_id"`.
-
----
-
-## 7. Command summary
-
-```
-taskmgr init     [--prefix X] [--central [--store-name N]]
-taskmgr where                                # which store resolves here, and why
-taskmgr store    list                        # enumerate central registry entries
-taskmgr store    move --central [--to N]     # promote the local store here to central
-                 move --rename  --to N       # rename the central store here
-                 move --relink  --to N       # entry N now tracks this directory
-taskmgr config   keys                        # supported keys, both scopes
-                 list | get K | set K V | unset K          [--global]
-taskmgr package  add <name> [--path]                       [--global]
-                 list                                      [--global]
-                 repo add <url> [--as N]      # clone a package repository
-                 repo list | update [N] | rm N
-taskmgr hook     list                        # the effective chain, in run order
-taskmgr sync     init --remote <url>         # make the central stores a git work tree
-taskmgr sync                                 # commit and push them to machine/<machine-id>
-taskmgr create   --title T [--description[-file] --type --priority --assignee
-                          --creator --agent --session --label… --parent
-                          --blocked-by… --related…]
-taskmgr create   --from <path> [--creator --agent --session]   # a set, all or nothing
-taskmgr import   [--file <path>] [--batch] [--run-hooks]   # JSON envelope on stdin/file
-taskmgr show     <id> [more ids...] [--fields]
-taskmgr list     [-q <expr>] [--all --sort --reverse --limit]
-taskmgr search   <text> [--all --sort --reverse --limit]
-taskmgr ready    [--limit]
-taskmgr blocked
-taskmgr tree     [id] [--format text|mermaid]  # open issues under their parents
-taskmgr update   <id> [--title --description[-file] --status --type --priority
-                     --assignee --parent --add-label --remove-label
-                     --set-labels --clear-labels]
-taskmgr close    <id> [--reason]
-taskmgr reopen   <id>
-taskmgr dep      add|rm <dependent> <blocker>
-taskmgr rel      add|rm <a> <b>              # symmetric related link
-taskmgr comment  add  <id> [body] [--author --agent --session --file]
-taskmgr comment  edit <id> <comment-id> [body] [--author --agent --session --file]
-taskmgr comment  rm   <id> <comment-id> [--author --agent --session]
-taskmgr labels | statuses | types
-taskmgr version
-taskmgr commands [name...]                   # machine catalog (YAML/JSON), or the named entries
-taskmgr guide    [topic...] [--list]         # workflow how-to (start here)
-
-Global: --json, -C/--dir <path>, --store-name <name>
-Env:    TASKMGR_HOME, TASKMGR_LOG
-```
+and `"ref"` (omitted when the entry has none) instead of `"issue_id"`, since the issue
+never existed.

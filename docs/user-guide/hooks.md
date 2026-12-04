@@ -5,18 +5,15 @@ the change — "no closing a feature until the tests pass". A **post-hook** reac
 has already happened — send a notification. Either can hand back a short note for whoever
 made the change.
 
-Hooks are how a project adds its own rules without those rules being built into `taskmgr`.
-
 ## Hooks live in packages
 
-You do not write a hook into a configuration file. You put it in a **package**: a
-directory holding a manifest and the scripts the hooks run. A configuration then lists the
-packages it uses.
+Put a hook in a **package**: a directory that holds a manifest and the scripts its hooks
+run. A configuration then lists the packages it uses.
 
-Make the directory and write the manifest:
+Make the directory inside the store's `.tasks/` and write the manifest:
 
 ```
-doc-policy/
+.tasks/doc-policy/
 ├── taskmgr-package.yaml
 └── hooks/doc-path.sh
 ```
@@ -34,11 +31,13 @@ hooks:
 Then tell a store to use it:
 
 ```bash
-taskmgr package add doc-policy   # start using it
-taskmgr package list             # every package that gates this store, and whether it loads
-taskmgr hook list                # every hook that gates this store, in the order it runs
-taskmgr package rm doc-policy    # stop using it; the directory itself is left alone
+taskmgr package add --path doc-policy
+taskmgr package list                    # every package that gates this store, and whether it loads
+taskmgr hook list                       # every hook that gates this store, in the order it runs
+taskmgr package rm --path doc-policy    # the directory itself is left alone
 ```
+
+The path is relative to `.tasks/` ([below](#naming-a-package-that-lives-in-the-project)).
 
 ## Getting packages onto your machine
 
@@ -48,11 +47,11 @@ directories are packages. Cloning it is installing it.
 ```bash
 taskmgr package repo add git@github.com:you/task-manager-packages.git
 taskmgr package repo list        # what is installed, and what each one provides
-taskmgr package add doc-policy   # use one of them
+taskmgr package add doc-policy
 ```
 
-Installing and using are separate on purpose. A repository can provide ten packages while
-you gate your stores with two, and `package rm` stops using one without deleting anything.
+Installing and using are separate on purpose: a repository can provide ten packages while
+you gate your stores with two.
 
 Keep them current with one command — every installed repository, or one by name:
 
@@ -61,16 +60,14 @@ taskmgr package repo update
 taskmgr package repo rm task-manager-packages   # delete the clone
 ```
 
-Two things to know:
-
-- The name comes from the URL's last part, minus `.git`. Use `--as <name>` when two
-  repositories would land on the same one.
+- A repository's name comes from the URL's last part, minus `.git`. Use `--as <name>`
+  when two repositories would land on the same one.
 - If two installed repositories provide a package with the same name, `package add <name>`
   refuses it and tells you which two. Remove one of them, or keep the copy you want inside
   `.tasks/` and name it by path (below).
 
-A package for one project only does not need a repository at all: put the directory inside
-that project's `.tasks/` and name it by path.
+For one project only, keep the package inside `.tasks/`
+([below](#naming-a-package-that-lives-in-the-project)).
 
 ## A package can teach as well as refuse
 
@@ -117,16 +114,14 @@ is about to break it — and a caller doing something else pays nothing for it. 
 line in the list says the store adds rules, so nobody has to guess that it does.
 
 Name the job you are adding to. If it does not exist in the version someone is running,
-your fragment is still reachable by its own id, the guide says so, and — this is the part
-that matters — **your hooks keep running**. A documentation mismatch never becomes a
-refused write.
+your fragment is still reachable by its own id, the guide says so, and **your hooks keep
+running**. A documentation mismatch never becomes a refused write.
 
 **A topic your package owns takes a `summary:`.** With no `into:`, the fragment is a
 job of its own, and `taskmgr guide` lists it beside the built-in jobs. The one-line
 `summary:` is that line — it is what a caller reads to decide whether to open the
-topic, so say what the job is. Without one the line only names your package, and a
-topic nobody can tell the purpose of is a topic nobody opens. It is capped at 96
-bytes and must be one line; the rest goes in the fragment.
+topic, so say what the job is. Without one the line only names your package. It is
+capped at 96 bytes and must be one line; the rest goes in the fragment.
 
 **`overview:` is for a rule with no job to hang it on**, one that governs every command in
 the store. `taskmgr guide` with no argument prints it to every caller, so it is capped at
@@ -139,27 +134,23 @@ The prose and the gate ship in one directory at one version, so they cannot drif
 Write the fragment as instructions to whoever files the issue, and say what the gate will
 refuse — a reader who knows the rule does not have to discover it by being denied.
 
-Two more limits are worth knowing. A fragment is a Markdown file **inside** the package,
-and an absolute path is refused — a package has to survive being copied to another
-machine. And nothing about a guide can fail a command: a fragment whose file is missing is
-reported in the output, and `taskmgr guide` still exits `0`. Fail-closed protects a write
-from running without its gate, and a guide is not a gate.
+A fragment is a Markdown file **inside** the package, and an absolute path is refused — a
+package has to survive being copied to another machine. Nothing about a guide can fail a
+command: a fragment whose file is missing is reported in the output, and `taskmgr guide`
+still exits `0`.
 
 A package may carry prose with no `hooks:` at all — that is the ordinary shape for a
 convention worth stating but not mechanically checkable.
 
-### Why the script sits next to the manifest
+### Relative run paths
 
-A hook runs with the **project root** as its working directory, so a path written into a
-configuration file could only ever be an absolute one — which is different on every
-machine. Inside a package the rule is different, and that is the whole point: a **relative
-`run` path is found inside the package**, wherever the package was put. So `doc-policy`
-works on your machine and on a colleague's without either of you editing a path.
+A hook runs with the project root as its working directory, and that root differs on every
+machine. So:
 
-Two details follow from it. Only the *first* element of `run` is treated this way; every
-other argument is passed through untouched. And a first element with no `/` in it is left
-alone, because that is a `PATH` lookup — which is what makes `["sh", "-c", "…"]` still
-find your shell.
+- A relative first element of `run` that contains a `/` resolves inside the package,
+  wherever the package was put.
+- Every other element of `run` passes through unchanged.
+- A first element with no `/` is a `PATH` lookup, so `["sh", "-c", "…"]` finds your shell.
 
 ### Writing the entries
 
@@ -188,9 +179,6 @@ refused, because it names a place only your machine has and would resolve to not
 every clone. A package that comes from a package repository is named with
 `taskmgr package add <name>` instead.
 
-Kept inside, the package is committed alongside the tasks and every clone of the
-repository has it without installing anything.
-
 ## Which file names the package: the project's, or yours
 
 Two files carry a `use:` list, and `taskmgr package` picks between them the same way —
@@ -204,8 +192,6 @@ Two files carry a `use:` list, and `taskmgr package` picks between them the same
 Put a rule the data's integrity depends on in the store's file. Keep the per-user file for
 personal ergonomics — a reminder, a notification, a local lint — because a colleague and CI
 will never see it.
-
-Three consequences of the split:
 
 - **Your machine's packages run first**, then the project's. First deny still wins, so a
   machine-wide gate is the one that surfaces when both would refuse.
@@ -257,9 +243,9 @@ A change that would alter nothing writes nothing and fires nothing.
 validator that reads the body has to treat "absent" as "no body" instead of expecting an
 empty string.
 
-The same values arrive as environment variables for convenience — `TASKMGR_HOOK_EVENT`,
-`TASKMGR_HOOK_ID`, `TASKMGR_ISSUE_ID`, `TASKMGR_STORE` (the absolute path to the store)
-and `TASKMGR_PAYLOAD_SCHEMA` — and the working directory is the project root. If that
+Five environment variables also arrive: `TASKMGR_HOOK_EVENT`, `TASKMGR_HOOK_ID`,
+`TASKMGR_ISSUE_ID`, `TASKMGR_STORE` (the absolute path to the store) and
+`TASKMGR_PAYLOAD_SCHEMA`. The working directory is the project root. If that
 directory has been deleted — which a store kept outside the project outlives — the hook
 runs in the store directory instead, so your tasks stay writable. A hook that needs one
 of the two whatever happens should read `TASKMGR_STORE`.
@@ -284,10 +270,16 @@ Refuse to close an epic that still has open children:
 ```sh
 #!/bin/sh
 # epic-policy/hooks/epic-children.sh — pre-close
-open=$(taskmgr -C "$TASKMGR_STORE/.." list --json \
-  -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"" | jq length)
+children=$(taskmgr list --json \
+  -q "parent == \"$TASKMGR_ISSUE_ID\" && status != \"closed\"") ||
+  { echo "cannot list the epic's children" >&2; exit 1; }
+open=$(printf '%s' "$children" | jq length)
 [ "$open" -eq 0 ] || { echo "epic still has $open open children" >&2; exit 1; }
 ```
+
+The hook finds the store from its working directory. If the project directory is gone,
+`taskmgr list` does not find this store. When it fails, the hook denies with a message
+that says so.
 
 ```yaml
 # epic-policy/taskmgr-package.yaml
@@ -346,5 +338,5 @@ nothing is written; hints from the ones that already ran are still passed along.
 - Bulk `taskmgr import` skips hooks by default, so loading a hundred issues does not fire a
   hundred gates. Pass `--run-hooks` when you want them.
 
-Every hook run is logged with its event, id, decision and how long it took. Set
-`TASKMGR_LOG=debug` and read stderr to see where the time goes.
+To see where the time goes, capture a debug log
+([Troubleshooting](troubleshooting.md#getting-more-detail)).
