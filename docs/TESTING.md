@@ -49,6 +49,12 @@ asserted its behaviour.
 ## Conventions
 
 - Tests sit next to the code (`sdk/tasks/*_test.go`).
+- Test pure logic at L1: a file with no FS import and no `*Store` method
+  ([CODING.md § Where changes go](CODING.md#where-changes-go)). Use L2 on `vfs.Mem` for
+  store orchestration and error paths.
+- Write a `sdk/tasks` test as black-box (`package tasks_test`). Use `package tasks`
+  only when the test must reach an unexported identifier, and then take its store and
+  `vfs.Mem` from `newMemStore(t)` in `sdk/tasks/memstore_test.go`.
 - Fixtures: `sdk/tasks/internal/storetest` — `.Mem()` for L2, `.TempDir(t)` for L3,
   `.NewRawFixture(t, root)` to write raw bytes into a `.tasks/` tree (malformed
   frontmatter, a hand-seeded `closed/` entry). Never hand-roll a real `.tasks/`:
@@ -87,7 +93,8 @@ asserted its behaviour.
   the store lock. A forked test sits in a `*_cli_test.go` file behind
   `//go:build integration` and uses the harness in `cmd/harness_cli_test.go`.
   The CLI spec conformance suite (`cmd/spec_cli_conformance_test.go`) forks the
-  binary under its own name.
+  binary under its own name. `cmd.Run` drives package-level state, so a test that
+  calls it never uses `t.Parallel`.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`, query parse failures `*ParseError` with a `Pos`.
 - **TDD:** write the layer-appropriate failing test first, then implement.

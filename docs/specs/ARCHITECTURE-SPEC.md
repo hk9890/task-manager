@@ -114,6 +114,11 @@ exemption, and each of the three seams carries its own list:
 | `internal/env` (user environment) | `mayImportEnv` | `store.go`, `config.go`, `registry.go`, `packageload.go`, `packagerepo.go`, `publishrun.go` |
 | `internal/exec` (processes: hooks and git) | `mayImportExec` | `store.go`, `hookrun.go`, `log.go`, `publishrun.go` |
 
+The lists are separate because each rule exempts different files. One shared list was
+rejected: it lifts every check at once, so a file added for its `*Store` methods would
+stop having its imports checked as well. `packageload.go` shows the split: it imports
+the seams but declares no `*Store` method.
+
 | File | Responsibility |
 |---|---|
 | `store.go` | Discovery, CRUD, ID allocation over the directory listing it reads via the seam, and the four dependency/related edge mutations; routes every file op through `internal/vfs`. |

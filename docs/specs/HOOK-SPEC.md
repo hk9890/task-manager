@@ -530,7 +530,9 @@ lock; post-hooks run **after** it is released.
    each sequentially, **outside the lock**, bounded by `hook_timeout`. They are
    **non-vetoing**: the write has already committed, so an exit code or timeout never
    rolls it back — a failure is recorded as a **warning**. Hints are collected as for
-   pre-hooks.
+   pre-hooks. Post-hooks run synchronously, not in the background, so step 8 can return
+   their hints and warnings; asynchronous post-hooks were rejected because they would
+   lose both.
 8. **Return** success, surfacing all collected hints and any post-hook warnings (§6.2).
 
 Notes:

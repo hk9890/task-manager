@@ -71,11 +71,8 @@ built binary for the subprocess cases.
 
 A `_test.go` file in `sdk/tasks` is either **black-box** (`package tasks_test`,
 sees only the exported API) or **white-box** (`package tasks`, sees unexported
-identifiers too). The rule:
-
-> **Default to black-box.** Write `package tasks` only when the test must reach
-> an unexported identifier — `s.cfg`, `s.now`, `s.fs`, path helpers like
-> `s.closedFilePath`, or a pure function such as `findCycle`.
+identifiers too). Which to write is
+[TESTING.md § Conventions](../TESTING.md#conventions).
 
 Each package has **one** store fixture, and they are not interchangeable:
 
@@ -92,8 +89,7 @@ a truncated document, a hand-seeded `closed/` entry. Like the builder, it reache
 disk through the `vfs` seam.
 
 `newMemStore` returns the store **and** its `vfs.Mem`, so fault injection needs no
-second helper: `s, m := newMemStore(t)`, then `m.FailOn(…)`. Use `newMemStore` for
-every white-box store and its `vfs.Mem`.
+second helper: `s, m := newMemStore(t)`, then `m.FailOn(…)`.
 
 The one duplication the split does force is `unwrap`, which exists in both
 packages (`unwrap_white_test.go`, `unwrap_black_test.go`) because its signature
