@@ -103,7 +103,8 @@ func TestNewID_FromNames(t *testing.T) {
 
 	t.Run("never collides with existing names", func(t *testing.T) {
 		// Mix of legacy numeric and base36 entries; generate many and assert
-		// none reuse an existing stem and all are unique among themselves.
+		// none reuse an existing stem. Each drawn ID joins existing, as a new
+		// file does in a real store, so a repeat is a reused name.
 		existing := []string{"agt-0001.md", "agt-0002.md", "agt-3k9f2x.md", "other-0099.md"}
 		taken := map[string]bool{"agt-0001": true, "agt-0002": true, "agt-3k9f2x": true}
 		seen := map[string]bool{}
@@ -116,6 +117,7 @@ func TestNewID_FromNames(t *testing.T) {
 				t.Fatalf("newIDFromNames returned duplicate %q within run", id)
 			}
 			seen[id] = true
+			existing = append(existing, id+".md")
 			if !strings.HasPrefix(id, "agt-") || !idRe.MatchString(id) {
 				t.Fatalf("newIDFromNames produced malformed ID %q", id)
 			}

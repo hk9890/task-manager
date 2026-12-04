@@ -55,9 +55,11 @@ asserted its behaviour.
 - Write a `sdk/tasks` test as black-box (`package tasks_test`). Use `package tasks`
   only when the test must reach an unexported identifier, and then take its store and
   `vfs.Mem` from `newMemStore(t)` in `sdk/tasks/memstore_test.go`.
-- Fixtures: `sdk/tasks/internal/storetest` — `.Mem()` for L2, `.TempDir(t)` for L3,
+- Fixtures: `sdk/tasks/internal/storetest` — `.Mem()` for L2 (`.MemFS()` also
+  returns the `vfs.Mem` that `AssertStoreInvariants` takes), `.TempDir(t)` for L3,
   `.NewRawFixture(t, root)` to write raw bytes into a `.tasks/` tree (malformed
-  frontmatter, a hand-seeded `closed/` entry). Never hand-roll a real `.tasks/`:
+  frontmatter, a hand-seeded `closed/` entry), and `.RawInto(t, s, fs)` to write them
+  into a store on `vfs.Mem`. Never hand-roll a real `.tasks/`:
   the raw fixture is what you reach for instead. `cmd/` tests can't import it;
   they use the public `Store` API, or the built binary at L4.
 - **Deterministic time:** `Store.now` inside package `tasks`, `tasks.WithClock`
@@ -95,6 +97,9 @@ asserted its behaviour.
   The CLI spec conformance suite (`cmd/spec_cli_conformance_test.go`) forks the
   binary under its own name. `cmd.Run` drives package-level state, so a test that
   calls it never uses `t.Parallel`.
+  `TestTestLayout_ForkingTestsFollowConventions` (`cmd/test_layout_test.go`) fails
+  on a tagged file that holds a test under any other name, and on an untagged
+  `*_cli_test.go` file.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`, query parse failures `*ParseError` with a `Pos`.
 - **TDD:** write the layer-appropriate failing test first, then implement.

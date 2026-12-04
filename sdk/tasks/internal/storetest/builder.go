@@ -262,13 +262,21 @@ func (b *Builder) materialize(s *tasks.Store) {
 // I/O). The returned store has a deterministic clock.
 func (b *Builder) Mem() *tasks.Store {
 	b.t.Helper()
+	s, _ := b.MemFS()
+	return s
+}
+
+// MemFS is Mem that also returns the vfs.Mem the store is built on, which
+// AssertStoreInvariants and RawInto take.
+func (b *Builder) MemFS() (*tasks.Store, *vfs.Mem) {
+	b.t.Helper()
 	m := vfs.NewMem()
 	s, err := tasks.InitWithVFS("/", b.prefix, m, tasks.WithClock(fixedClock()))
 	if err != nil {
 		b.t.Fatalf("storetest: InitWithVFS: %v", err)
 	}
 	b.materialize(s)
-	return s
+	return s, m
 }
 
 // TempDir materialises the fixture into a real temp-dir-backed store (L3:

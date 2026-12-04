@@ -58,21 +58,7 @@ var guideFlagRE = regexp.MustCompile(`--[a-z][a-z0-9-]+`)
 // hand-maintained, and it grew examples that name flags, so it needs the guard
 // the derived catalog gets for free.
 func TestGuideText_NamesOnlyRealFlags(t *testing.T) {
-	defined := make(map[string]bool)
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		// --help is cobra's own, added when a command is first executed rather
-		// than at registration. Ask for it so the guard reads the tree a user
-		// meets, not the one that exists before anything has run.
-		c.InitDefaultHelpFlag()
-		c.Flags().VisitAll(func(f *pflag.Flag) { defined[f.Name] = true })
-		c.PersistentFlags().VisitAll(func(f *pflag.Flag) { defined[f.Name] = true })
-		c.InheritedFlags().VisitAll(func(f *pflag.Flag) { defined[f.Name] = true })
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
-	}
-	walk(rootCmd)
+	defined := definedFlags()
 
 	var missing []string
 	seen := make(map[string]bool)
@@ -90,6 +76,31 @@ func TestGuideText_NamesOnlyRealFlags(t *testing.T) {
 	for _, name := range missing {
 		t.Errorf("the guide promises --%s, which no command defines — fix the guide or the flag", name)
 	}
+}
+
+// definedFlags returns the name of every flag a command in the live tree
+// defines, without the leading dashes.
+func definedFlags() map[string]bool {
+	// cobra adds its help and completion commands on the first Execute, so the
+	// tree a test reads would depend on whether an earlier test ran a command.
+	rootCmd.InitDefaultHelpCmd()
+	rootCmd.InitDefaultCompletionCmd()
+	defined := make(map[string]bool)
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		// --help is cobra's own, added when a command is first executed rather
+		// than at registration. Ask for it so the guard reads the tree a user
+		// meets, not the one that exists before anything has run.
+		c.InitDefaultHelpFlag()
+		c.Flags().VisitAll(func(f *pflag.Flag) { defined[f.Name] = true })
+		c.PersistentFlags().VisitAll(func(f *pflag.Flag) { defined[f.Name] = true })
+		c.InheritedFlags().VisitAll(func(f *pflag.Flag) { defined[f.Name] = true })
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(rootCmd)
+	return defined
 }
 
 // TestGuideSections_HaveUniqueIDs guards the topic roster: an id is the caller's

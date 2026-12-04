@@ -23,39 +23,18 @@
 // all of them into no-ops at once and none of them would notice. These tests
 // give it one deliberately broken store per invariant and require it to say so.
 //
-// They are L3 because the checker reads the closed partition through the real
-// filesystem, and because a store broken in these ways can only be built by
-// writing the bytes directly — which is what RawFixture is for.
+// They are L3: they build each broken store on a real disk through RawFixture,
+// and so also prove the checker on the filesystem an L3 store uses.
+// invariants_test.go holds the L2 case that proves it reads a Mem store's own
+// filesystem.
 package storetest
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/hk9890/task-manager/sdk/tasks"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
-
-// issueMD returns a well-formed issue .md. extra lines are appended into the
-// frontmatter verbatim, so a test can add a reference the store would refuse.
-func issueMD(id, status string, extra ...string) []byte {
-	var b strings.Builder
-	b.WriteString("---\n")
-	b.WriteString("id: " + id + "\n")
-	b.WriteString("title: " + id + "\n")
-	b.WriteString("status: " + status + "\n")
-	b.WriteString("type: task\n")
-	b.WriteString("priority: 2\n")
-	b.WriteString("created: 2026-06-01T00:00:00Z\n")
-	b.WriteString("updated: 2026-06-01T00:00:00Z\n")
-	if status == "closed" {
-		b.WriteString("closed: 2026-06-02T00:00:00Z\n")
-	}
-	for _, line := range extra {
-		b.WriteString(line + "\n")
-	}
-	b.WriteString("---\n")
-	return []byte(b.String())
-}
 
 // openStore materialises a raw fixture and opens it.
 func openStore(t *testing.T, write func(rf *RawFixture)) *tasks.Store {
@@ -72,24 +51,11 @@ func openStore(t *testing.T, write func(rf *RawFixture)) *tasks.Store {
 // check runs the checker and fails the test if it could not read the store.
 func check(t *testing.T, s *tasks.Store) []string {
 	t.Helper()
-	got, err := storeInvariantViolations(s)
+	got, err := storeInvariantViolations(s, vfs.NewOS())
 	if err != nil {
 		t.Fatalf("storeInvariantViolations: %v", err)
 	}
 	return got
-}
-
-// wantViolation fails unless exactly one violation was reported and it contains
-// substr. Requiring exactly one is what keeps a checker that reports everything
-// from passing every case in this file.
-func wantViolation(t *testing.T, got []string, substr string) {
-	t.Helper()
-	if len(got) != 1 {
-		t.Fatalf("got %d violations %q, want exactly 1 containing %q", len(got), got, substr)
-	}
-	if !strings.Contains(got[0], substr) {
-		t.Errorf("violation = %q, want one containing %q", got[0], substr)
-	}
 }
 
 // A healthy store built through the API reports nothing. Without this case a
@@ -115,7 +81,7 @@ func TestL3_Invariants_MissingClosedDirIsNotAViolation(t *testing.T) {
 		rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
 	})
 
-	got, err := storeInvariantViolations(s)
+	got, err := storeInvariantViolations(s, vfs.NewOS())
 	if err != nil {
 		t.Fatalf("a store with no closed/ directory must not be an error: %v", err)
 	}
