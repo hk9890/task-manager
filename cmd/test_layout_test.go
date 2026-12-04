@@ -30,8 +30,8 @@ import (
 // TestTestLayout_ForkingTestsFollowConventions enforces the cmd/ half of the
 // test-layer file rules of docs/TESTING.md § Conventions: a file that builds
 // only with the integration tag and holds a test, benchmark or fuzz target is
-// named *_cli_test.go, or spec_*_conformance_test.go for a spec conformance
-// suite, and a *_cli_test.go file carries the tag. A tagged file with no test,
+// named *_cli_test.go, or is the CLI spec conformance suite
+// (spec_cli_conformance_test.go), and a *_cli_test.go file carries the tag. A tagged file with no test,
 // such as a helper, may have any name.
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
@@ -47,7 +47,7 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		forkName := strings.HasSuffix(name, "_cli_test.go") || isSpecConformanceSuite(name)
+		forkName := strings.HasSuffix(name, "_cli_test.go") || name == "spec_cli_conformance_test.go"
 		if !integrationOnly && strings.HasSuffix(name, "_cli_test.go") {
 			t.Errorf("cmd/%s is named *_cli_test.go but builds without the integration tag (%s)", name, rule)
 		}
@@ -62,10 +62,6 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 			t.Errorf("cmd/%s builds only with the integration tag but is not named *_cli_test.go (%s)", name, rule)
 		}
 	}
-}
-
-func isSpecConformanceSuite(name string) bool {
-	return strings.HasPrefix(name, "spec_") && strings.HasSuffix(name, "_conformance_test.go")
 }
 
 // buildsOnlyWithIntegrationTag reports whether the file is in the build with

@@ -23,9 +23,10 @@
 // all of them into no-ops at once and none of them would notice. These tests
 // give it one deliberately broken store per invariant and require it to say so.
 //
-// They are L3 because a store broken in these ways can only be built by writing
-// the bytes directly — which is what RawFixture is for. invariants_test.go holds
-// the L2 case that proves the checker reads a Mem store's own filesystem.
+// They are L3: they build each broken store on a real disk through RawFixture,
+// and so also prove the checker on the filesystem an L3 store uses.
+// invariants_test.go holds the L2 case that proves it reads a Mem store's own
+// filesystem.
 package storetest
 
 import (
