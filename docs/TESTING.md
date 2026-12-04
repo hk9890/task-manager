@@ -4,12 +4,15 @@
 and fixtures: [implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md).
 
 ```bash
+mise run fmt               # rewrite formatting; the gates run fmt:check, which only reports
+mise run vet
+mise run lint
 mise run test              # L1 pure + L2 store-on-Mem (fast, both modules)
 mise run test:integration  # L3 real temp dir + L4 CLI
 mise run test:all          # every layer
 mise run check:docs        # the doc gate (docs/DOCUMENTING.md)
-mise run quality           # vet + lint + docs + L1/L2 + build/vet all modules + fuzz  (pre-commit)
-mise run quality:full      # + L3/L4                                                  (pre-handoff)
+mise run quality           # fmt + vet + lint + docs + L1/L2 + build all modules + fuzz  (pre-commit)
+mise run quality:full      # + L3/L4                                                    (pre-handoff)
 ```
 
 `make` fallback: `make test` (both modules), `make test-sdk` / `make test-cli` for
@@ -24,7 +27,8 @@ tests — anything asserting on what a command printed — run untagged through
 The tag also carries the few L2 tests whose **cost** puts them out of the fast
 loop — `sdk/tasks/edge_bounds_slow_test.go`, which fills a relation list to its
 256-item bound twice. Tag an L2 test for cost only when it dominates the default
-suite, name the reason in its file comment, and keep it in `quality:full`.
+suite, name the reason in its file comment, keep it in `quality:full`, and add
+its file to `costTaggedL2` in `sdk/tasks/test_layout_test.go`.
 
 A change is not green until `quality:full` passes; it covers everything
 `.github/workflows/ci.yml` checks **except** two that run only in CI because they
@@ -37,8 +41,9 @@ Two coverage tasks are **manual** and gate nothing. `mise run test:coverage` run
 every layer against a threshold (`COVERAGE_THRESHOLD`, default 75) — a policy
 nobody has adopted, so it stays available without failing anyone's build.
 `mise run test:coverage:summary` ranks both modules per-function, least-covered
-first, and is the one to reach for: it names the lines no test executes, which is
-the gap a kill-rate cannot show.
+first, then prints every line range no test executes (`file:start-end`), and leaves
+the profile in `coverage.out` in each module. It is the one to reach for: the
+uncovered ranges are the gap a kill-rate cannot show.
 
 Read either as a pointer, never as a verdict. A covered line is one that **ran**,
 not one whose behaviour anything asserted — this repository has already shipped
@@ -62,15 +67,29 @@ nil. Coverage says where to look; the assertion is still the work.
   underscores (`store_move_test.go`), except where it mirrors a source file of the
   same name. Both were the tree's habit before they were written down here, which
   is why a reviewer could not apply either.
-- A test that touches a real disk is L3 and belongs in an `_l3_test.go` file
-  behind `//go:build integration`, whatever the subject is. The default
-  `mise run test` must stay disk-free.
+- A test in `sdk/` that touches a real disk is L3 and belongs in an `_l3_test.go`
+  file behind `//go:build integration`, whatever the subject is. The default
+  `mise run test` of `sdk/` must stay disk-free.
+  `TestTestLayout_DiskTestsFollowConventions` (`sdk/tasks/test_layout_test.go`)
+  fails on a tagged file without the `_l3_test.go` name and on an untagged file
+  that creates a temp directory.
+  - **Exception — `TestMain` in `sdk/tasks/main_test.go`** creates one empty temp
+    directory as `TASKMGR_HOME`, so no test reads the developer's `~/.taskmgr`.
+  - **Exception — tests that read only the module's own source files**, such as
+    `sdk/tasks/importboundary_test.go` and the layout test above, stay untagged:
+    they guard the fast suite, so they run in it.
   - **Exception — the seam packages** `sdk/tasks/internal/vfs`,
     `sdk/tasks/internal/exec` and `sdk/tasks/internal/env`: a test behind
     `//go:build integration` that touches the real disk or spawns processes may
     sit in a file named after the seam source file or the function it tests
     (`os_test.go` for `os.go`, `copytree_internal_test.go` for `copyTree`)
     instead of `_l3_test.go`. Only the file name is exempt: the tag is still required.
+- A test in `cmd/` follows the two speeds of L4
+  ([implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md)): an
+  in-process `cmd.Run` test is untagged and may build its store in `t.TempDir()`;
+  a test that forks the binary sits in a `*_cli_test.go` file behind
+  `//go:build integration`. The spec conformance suites
+  (`spec_*_conformance_test.go`) fork the binary under their own name.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`.
 - **Durability:** assert the parent-directory fsync through the `fsyncDirFn` seam

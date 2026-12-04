@@ -5,6 +5,10 @@ below is this repository's delta and wins where the two disagree. What each comm
 is `taskmgr <command> --help` and [user-guide/](user-guide/); the automated suites are
 [TESTING.md](TESTING.md)'s, and reading a captured run is [MONITORING.md](MONITORING.md)'s.
 
+Tracker work is outside this file: filing, updating and closing this project's own
+issues uses the installed `taskmgr` against the real `task-manager` store, which the
+central registry binds to this checkout (`taskmgr store list` shows it).
+
 ## Run the checkout, never the installed release
 
 A `taskmgr` on `PATH` is whatever `make install` or `go install` last put there — not this

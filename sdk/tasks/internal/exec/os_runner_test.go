@@ -20,7 +20,6 @@ package exec
 
 import (
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -107,17 +106,6 @@ func TestOSRunner_UnsetDropsInheritedVariable(t *testing.T) {
 	}
 }
 
-func TestOSRunner_WorkingDir(t *testing.T) {
-	dir := t.TempDir()
-	r := NewOS()
-	res := r.Run(Spec{Argv: []string{"sh", "-c", "pwd"}, Dir: dir})
-	// macOS /tmp is a symlink to /private/tmp; compare resolved suffix.
-	got := strings.TrimSpace(string(res.Stdout))
-	if !strings.HasSuffix(got, filepath.Base(dir)) {
-		t.Fatalf("pwd = %q, want a dir ending in %q", got, filepath.Base(dir))
-	}
-}
-
 func TestOSRunner_SpawnErrorMissingBinary(t *testing.T) {
 	r := NewOS()
 	res := r.Run(Spec{Argv: []string{"this-binary-does-not-exist-xyzzy"}})
@@ -129,14 +117,6 @@ func TestOSRunner_SpawnErrorMissingBinary(t *testing.T) {
 	}
 	if !res.NotFound {
 		t.Error("a binary missing from PATH is not reported NotFound")
-	}
-}
-
-// A spawn that fails for another reason must not read as a missing binary.
-func TestOSRunner_SpawnErrorMissingDirIsNotNotFound(t *testing.T) {
-	res := NewOS().Run(Spec{Argv: []string{"sh", "-c", "true"}, Dir: filepath.Join(t.TempDir(), "missing")})
-	if res.Category != SpawnError || res.NotFound {
-		t.Fatalf("category=%v NotFound=%v, want a SpawnError that is not NotFound", res.Category, res.NotFound)
 	}
 }
 

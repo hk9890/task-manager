@@ -61,6 +61,12 @@ quality rules a finished change is held to, and what is not a finding here.
 that writes** — commit, branch, worktree, push — **before opening a PR, and before
 merging one.** There are no direct commits to `main`.
 
+### Tracker work
+
+**MUST run `taskmgr guide filing` before filing or editing an issue in the
+`task-manager` store, and `taskmgr guide progress` before updating or closing one.**
+They carry the body sections the store refuses an issue without, and its closing rules.
+
 ### Release
 
 **MUST read [docs/RELEASING.md](docs/RELEASING.md) before cutting a release**, and before

@@ -26,6 +26,10 @@ import (
 	"testing"
 )
 
+// sdkTasksDir is the package under test: go test runs a package's tests with
+// that package's directory as the working directory.
+const sdkTasksDir = "."
+
 // TestImportBoundary_OnlyVfsImportsOS verifies that no non-test Go file
 // outside the three seams — sdk/tasks/internal/vfs (disk),
 // sdk/tasks/internal/exec (processes: hooks and git), and sdk/tasks/internal/env (user
@@ -33,16 +37,10 @@ import (
 // This is the grep-guard for the single-writer / seam rule: os and syscall are
 // concentrated in those three seams only.
 func TestImportBoundary_OnlyVfsImportsOS(t *testing.T) {
-	// Locate the sdk/tasks root by walking up from the test binary's working
-	// directory. We search for the directory that contains store.go.
-	sdkTasksDir, err := findSDKTasksDir()
-	if err != nil {
-		t.Skipf("cannot locate sdk/tasks dir: %v", err)
-	}
-
 	forbidden := []string{"os", "syscall"}
 
-	err = filepath.WalkDir(sdkTasksDir, func(path string, d os.DirEntry, err error) error {
+	parsed := 0
+	err := filepath.WalkDir(sdkTasksDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -53,7 +51,8 @@ func TestImportBoundary_OnlyVfsImportsOS(t *testing.T) {
 		// fixtures reach disk through the vfs seam like everything else, so it
 		// is held to the rule instead of sitting outside it unwatched.
 		if d.IsDir() {
-			if d.Name() == "vfs" || d.Name() == "exec" || d.Name() == "env" {
+			switch filepath.ToSlash(path) {
+			case "internal/vfs", "internal/exec", "internal/env":
 				return filepath.SkipDir
 			}
 			return nil
@@ -67,6 +66,7 @@ func TestImportBoundary_OnlyVfsImportsOS(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		parsed++
 		for _, imp := range f.Imports {
 			// imp.Path.Value is a quoted string like `"os"`.
 			pkg := strings.Trim(imp.Path.Value, `"`)
@@ -80,6 +80,9 @@ func TestImportBoundary_OnlyVfsImportsOS(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("WalkDir: %v", err)
+	}
+	if parsed == 0 {
+		t.Fatalf("parsed no non-test .go file under %s: the guard checked nothing", sdkTasksDir)
 	}
 }
 
@@ -107,11 +110,6 @@ func TestImportBoundary_OnlyVfsImportsOS(t *testing.T) {
 // Pure-core files — ids.go, model.go, frontmatter.go, validate.go, ready.go,
 // criteria.go, doc.go, and any future file on no list — are held to all of them.
 func TestImportBoundary_PureCoreNoSeams(t *testing.T) {
-	sdkTasksDir, err := findSDKTasksDir()
-	if err != nil {
-		t.Skipf("cannot locate sdk/tasks dir: %v", err)
-	}
-
 	// One exemption list per seam, plus one for the *Store-method rule, because
 	// they exempt different files. A single shared list short-circuits every check
 	// at once: adding a file so it may declare a *Store method would silently stop
@@ -182,6 +180,7 @@ func TestImportBoundary_PureCoreNoSeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadDir %s: %v", sdkTasksDir, err)
 	}
+	parsed := 0
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -197,6 +196,7 @@ func TestImportBoundary_PureCoreNoSeams(t *testing.T) {
 			t.Errorf("parse %s: %v", path, err)
 			continue
 		}
+		parsed++
 		for _, seam := range seams {
 			if seam.exempt[name] {
 				continue
@@ -231,6 +231,9 @@ func TestImportBoundary_PureCoreNoSeams(t *testing.T) {
 			}
 		}
 	}
+	if parsed == 0 {
+		t.Fatalf("parsed no non-test .go file in %s: the guard checked nothing", sdkTasksDir)
+	}
 }
 
 // receiverTypeName returns the bare type name of a method receiver, unwrapping
@@ -247,27 +250,4 @@ func receiverTypeName(expr ast.Expr) string {
 		return t.Name
 	}
 	return ""
-}
-
-// findSDKTasksDir walks up from the current working directory to find the
-// sdk/tasks directory (identified by the presence of store.go).
-func findSDKTasksDir() (string, error) {
-	wd, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	// The test runs inside sdk/tasks (or a subdirectory).
-	// Walk up to find the directory containing store.go.
-	dir := wd
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "store.go")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return "", os.ErrNotExist
 }

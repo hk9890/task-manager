@@ -17,16 +17,16 @@ enable it.
 ## Prerequisites
 
 - **Go 1.27+** (the exact toolchain is pinned in `go.work`).
-- Optionally [`mise`](https://mise.jdx.dev): `mise install` provisions the toolchain
-  CI uses, golangci-lint included. Without it you cannot reproduce the lint
-  job locally.
+- [`mise`](https://mise.jdx.dev): `mise install` provisions the toolchain CI uses,
+  golangci-lint included. The gate a pull request needs, `mise run quality:full`,
+  runs only through it.
 
 ## Build & test (the green gate)
 
 ```bash
 mise run build         # -> ./bin/taskmgr  (or: make build)
 make install           # build and put `taskmgr` on your $PATH
-mise run quality:full  # fmt + vet + lint + every test layer + build/vet all modules
+mise run quality:full  # the green gate; docs/TESTING.md lists what it runs
 ```
 
 Run `quality:full` before pushing — it covers what CI checks.
@@ -43,9 +43,9 @@ two-module layout, and which kind of change belongs where.
 
 The behaviour of the CLI, SDK, storage format, query language, hooks, and config
 is specified under [docs/specs/](docs/specs/). If you change behaviour, update the
-relevant spec in the same change — the conformance tests check the code against
-the specs. A change a user would notice also updates the page covering it in
-[docs/user-guide/](docs/user-guide/README.md).
+relevant spec in the same change; no test catches a stale spec
+([docs/REVIEWING.md](docs/REVIEWING.md#blocking)). A change a user would notice
+also updates the page covering it in [docs/user-guide/](docs/user-guide/README.md).
 
 `mise run check:docs` is the gate over the doc set; it runs inside `quality`.
 Conventions: [docs/DOCUMENTING.md](docs/DOCUMENTING.md).

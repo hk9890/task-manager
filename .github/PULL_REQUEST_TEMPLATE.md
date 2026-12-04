@@ -4,8 +4,7 @@ Briefly describe the change and the motivation.
 
 ## Checklist
 
-- [ ] `make fmt vet test` passes locally (CI also runs `-race` and the
-      `integration` tag).
+- [ ] `mise run quality:full` passes locally.
 - [ ] Behaviour changes are reflected in the relevant spec under `docs/specs/`.
 - [ ] The change respects the single-writer rule (only `sdk/tasks` writes the
       store) — see [docs/CODING.md](../docs/CODING.md).
