@@ -29,10 +29,10 @@ import (
 
 // TestTestLayout_ForkingTestsFollowConventions enforces the cmd/ half of the
 // test-layer file rules of docs/TESTING.md § Conventions: a file that builds
-// only with the integration tag and holds a test, benchmark or fuzz target is
-// named *_cli_test.go, or is the CLI spec conformance suite
-// (spec_cli_conformance_test.go), and a *_cli_test.go file carries the tag. A tagged file with no test,
-// such as a helper, may have any name.
+// only with the integration tag and holds a test, benchmark, fuzz target or
+// example is named *_cli_test.go, or is the CLI spec conformance suite
+// (spec_cli_conformance_test.go), and a *_cli_test.go file carries the tag. A
+// tagged file with no test, such as a helper, may have any name.
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	files, err := filepath.Glob("*_test.go")
@@ -79,9 +79,9 @@ func buildsOnlyWithIntegrationTag(path string) (bool, error) {
 	return inWith && !inWithout, err
 }
 
-// testFuncRE matches the names go test runs: Test, Benchmark or Fuzz, then
-// nothing or a character that is not a lowercase letter.
-var testFuncRE = regexp.MustCompile(`^(Test|Benchmark|Fuzz)([^a-z]|$)`)
+// testFuncRE matches the names go test runs: Test, Benchmark, Fuzz or Example,
+// then nothing or a character that is not a lowercase letter.
+var testFuncRE = regexp.MustCompile(`^(Test|Benchmark|Fuzz|Example)([^a-z]|$)`)
 
 // declaresTest reports whether the file declares a function go test runs.
 // TestMain is not one.

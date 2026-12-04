@@ -81,6 +81,10 @@ func TestGuideText_NamesOnlyRealFlags(t *testing.T) {
 // definedFlags returns the name of every flag a command in the live tree
 // defines, without the leading dashes.
 func definedFlags() map[string]bool {
+	// cobra adds its help and completion commands on the first Execute, so the
+	// tree a test reads would depend on whether an earlier test ran a command.
+	rootCmd.InitDefaultHelpCmd()
+	rootCmd.InitDefaultCompletionCmd()
 	defined := make(map[string]bool)
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {

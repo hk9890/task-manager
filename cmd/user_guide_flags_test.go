@@ -37,6 +37,7 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 	}
 	paths = append(paths, filepath.Join("..", "README.md"))
 
+	defined := definedFlags() // first: it adds cobra's own commands to the tree
 	subcommands := make(map[string]bool)
 	for _, c := range rootCmd.Commands() {
 		subcommands[c.Name()] = true
@@ -44,7 +45,6 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 			subcommands[alias] = true
 		}
 	}
-	defined := definedFlags()
 	// Examples a page shows failing on purpose, by file and command words.
 	failsOnPurpose := map[string]bool{
 		"docs/user-guide/queries.md: list --all --status open --type bug": true,
@@ -69,8 +69,10 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 			if len(flags) == 0 || strings.HasPrefix(use.args[0], "<") || failsOnPurpose[name+": "+strings.Join(use.args, " ")] {
 				continue
 			}
-			c, _, err := rootCmd.Find(use.args)
-			if err != nil || c == rootCmd {
+			c, rest, err := rootCmd.Find(use.args)
+			// Find accepts a word it does not know below a group, so a group
+			// that runs nothing itself must be followed by a flag or nothing.
+			if err != nil || (c.HasSubCommands() && !c.Runnable() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-")) {
 				t.Errorf("%s:%d runs taskmgr %s, which names no command — fix the doc", name, use.line, strings.Join(use.args, " "))
 				continue
 			}
@@ -128,20 +130,27 @@ var (
 	codeFenceRE = regexp.MustCompile("^\\s*(`{3,}|~{3,})")
 	codeSpanRE  = regexp.MustCompile("`([^`]+)`")
 	envAssignRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	heredocRE   = regexp.MustCompile(`(?:^|[^<])<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
 )
 
 // taskmgrUsesIn returns the taskmgr uses a Markdown text shows. In a code block
 // a command is taskmgr where `taskmgr` is its first word; a line that ends in
-// `\` continues on the next. In prose a code span is a taskmgr command where
-// its first word is `taskmgr` or one of subcommands, and a span that starts
-// with `--` names lone flags.
+// `\` continues on the next, and a heredoc body is data, not commands. In prose
+// a code span is a taskmgr command where its first word is `taskmgr` or one of
+// subcommands, and a span that starts with `--` names lone flags.
 func taskmgrUsesIn(text string, subcommands map[string]bool) []docUse {
 	var out []docUse
-	lines := strings.Split(text, "\n")
-	fence := ""
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	fence, heredoc := "", ""
 	for i := 0; i < len(lines); i++ {
 		n := i + 1
 		line := lines[i]
+		if heredoc != "" {
+			if strings.TrimSpace(line) == heredoc {
+				heredoc = ""
+			}
+			continue
+		}
 		if m := codeFenceRE.FindStringSubmatch(line); m != nil {
 			// A fence closes only on a run of its own character, at least as long.
 			trimmed := strings.TrimSpace(line)
@@ -154,9 +163,12 @@ func taskmgrUsesIn(text string, subcommands map[string]bool) []docUse {
 			continue
 		}
 		if fence != "" {
-			for strings.HasSuffix(line, `\`) && i+1 < len(lines) {
+			for strings.HasSuffix(line, `\`) && i+1 < len(lines) && !codeFenceRE.MatchString(lines[i+1]) {
 				i++
 				line = strings.TrimSuffix(line, `\`) + " " + lines[i]
+			}
+			if m := heredocRE.FindStringSubmatch(line); m != nil {
+				heredoc = m[1]
 			}
 			for _, words := range shellCommands(line) {
 				if len(words) > 0 && words[0] == "taskmgr" {
@@ -190,8 +202,19 @@ func taskmgrUsesIn(text string, subcommands map[string]bool) []docUse {
 // shellCommands splits one shell line into its simple commands, each as its
 // words with quotes removed. A command ends at an unquoted `|`, `&`, `;`, `(`,
 // `)` or `$(`; a `#` that starts a word ends the line. A leading `$ ` prompt and
-// leading VAR=value assignments are dropped from each command.
+// leading VAR=value assignments are dropped from each command. A quote the line
+// never closes is prose, such as an apostrophe, and is read as a plain character.
 func shellCommands(line string) [][]string {
+	commands, open := splitShell(line, 0)
+	if open != 0 {
+		commands, _ = splitShell(line, open)
+	}
+	return commands
+}
+
+// splitShell is shellCommands with the quote character literal read as a plain
+// one. It also returns the quote a line leaves open, or 0.
+func splitShell(line string, literal rune) ([][]string, rune) {
 	var (
 		commands [][]string
 		words    []string
@@ -220,19 +243,23 @@ func shellCommands(line string) [][]string {
 	for i := 0; i < len(runes); i++ {
 		r := runes[i]
 		switch {
+		case r == '\\' && quote != '\'' && i+1 < len(runes):
+			i++
+			word.WriteRune(runes[i])
+			inWord = true
 		case quote != 0:
 			if r == quote {
 				quote = 0
 			} else {
 				word.WriteRune(r)
 			}
-		case r == '\'' || r == '"':
+		case (r == '\'' || r == '"') && r != literal:
 			quote, inWord = r, true
 		case r == ' ' || r == '\t':
 			endWord()
 		case r == '#' && !inWord:
 			endCommand()
-			return commands
+			return commands, 0
 		case r == '&' && i > 0 && (runes[i-1] == '>' || runes[i-1] == '<'):
 			word.WriteRune(r) // a redirection such as 2>&1
 		case strings.ContainsRune("|&;()", r):
@@ -246,5 +273,5 @@ func shellCommands(line string) [][]string {
 		}
 	}
 	endCommand()
-	return commands
+	return commands, quote
 }

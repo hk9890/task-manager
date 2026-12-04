@@ -78,23 +78,30 @@ func AssertStoreInvariants(t testing.TB, s *tasks.Store, fs vfs.FS) {
 func storeInvariantViolations(s *tasks.Store, fs vfs.FS) ([]string, error) {
 	var out []string
 
-	// A filesystem that does not hold the store would read as an empty closed/
-	// and turn invariants 1 and 4 off without a sign.
-	if _, err := fs.Stat(s.Dir()); err != nil {
-		return nil, fmt.Errorf("the filesystem passed does not hold the store at %s: %w", s.Dir(), err)
-	}
-
 	// --- collect the hot (active) set via the public API --------------------
 	hotIssues, err := s.All()
 	if err != nil {
 		return nil, fmt.Errorf("All() failed: %w", err)
 	}
 
+	// A filesystem that does not hold the store would read as an empty closed/
+	// and turn invariants 1 and 4 off without a sign. Every store in these
+	// tests sits at the same path, so the path alone proves nothing: each hot
+	// issue file must be there too.
+	if _, err := fs.Stat(s.Dir()); err != nil {
+		return nil, fmt.Errorf("the filesystem passed does not hold the store at %s: %w", s.Dir(), err)
+	}
+	for _, iss := range hotIssues {
+		if _, err := fs.Stat(filepath.Join(s.Dir(), iss.ID+tasks.FileExt)); err != nil {
+			return nil, fmt.Errorf("the filesystem passed does not hold the store at %s: %w", s.Dir(), err)
+		}
+	}
+
 	// --- collect the closed set via direct directory scan -------------------
 	// The scan reads the store's own filesystem because the closed partition is
 	// not exposed by the public Store API.
 	closedDir := filepath.Join(s.Dir(), "closed")
-	closedIssues, err := readClosedIssues(s, fs, closedDir)
+	closedIssues, err := readClosedIssues(fs, closedDir)
 	if err != nil {
 		return nil, fmt.Errorf("reading closed/ failed: %w", err)
 	}
@@ -166,7 +173,7 @@ func storeInvariantViolations(s *tasks.Store, fs vfs.FS) ([]string, error) {
 
 // readClosedIssues reads and parses all issue .md files in closedDir.
 // Returns an empty slice if closedDir does not exist.
-func readClosedIssues(s *tasks.Store, fs vfs.FS, closedDir string) ([]*tasks.Issue, error) {
+func readClosedIssues(fs vfs.FS, closedDir string) ([]*tasks.Issue, error) {
 	entries, err := fs.ReadDir(closedDir)
 	if err != nil {
 		if vfs.IsNotExist(err) {
@@ -180,10 +187,16 @@ func readClosedIssues(s *tasks.Store, fs vfs.FS, closedDir string) ([]*tasks.Iss
 		if e.IsDir() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, tasks.FileExt) {
 			continue
 		}
-		id := strings.TrimSuffix(name, ".md")
-		iss, err := s.Get(id)
+		// Parse the closed copy itself: s.Get prefers the hot copy of an ID,
+		// and a split-brain ID has both.
+		path := filepath.Join(closedDir, name)
+		data, err := fs.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("get %q from closed/: %w", id, err)
+			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+		iss, err := tasks.Unmarshal(data)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
 		issues = append(issues, iss)
 	}

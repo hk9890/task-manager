@@ -44,15 +44,44 @@ func TestInvariants_Mem_DetectsSplitBrain(t *testing.T) {
 	wantViolation(t, got, "invariant C1 violated")
 }
 
-// A filesystem that does not hold the store would read as an empty closed/ and
-// turn invariants 1 and 4 off without a sign; the checker must refuse it.
-func TestInvariants_WrongFS_IsAnError(t *testing.T) {
-	s, err := tasks.InitWithVFS("/", "tst", vfs.NewMem())
+// A split-brain ID has two copies; the closed one's references are checked
+// from the closed file, not from the hot copy the API prefers.
+func TestInvariants_Mem_ChecksTheClosedCopyOfASplitBrainID(t *testing.T) {
+	m := vfs.NewMem()
+	s, err := tasks.InitWithVFS("/", "tst", m)
 	if err != nil {
 		t.Fatalf("InitWithVFS: %v", err)
 	}
-	if _, err := storeInvariantViolations(s, vfs.NewMem()); err == nil {
-		t.Error("storeInvariantViolations with a filesystem that lacks the store: got nil error")
+	rf := RawInto(t, s, m)
+	rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
+	rf.WriteIssue("closed/tst-0001.md", issueMD("tst-0001", "closed", "parent: tst-8888"))
+
+	got, err := storeInvariantViolations(s, m)
+	if err != nil {
+		t.Fatalf("storeInvariantViolations: %v", err)
+	}
+	if len(got) != 2 || !strings.Contains(got[0], "invariant C1 violated") || !strings.Contains(got[1], `dangling parent ref "tst-8888"`) {
+		t.Errorf("got %q, want the C1 violation and the closed copy's dangling parent", got)
+	}
+}
+
+// A filesystem that does not hold the store would read as an empty closed/ and
+// turn invariants 1 and 4 off without a sign; the checker must refuse it, also
+// where another store sits at the same path on it.
+func TestInvariants_WrongFS_IsAnError(t *testing.T) {
+	m := vfs.NewMem()
+	s, err := tasks.InitWithVFS("/", "tst", m)
+	if err != nil {
+		t.Fatalf("InitWithVFS: %v", err)
+	}
+	RawInto(t, s, m).WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
+
+	other := vfs.NewMem()
+	if _, err := tasks.InitWithVFS("/", "tst", other); err != nil {
+		t.Fatalf("InitWithVFS other: %v", err)
+	}
+	if _, err := storeInvariantViolations(s, other); err == nil {
+		t.Error("storeInvariantViolations with another store's filesystem: got nil error")
 	}
 }
 

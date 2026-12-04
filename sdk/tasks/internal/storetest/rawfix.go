@@ -39,8 +39,8 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
-// RawFixture holds a temp directory that has been initialised as a .tasks/ root
-// so that tasks.Open can load it after raw files have been written.
+// RawFixture writes raw files into a store directory: one that NewRawFixture
+// laid out on disk for tasks.Open to load, or an existing store (RawInto).
 type RawFixture struct {
 	t       *testing.T
 	fs      vfs.FS // the disk seam, as every other writer in the SDK uses
@@ -96,14 +96,19 @@ func (rf *RawFixture) WriteIssue(name string, data []byte) {
 // bare filename (e.g. "tst-0001.yml").
 func (rf *RawFixture) WriteSidecar(name string, data []byte) {
 	rf.t.Helper()
-	path := filepath.Join(rf.taskDir, "comments", name)
+	dir := filepath.Join(rf.taskDir, "comments")
+	if err := rf.fs.MkdirAll(dir, 0o755); err != nil {
+		rf.t.Fatalf("RawFixture.WriteSidecar: MkdirAll(%q): %v", dir, err)
+	}
+	path := filepath.Join(dir, name)
 	if err := rf.fs.WriteAtomic(path, data, 0o644); err != nil {
 		rf.t.Fatalf("RawFixture.WriteSidecar(%q): %v", name, err)
 	}
 }
 
 // Dir returns the root directory (parent of .tasks/) so callers can pass it to
-// tasks.Open.
+// tasks.Open. It means that only for a NewRawFixture: a RawInto fixture writes
+// into a store that is open already.
 func (rf *RawFixture) Dir() string {
 	return filepath.Dir(rf.taskDir)
 }
