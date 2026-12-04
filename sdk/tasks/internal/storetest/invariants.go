@@ -27,11 +27,10 @@
 //     issue (hot or closed/) — no dangling refs.
 //
 // The checker is implemented via the public Store API (Dir()) plus a single
-// ReadDir of the closed partition, taken through the disk seam (internal/vfs)
-// like every other reader in the SDK. Being test-only support would have
-// excused an os import, but there is nothing to excuse: the seam does the job,
-// so this package is held to the same rule as the rest and the import-boundary
-// guard checks it rather than skipping it.
+// ReadDir of the closed partition, taken through the filesystem the store was
+// built on: the Mem for an L2 store, the OS filesystem for an L3 one. The public API
+// cannot serve that scan, because a closed-scope list drops the closed copy of
+// an ID that is also hot — the very state invariant 1 looks for.
 package storetest
 
 import (
@@ -51,11 +50,13 @@ import (
 // Intended usage: call after every mutating operation in a test, especially
 // in table-driven lifecycle-matrix tests.
 //
-//	storetest.AssertStoreInvariants(t, store)
-func AssertStoreInvariants(t testing.TB, s *tasks.Store) {
+//	storetest.AssertStoreInvariants(t, store, fs)
+//
+// fs is the filesystem s was built on.
+func AssertStoreInvariants(t testing.TB, s *tasks.Store, fs vfs.FS) {
 	t.Helper()
 
-	violations, err := storeInvariantViolations(s)
+	violations, err := storeInvariantViolations(s, fs)
 	if err != nil {
 		t.Errorf("AssertStoreInvariants: %v", err)
 		return
@@ -74,7 +75,7 @@ func AssertStoreInvariants(t testing.TB, s *tasks.Store) {
 // implemented outside the testing package, so a checker that only ever calls
 // t.Errorf can be proven to run but never proven to still detect anything — and
 // a checker that silently stopped detecting would keep every caller green.
-func storeInvariantViolations(s *tasks.Store) ([]string, error) {
+func storeInvariantViolations(s *tasks.Store, fs vfs.FS) ([]string, error) {
 	var out []string
 
 	// --- collect the hot (active) set via the public API --------------------
@@ -84,10 +85,10 @@ func storeInvariantViolations(s *tasks.Store) ([]string, error) {
 	}
 
 	// --- collect the closed set via direct directory scan -------------------
-	// The scan goes through the disk seam because the closed partition is not
-	// exposed by the public Store API.
+	// The scan reads the store's own filesystem because the closed partition is
+	// not exposed by the public Store API.
 	closedDir := filepath.Join(s.Dir(), "closed")
-	closedIssues, err := readClosedIssues(s, closedDir)
+	closedIssues, err := readClosedIssues(s, fs, closedDir)
 	if err != nil {
 		return nil, fmt.Errorf("reading closed/ failed: %w", err)
 	}
@@ -159,8 +160,8 @@ func storeInvariantViolations(s *tasks.Store) ([]string, error) {
 
 // readClosedIssues reads and parses all issue .md files in closedDir.
 // Returns an empty slice if closedDir does not exist.
-func readClosedIssues(s *tasks.Store, closedDir string) ([]*tasks.Issue, error) {
-	entries, err := vfs.NewOS().ReadDir(closedDir)
+func readClosedIssues(s *tasks.Store, fs vfs.FS, closedDir string) ([]*tasks.Issue, error) {
+	entries, err := fs.ReadDir(closedDir)
 	if err != nil {
 		if vfs.IsNotExist(err) {
 			return nil, nil

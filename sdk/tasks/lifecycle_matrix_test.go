@@ -46,11 +46,10 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
-// setupLifecycleStore creates a mem-backed store for lifecycle matrix tests.
-// It returns the store, a "subject" issue ID that will be driven through the
-// matrix, and a "blocker" issue ID that is used for AddDep/RemoveDep tests.
-// The helper also provides a second issue "other" for self-dep protection checks.
-func setupLifecycleStore(t *testing.T, prefix string) *tasks.Store {
+// setupLifecycleStore creates an empty mem-backed store for lifecycle matrix
+// tests. It returns the store and the Mem it is built on, which
+// storetest.AssertStoreInvariants reads the closed partition from.
+func setupLifecycleStore(t *testing.T, prefix string) (*tasks.Store, vfs.FS) {
 	t.Helper()
 	m := vfs.NewMem()
 	tick := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -61,7 +60,7 @@ func setupLifecycleStore(t *testing.T, prefix string) *tasks.Store {
 	if err != nil {
 		t.Fatalf("InitWithVFS: %v", err)
 	}
-	return s
+	return s, m
 }
 
 // lifecycleState is the pre-condition state of the subject issue in a matrix row.
@@ -650,11 +649,11 @@ func TestLifecycleMatrix_EveryOperationInEveryState(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// Each test case gets its own fresh store to isolate state.
 			// Use a per-case prefix derived from the counter to get deterministic IDs.
-			s := setupLifecycleStore(t, "lmt")
+			s, fs := setupLifecycleStore(t, "lmt")
 			subjectID, blockerID, commentID := prepareSubject(t, s, c.state)
 
 			// Verify invariants hold BEFORE the operation.
-			storetest.AssertStoreInvariants(t, s)
+			storetest.AssertStoreInvariants(t, s, fs)
 
 			// Run the operation.
 			err := c.run(t, s, subjectID, blockerID, commentID)
@@ -678,7 +677,7 @@ func TestLifecycleMatrix_EveryOperationInEveryState(t *testing.T) {
 			}
 
 			// Verify invariants hold AFTER the operation (even on error).
-			storetest.AssertStoreInvariants(t, s)
+			storetest.AssertStoreInvariants(t, s, fs)
 
 			// Run per-case post-check if provided.
 			if c.postCheck != nil {
@@ -700,7 +699,7 @@ func TestLifecycleMatrix_EveryOperationInEveryState(t *testing.T) {
 // If you revert the ErrImmutable guard in AddDep, this test FAILS on
 // AssertStoreInvariants (C1 violation), proving the checker catches the bug.
 func TestLifecycleMatrix_WouldHaveCaughtC1(t *testing.T) {
-	s := setupLifecycleStore(t, "c1t")
+	s, fs := setupLifecycleStore(t, "c1t")
 
 	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "blocker"}))
 	if err != nil {
@@ -718,7 +717,7 @@ func TestLifecycleMatrix_WouldHaveCaughtC1(t *testing.T) {
 	}
 
 	// Pre-operation invariants must hold.
-	storetest.AssertStoreInvariants(t, s)
+	storetest.AssertStoreInvariants(t, s, fs)
 
 	// AddDep on a closed issue: must return ErrImmutable.
 	err = s.AddDep(subject.ID, blocker.ID)
@@ -729,5 +728,5 @@ func TestLifecycleMatrix_WouldHaveCaughtC1(t *testing.T) {
 	// Post-operation invariants: no split-brain must exist.
 	// If the pre-fix code ran, the subject would be in BOTH hot and closed/,
 	// and AssertStoreInvariants would report "invariant C1 violated".
-	storetest.AssertStoreInvariants(t, s)
+	storetest.AssertStoreInvariants(t, s, fs)
 }

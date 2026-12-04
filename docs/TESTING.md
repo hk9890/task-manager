@@ -90,6 +90,8 @@ nil. Coverage says where to look; the assertion is still the work.
   a test that forks the binary sits in a `*_cli_test.go` file behind
   `//go:build integration`. The spec conformance suites
   (`spec_*_conformance_test.go`) fork the binary under their own name.
+  `TestTestLayout_ForkingTestsFollowConventions` (`cmd/test_layout_test.go`) fails
+  on a tagged file that holds a test under any other name.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`.
 - **Durability:** assert the parent-directory fsync through the `fsyncDirFn` seam

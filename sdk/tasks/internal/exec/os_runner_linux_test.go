@@ -38,17 +38,30 @@ const (
 	helperKeptSleep = "kept-sleep"
 )
 
+// mainThreadPdeathsig is the parent-death signal of the helper's main thread.
+// The setting belongs to one thread, and the kernel starts every new thread
+// without it, so a test goroutine, which can run on any thread, reads 0 at
+// random. A package variable is set during init, which the runtime runs on the
+// main thread: the thread the exec'd process started on and the one the kernel
+// signals.
+var mainThreadPdeathsig, mainThreadPdeathsigErr = readPdeathsig()
+
+func readPdeathsig() (int32, syscall.Errno) {
+	var sig int32
+	_, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, syscall.PR_GET_PDEATHSIG, uintptr(unsafe.Pointer(&sig)), 0)
+	return sig, errno
+}
+
 // TestOSRunner_HelperProcess is no test: it is the child the tests in this
 // package start from the test binary, and returns at once when not one.
 func TestOSRunner_HelperProcess(t *testing.T) {
 	switch os.Getenv(helperEnv) {
 	case helperPdeathsig:
-		var sig int32
-		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, syscall.PR_GET_PDEATHSIG, uintptr(unsafe.Pointer(&sig)), 0); errno != 0 {
-			fmt.Fprintln(os.Stderr, errno)
+		if mainThreadPdeathsigErr != 0 {
+			fmt.Fprintln(os.Stderr, mainThreadPdeathsigErr)
 			os.Exit(2)
 		}
-		fmt.Println(sig)
+		fmt.Println(mainThreadPdeathsig)
 		os.Exit(0)
 	case helperKeptSleep:
 		pidFile := os.Args[len(os.Args)-1]
