@@ -410,8 +410,8 @@ func TestSpec_Storage_SidecarCreatedLazily(t *testing.T) {
 
 // TestSpec_Storage_SidecarPathUnchangedAfterClose verifies that the sidecar
 // path is always comments/<id>.yml regardless of the task's partition.
-// TASK-STORAGE-SPEC §4.4 rule 6: "The sidecar always lives in comments/<id>.yml
-// regardless of the task's state; only the task .md moves on close."
+// TASK-STORAGE-SPEC §5, Closing: "Both sidecars stay where they are [...]
+// because only the task file moves, so no sidecar path ever changes."
 func TestSpec_Storage_SidecarPathUnchangedAfterClose(t *testing.T) {
 	s, m := newMemStore(t)
 	s.cfg = Config{Prefix: "tst"}

@@ -10,10 +10,6 @@ Two Go modules over one storage engine (see [docs/OVERVIEW.md](docs/OVERVIEW.md)
 - root (`.`) — the `taskmgr` CLI (cobra).
 - `sdk/` — the dependency-light storage engine and SDK (`sdk/tasks`).
 
-Local development uses a committed `go.work` workspace, so the CLI builds against
-the in-tree SDK without a `replace` directive. You do not need to do anything to
-enable it.
-
 ## Prerequisites
 
 - **Go 1.27+** (the exact toolchain is pinned in `go.work`).
@@ -29,15 +25,13 @@ make install           # build and put `taskmgr` on your $PATH
 mise run quality:full  # the green gate; docs/TESTING.md lists what it runs
 ```
 
-Run `quality:full` before pushing — it covers what CI checks.
-Details: [docs/TESTING.md](docs/TESTING.md), which owns the gate.
+Run `quality:full` before pushing. [docs/TESTING.md](docs/TESTING.md) owns the gate and
+names the two CI checks it leaves out.
 
 ## Where changes go
 
-The single most important rule: **the SDK (`sdk/tasks`) is the only component
-that writes the store.** The CLI is a thin layer over it. Before touching code,
-read [docs/CODING.md](docs/CODING.md) — it covers the single-writer rule, the
-two-module layout, and which kind of change belongs where.
+**Only the SDK (`sdk/tasks`) writes the store**; the CLI calls it. Read
+[docs/CODING.md](docs/CODING.md) before you touch code.
 
 ## Keep the docs in sync
 
@@ -54,8 +48,7 @@ Conventions: [docs/DOCUMENTING.md](docs/DOCUMENTING.md).
 
 - **No direct commits to `main`.** Branch, push, and open a PR
   (see [docs/CHANGE-WORKFLOW.md](docs/CHANGE-WORKFLOW.md)).
-- Keep PRs focused; write a clear description of the what and why.
-- Make sure CI is green before requesting review.
+- Fill in `.github/PULL_REQUEST_TEMPLATE.md`.
 
 ## Reporting bugs & requesting features
 

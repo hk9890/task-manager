@@ -1,9 +1,9 @@
 # Reviewing
 
-**Local delta —** run the `code-review` skill for the correctness pass; this file is what a
-task-manager review must cover on top of it. A rule below states its condition in full, or
-names the document that owns it: read that document, and flag what the change does not
-respect. Where the skill and this file disagree, this file wins.
+**Local delta —** call the Skill tool with `code-review` for the correctness pass; this file
+is what a task-manager review must cover on top of it. A rule below states its condition in
+full, or names the document that owns it: read that document, and flag what the change does
+not respect. Where the skill and this file disagree, this file wins.
 
 ## Blocking
 
@@ -38,13 +38,8 @@ respect. Where the skill and this file disagree, this file wins.
 
 ## Also check
 
-- **Test layer.** Pure logic tests at L1 — which means it declares no `*Store` method, or
-  it cannot be tested there at all. Fixtures come from `sdk/tasks/internal/storetest`;
-  a hand-rolled `.tasks/` tree in a test is a finding. Time is `tasks.WithClock` at
-  construction, never the wall clock and never a setter afterwards
-  ([TESTING.md § Conventions](TESTING.md#conventions)). An `sdk/` test that touches
-  a real disk without the `integration` tag is a finding: it puts L3 in the fast
-  suite. TESTING.md § Conventions names the exceptions, and the rule for `cmd/`.
+- **Test layer.** A test that breaks [TESTING.md § Conventions](TESTING.md#conventions)
+  is a finding.
 - **User-facing docs, in the same PR.** A change a user would notice — a new or changed
   command, flag, JSON field or error message — updates the page covering it in
   [user-guide/](user-guide/); a new package reaches

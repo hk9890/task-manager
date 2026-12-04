@@ -22,9 +22,7 @@ tag — there is nothing to build).
 - The CLI module **depends on the SDK by version** (`require …/sdk vX.Y.Z`, no
   `replace`). Local development uses the committed `go.work` workspace, so the CLI
   builds against the in-tree SDK; released builds and downstream `go install`
-  ignore `go.work` and resolve the SDK from its published `sdk/vX.Y.Z` tag
-  (`release.yml` sets `GOWORK=off` once the pin resolves, so a dry run on the pin
-  commit builds the same).
+  ignore `go.work` and resolve the SDK from its published `sdk/vX.Y.Z` tag.
   **That is why the SDK tag must be pushed before the CLI tag** (see step 4).
 
 ## Cutting a release
@@ -74,22 +72,13 @@ on a clean, up-to-date tree.
    Then confirm the pin actually resolves:
 
    ```bash
-   mise run verify:pin      # GOWORK=off go build ./...
+   mise run verify:pin
    ```
 
-   **This is the check to run by hand — nothing else stops a stale pin before the
-   tag.** `mise run quality:full` and every CI job build inside the committed
-   `go.work`, which wires the CLI to the in-tree SDK, so a `go.mod` still pinning
-   the *previous* `sdk` version passes all of them while
-   `go install …/cmd/taskmgr@vX.Y.Z` fails to compile for every user.
-
-   The release workflow runs the same build, but it is **fatal only on a tag
-   push** — where the tag is already public by the time it fires. A dry run and
-   the weekly schedule log a warning and continue: between releases the CLI
-   legitimately uses SDK symbols that are not published yet, so the build is
-   expected to fail on an arbitrary `main`, and failing the job on that would
-   make the dry run unrunnable outside a release sequence — which is the window
-   where a signing change can be rehearsed with no version at stake.
+   **It is the only check that fails on a stale pin before the tag.** CI builds inside
+   `go.work` and cannot see the pin, and the dry run of step 5 only warns, so a stale pin
+   passes every CI job while `go install …/cmd/taskmgr@vX.Y.Z` fails to compile for every
+   user.
 
 5. **Dry-run the release workflow on the commit you are about to tag.** This is
    the same job that runs on a tag push — same build, same signing, same SBOMs —
@@ -105,9 +94,7 @@ on a clean, up-to-date tree.
    Do not skip it. **A pushed tag cannot be taken back**: the Go module proxy
    caches `vX.Y.Z` against that commit the moment the tag lands, so a release that
    dies partway through burns the version and the next one has to be `vX.Y.Z+1`.
-   That is exactly how `v0.7.0` was lost. Signing is the step that most needs the
-   rehearsal — it is the one part of the pipeline no local snapshot and no PR
-   check exercises (see [below](#validating-the-config-locally)).
+   Signing runs only here and on the tag push ([below](#validating-the-config-locally)).
 
 6. Tag the CLI on the commit that pins the SDK and push it — this starts the
    Release workflow (it filters to `v[0-9]*`, so only this tag triggers it):
@@ -118,13 +105,7 @@ on a clean, up-to-date tree.
    git push origin vX.Y.Z
    ```
 
-7. GoReleaser builds linux / macOS / Windows archives (amd64 + arm64), a
-   `checksums.txt`, a **CycloneDX SBOM per archive**, a **keyless cosign signature
-   over `checksums.txt`** (`checksums.txt.bundle`, which is why the workflow grants
-   `id-token: write`), and a **draft** release named
-   `task-manager vX.Y.Z` with a grouped changelog.
-
-8. Replace the changelog with [release notes](#release-notes), then publish:
+7. Replace the changelog with [release notes](#release-notes), then publish:
 
    ```bash
    gh release edit vX.Y.Z --notes-file <notes.md>
@@ -180,15 +161,10 @@ places: a real tag push, and the dry run of step 5 (`workflow_dispatch` on
 run and signing is verified while the version is still recoverable; skip it and the
 tag push is the first execution.
 
-> **The cosign binary is pinned** (`cosign-release` in `release.yml`), not just the
-> installer action, so a new cosign cannot arrive unannounced. That is how `v0.7.0`
-> failed: the config then passed `--output-signature` / `--output-certificate`,
-> which the newly-released 3.x does not accept, and the run aborted on an empty
-> `--bundle` path. The pin is now `v3.1.3` and the signature is one bundle; a
-> cosign major is still a deliberate upgrade, because each one can change the
-> published artifact and the verify command under [Verifying](#verifying).
-> GoReleaser itself is still a floating `~> v2` constraint; the weekly dry run is
-> what covers it.
+> **The cosign binary is pinned** (`cosign-release` in `release.yml`); a cosign major is
+> a deliberate upgrade, because it can change the published artifact and the verify
+> command under [Verifying](#verifying). GoReleaser is a floating `~> v2` constraint;
+> the weekly dry run covers it.
 
 ## Verifying
 

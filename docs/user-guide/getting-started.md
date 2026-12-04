@@ -11,8 +11,7 @@ taskmgr version
 
 Or download an archive for your OS and architecture from the
 [releases page](https://github.com/hk9890/task-manager/releases) and put the binary on your
-`PATH`. Each release ships Linux, macOS and Windows builds for amd64 and arm64, a
-`checksums.txt`, a CycloneDX SBOM per archive, and a cosign signature over the checksums.
+`PATH`.
 
 ## Create a store
 
@@ -52,8 +51,7 @@ id=$(taskmgr create --title "Define the export schema" --json | jq -r .id)
 taskmgr create --title "Wire the export button" --blocked-by "$id"
 ```
 
-The second task cannot be worked on until the first is closed. That is what makes the next
-command useful.
+The second task cannot be worked on until the first is closed.
 
 To file several tasks that depend on each other, write them to one YAML file and name each
 other by `ref` instead of capturing IDs:
@@ -81,10 +79,13 @@ taskmgr tree      # open issues under their parents, marked ready or blocked
 taskmgr list      # every active issue
 ```
 
+At this point `taskmgr ready` prints the three tasks that wait on nothing:
+
 ```
 ID           P   TYPE     STATUS  TITLE
 proj-3k9f2x  P1  feature  open    Add CSV export
 proj-8mq04b  P2  task     open    Define the export schema
+proj-t7c2wd  P2  task     open    Define the export schema
 ```
 
 ## Work it, and close it

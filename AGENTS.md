@@ -15,8 +15,8 @@ skippable because the change looks small.
 ### Coding and file changes
 
 **MUST read [docs/CODING.md](docs/CODING.md) before creating or editing ANY file under
-`cmd/`, `sdk/`, or `scripts/`.** Where a change goes is not guessable from the tree: the
-storage engine is the only writer, and a disk, process or environment call has one seam.
+`cmd/`, `sdk/`, or `scripts/`.** It holds where each kind of change goes, which the tree
+does not show, and which seam a disk, process or environment call uses.
 
 ### Changing a decided design
 
@@ -59,7 +59,7 @@ quality rules a finished change is held to, and what is not a finding here.
 
 **MUST read [docs/CHANGE-WORKFLOW.md](docs/CHANGE-WORKFLOW.md) before any git command
 that writes** — commit, branch, worktree, push — **before opening a PR, and before
-merging one.** There are no direct commits to `main`.
+merging one.** It carries how a change lands: branch, PR, review and merge.
 
 ### Tracker work
 
@@ -71,7 +71,8 @@ They carry the body sections the store refuses an issue without, and its closing
 
 **MUST read [docs/RELEASING.md](docs/RELEASING.md) before cutting a release**, and before
 editing `.goreleaser.yaml`, `.github/workflows/release.yml`, or the `sdk` version pinned
-in `go.mod`.
+in `go.mod`. It holds the tag order, the pin check and the dry run; a pushed tag cannot be
+taken back.
 
 ### Diagnosing a failure, or inspecting what a past run did
 
