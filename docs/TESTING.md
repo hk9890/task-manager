@@ -66,15 +66,26 @@ nil. Coverage says where to look; the assertion is still the work.
   underscores (`store_move_test.go`), except where it mirrors a source file of the
   same name. Both were the tree's habit before they were written down here, which
   is why a reviewer could not apply either.
-- A test that touches a real disk is L3 and belongs in an `_l3_test.go` file
-  behind `//go:build integration`, whatever the subject is. The default
-  `mise run test` must stay disk-free.
+- A test in `sdk/` that touches a real disk is L3 and belongs in an `_l3_test.go`
+  file behind `//go:build integration`, whatever the subject is. The default
+  `mise run test` of `sdk/` must stay disk-free.
+  `TestTestLayout_DiskTestsFollowConventions` (`sdk/tasks/testlayout_test.go`)
+  fails on a tagged file without the `_l3_test.go` name and on an untagged file
+  that creates a temp directory.
+  - **Exception — tests that read only the module's own source files**, such as
+    `sdk/tasks/importboundary_test.go` and the layout test above, stay untagged:
+    they guard the fast suite, so they run in it.
   - **Exception — the seam packages** `sdk/tasks/internal/vfs`,
     `sdk/tasks/internal/exec` and `sdk/tasks/internal/env`: a test behind
     `//go:build integration` that touches the real disk or spawns processes may
     sit in a file named after the seam source file or the function it tests
     (`os_test.go` for `os.go`, `copytree_internal_test.go` for `copyTree`)
     instead of `_l3_test.go`. Only the file name is exempt: the tag is still required.
+- A test in `cmd/` follows the two speeds of L4
+  ([implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md)): an
+  in-process `cmd.Run` test is untagged and may build its store in `t.TempDir()`;
+  a test that forks the binary sits in a `*_cli_test.go` file behind
+  `//go:build integration`.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`.
 - **Durability:** assert the parent-directory fsync through the `fsyncDirFn` seam

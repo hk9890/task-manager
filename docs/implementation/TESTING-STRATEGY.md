@@ -26,7 +26,7 @@ build tag.
 invocation in-process, so anything whose subject is what the command *printed* —
 output shapes, the misuse-help block, the generated catalog — is an ordinary
 untagged test (`run_test.go`, `usage_render_test.go`,
-`commands_catalog_test.go`). Only end-to-end behaviour that needs a real process
+`commands_catalog_test.go`), even where it builds its store in `t.TempDir()`. Only end-to-end behaviour that needs a real process
 builds and forks the binary, behind the `integration` tag (`*_cli_test.go`, via
 the harness in `cmd/harness_cli_test.go`). Reach for the subprocess form when the
 process itself is the subject: exit codes as the shell sees them, stdin, signals,
