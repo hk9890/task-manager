@@ -25,9 +25,9 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
-// filterFlags holds the flag values for list/search commands. Filtering is done
-// only via the -q/--query expression language (QUERY-SPEC.md). The --all flag
-// maps to Filter.IncludeClosed.
+// filterFlags holds the flag values for list/search commands. -q/--query is the
+// only filter flag (QUERY-SPEC.md); search also AND-joins its positional words
+// as a text clause. The --all flag maps to Filter.IncludeClosed.
 type filterFlags struct {
 	query   string // filter expression (-q/--query); closed-scope auto-detected
 	all     bool   // include closed issues (reads the cold partition)

@@ -50,7 +50,7 @@ type fieldKind int
 const (
 	fieldEnum   fieldKind = iota // status, type
 	fieldInt                     // priority
-	fieldString                  // assignee, parent, label
+	fieldString                  // assignee, creator, agent, session, parent
 	fieldStrSet                  // label (same ops as string)
 	fieldText                    // text (only ~)
 	fieldDate                    // created, updated, closed
