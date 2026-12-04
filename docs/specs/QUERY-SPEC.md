@@ -203,4 +203,8 @@ operator, or a new bare predicate is an **additive** change (an expression valid
 today stays valid). Removing or repurposing one is breaking and is versioned with
 the SDK module.
 
+The grammar is selection only. Ordering, projection, aggregation, limit, offset and the
+total match count stay caller-side, in `Filter` and `Page` (SDK-SPEC.md §3, §4), and are
+never added to it.
+
 `Criteria.Build` (SDK-SPEC.md §3) produces expressions in this syntax.

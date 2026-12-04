@@ -86,13 +86,15 @@ own start-up environment onto writes it makes months later
 
 ### Errors & help on misuse
 
-All errors go to stderr prefixed `taskmgr: ` and leave stdout empty (exit `1`). Two
+All errors go to stderr prefixed `taskmgr: ` and leave stdout empty (exit `1`). Three
 cases print to stdout on error:
 
 - A pre-hook denial under `--json` prints the `hook_denied` object on stdout
   (§6) and no `taskmgr: ` line.
 - `import --batch` prints its result array on stdout even when a record failed, then
   the `taskmgr: ` failure count on stderr (§4).
+- `package repo update` without `--json` prints one line per repository on stdout
+  (`Updated <name>`, or `<name>: <error>`), then the first failure on stderr (§2.4).
 
 Two classes of error are presented differently:
 

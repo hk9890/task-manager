@@ -498,7 +498,8 @@ blocked process per tick, and the next tick publishes anyway.
 
 A refused call names the holder from the lock file's content (CONFIG-SPEC §3):
 `another taskmgr sync is running (pid 4711, since 2026-11-13T14:02:00Z)`, or without the
-parenthesis when the content cannot be read.
+parenthesis when the content names no holder: the holder has not written it yet, a write
+was cut short, or the file cannot be read.
 
 A pre-hook that runs a publish keeps it backing off: its own mutation holds a store lock
 the publish needs, so the publish retries until `hook_timeout` kills the hook or the

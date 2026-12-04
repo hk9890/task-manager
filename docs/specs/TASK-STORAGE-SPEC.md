@@ -232,7 +232,7 @@ Drilling a related issue should navigate fully, not just update the rail.
 | `blocked_by` | 0–256 items; each a valid ID; unique; no self; no cycles. |
 | `related` | 0–256 items; each a valid ID; unique; no self. |
 | `created` / `updated` / `closed` | `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` (§6). |
-| `close_reason` | string; may be multi-line (block scalar); no length bound. |
+| `close_reason` | 0–4096 chars; may be multi-line (block scalar). |
 | `body_external` | bool; omitted when false. Written by the store only (§4.6); never set by a caller. |
 | body (description) | Unbounded, but **at most 65536 bytes are stored in this file** — beyond that it moves to the content sidecar (§4.6). Verbatim markdown; trimmed of leading/trailing blank lines only. |
 
@@ -490,6 +490,8 @@ An issue is **active** while its file lives in the store's hot directory and
   `closed/` first, then edits it in the hot directory (see below).
 - **Reopening** moves the file back to the hot directory, clears `closed` /
   `close_reason`, sets `status: open`, bumps `updated`, and re-enables writes.
+- Closed history may later be compacted. Only old entries in `closed/` are candidates:
+  compression gives up per-file diffing and grep (§1).
 
 > **Why partition at all**, and why on open against closed only, is
 > [decision 0004](../decisions/0004-a-store-partitions-issues-into-open-and-closed-only.md).

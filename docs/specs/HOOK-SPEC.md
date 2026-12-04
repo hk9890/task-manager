@@ -137,6 +137,12 @@ suite on close must raise it** (e.g. `hook_timeout: 5m`) — and should weigh th
 cost in §8. Exceeding the limit is a hook error (§7): a deny for pre-hooks, a warning
 for post-hooks.
 
+A test gate's value over the commit/CI gate is **per-transition feedback**: the agent
+that closes a task learns in the same call that the work is not green, with a reason to
+act on, not later at commit or push. Lead a hook configuration with the cheaper cases —
+fast structural validators (DoD section present, label shape) and post-hook
+notifications.
+
 ### 3.2 Hook fields
 
 A hook is one entry of a package manifest's `hooks:` list (§3.6).
@@ -602,7 +608,8 @@ The engine writes one JSON object to the hook's **stdin** and closes it:
 **plus** the `description` body, with empty optional fields omitted exactly as in the CLI's
 JSON output. Because hooks fire inside the `Store` (§4), the **engine** owns this payload
 serializer: CLI-SPEC §6 `issueDTO` defines the field shape — a contract the two must keep
-identical — not an importable symbol.
+identical — not an importable symbol. The engine cannot import the CLI's DTO: the CLI
+imports the SDK, never the reverse.
 
 ```json
 {
@@ -799,7 +806,8 @@ project can see exactly how long its gates hold the lock and decide whether to r
   `use` (TASK-STORAGE-SPEC.md §4.2); the pre/post-hook steps sit in the write path
   (ARCHITECTURE-SPEC.md §6); `ImportInput.RunHooks` and the hook-denied error are in
   SDK-SPEC.md (§3/§4/§6); and the `hints` / `warnings` fields and the `hook_denied` error
-  shape are in CLI-SPEC.md §6.
+  shape are in CLI-SPEC.md §6. A change to the hook contract updates all of them in the
+  same change.
 
 ---
 
