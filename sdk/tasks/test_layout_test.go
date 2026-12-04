@@ -17,10 +17,12 @@
 package tasks_test
 
 import (
-	"go/build/constraint"
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -29,11 +31,11 @@ import (
 // docs/TESTING.md § Conventions over every test file of the sdk module, which
 // sdk/tasks holds whole:
 //
-//   - a file behind the integration tag is named *_l3_test.go, unless it sits in
-//     a seam package or is cost-tagged L2 (costTaggedL2);
-//   - a file without the integration tag creates no temp directory, so the
-//     default suite stays disk-free, except the isolated home of TestMain
-//     (isolatedHome).
+//   - a file that builds only with the integration tag is named *_l3_test.go,
+//     unless it sits in a seam package or is cost-tagged L2 (costTaggedL2);
+//   - a file that builds without the tag creates no temp directory, so the
+//     default suite stays disk-free, except in TestMain of main_test.go, which
+//     isolates TASKMGR_HOME.
 func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	seamPackages := []string{"internal/vfs", "internal/exec", "internal/env"}
@@ -41,34 +43,33 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 		// Fills a relation list to its 256-item bound twice; see its file comment.
 		"edge_bounds_slow_test.go": true,
 	}
-	isolatedHome := map[string]bool{
-		// TestMain pins TASKMGR_HOME at an empty temp directory, so no test reads
-		// the developer's ~/.taskmgr; see its comment.
-		"main_test.go": true,
-	}
-	tempDirCall := regexp.MustCompile(`\.TempDir\(|os\.MkdirTemp\(|os\.CreateTemp\(`)
 
 	checked := 0
 	err := filepath.WalkDir(sdkTasksDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
 			return err
 		}
-		src, err := os.ReadFile(path)
+		slashPath := filepath.ToSlash(path)
+		checked++
+		integrationOnly, err := buildsOnlyWithIntegrationTag(path)
 		if err != nil {
 			return err
 		}
-		checked++
-		if requiresIntegrationTag(t, path, src) {
+		if integrationOnly {
 			inSeam := false
 			for _, seam := range seamPackages {
-				inSeam = inSeam || filepath.Dir(path) == seam
+				inSeam = inSeam || filepath.ToSlash(filepath.Dir(path)) == seam
 			}
-			if !strings.HasSuffix(path, "_l3_test.go") && !inSeam && !costTaggedL2[path] {
-				t.Errorf("%s is behind the integration tag but not named *_l3_test.go (%s)", repoPath(path), rule)
+			if !strings.HasSuffix(path, "_l3_test.go") && !inSeam && !costTaggedL2[slashPath] {
+				t.Errorf("%s builds only with the integration tag but is not named *_l3_test.go (%s)", repoPath(path), rule)
 			}
 			return nil
 		}
-		if tempDirCall.Match(src) && !isolatedHome[path] {
+		creates, err := createsTempDir(path, slashPath == "main_test.go")
+		if err != nil {
+			return err
+		}
+		if creates {
 			t.Errorf("%s creates a temp directory without the integration tag; move the test to an *_l3_test.go file (%s)", repoPath(path), rule)
 		}
 		return nil
@@ -86,34 +87,53 @@ func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))
 }
 
-// requiresIntegrationTag reports whether the file's //go:build line names the
-// integration tag.
-func requiresIntegrationTag(t *testing.T, path string, src []byte) bool {
-	t.Helper()
-	for _, line := range strings.Split(string(src), "\n") {
-		if !constraint.IsGoBuild(line) {
-			continue
-		}
-		expr, err := constraint.Parse(line)
-		if err != nil {
-			t.Errorf("%s: parse %q: %v", path, line, err)
-			return false
-		}
-		return namesTag(expr, "integration")
+// buildsOnlyWithIntegrationTag reports whether the file is in the build with
+// the integration tag and out of it without, on this platform.
+func buildsOnlyWithIntegrationTag(path string) (bool, error) {
+	without, with := build.Default, build.Default
+	without.BuildTags = nil
+	with.BuildTags = []string{"integration"}
+	dir, name := filepath.Split(path)
+	inWithout, err := without.MatchFile(dir, name)
+	if err != nil {
+		return false, err
 	}
-	return false
+	inWith, err := with.MatchFile(dir, name)
+	return inWith && !inWithout, err
 }
 
-func namesTag(expr constraint.Expr, tag string) bool {
-	switch e := expr.(type) {
-	case *constraint.TagExpr:
-		return e.Tag == tag
-	case *constraint.NotExpr:
-		return namesTag(e.X, tag)
-	case *constraint.AndExpr:
-		return namesTag(e.X, tag) || namesTag(e.Y, tag)
-	case *constraint.OrExpr:
-		return namesTag(e.X, tag) || namesTag(e.Y, tag)
+// createsTempDir reports whether the file calls TempDir (testing's or
+// storetest's), os.MkdirTemp or os.CreateTemp. Comments and strings do not
+// count. With exemptTestMain, calls inside TestMain are skipped.
+func createsTempDir(path string, exemptTestMain bool) (bool, error) {
+	f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		return false, err
 	}
-	return false
+	creates := false
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && exemptTestMain && fn.Recv == nil && fn.Name.Name == "TestMain" {
+			continue
+		}
+		ast.Inspect(decl, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pkg, _ := sel.X.(*ast.Ident)
+			fromOS := pkg != nil && pkg.Name == "os"
+			switch sel.Sel.Name {
+			case "TempDir":
+				creates = creates || !fromOS // os.TempDir only names the directory
+			case "MkdirTemp", "CreateTemp":
+				creates = creates || fromOS
+			}
+			return true
+		})
+	}
+	return creates, nil
 }

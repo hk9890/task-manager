@@ -51,7 +51,8 @@ func TestImportBoundary_OnlyVfsImportsOS(t *testing.T) {
 		// fixtures reach disk through the vfs seam like everything else, so it
 		// is held to the rule instead of sitting outside it unwatched.
 		if d.IsDir() {
-			if path == "internal/vfs" || path == "internal/exec" || path == "internal/env" {
+			switch filepath.ToSlash(path) {
+			case "internal/vfs", "internal/exec", "internal/env":
 				return filepath.SkipDir
 			}
 			return nil

@@ -155,11 +155,12 @@ set -e
 for mod in . sdk; do
   echo "── $mod ──"
   ( cd "$mod" && rm -f coverage.out
-    go test -tags=integration -coverprofile=coverage.out -covermode=atomic ./... >/dev/null 2>&1 || true
+    go test -tags=integration -coverprofile=coverage.out -covermode=atomic ./... >/dev/null 2>&1 ||
+      echo "WARNING: go test failed in $mod; packages that did not build or run are missing below" >&2
     go tool cover -func=coverage.out | awk '$1 != "total:" {print}' | sort -k3 -n | head -25
     go tool cover -func=coverage.out | grep total:
     echo "── $mod: uncovered line ranges ──"
-    awk -v module=github.com/hk9890/task-manager/ 'NR > 1 { hits[$1] += $NF }
+    awk -v module=github.com/hk9890/task-manager/ 'NR > 1 && $(NF-1) > 0 { hits[$1] += $NF }
          END { for (b in hits) if (hits[b] == 0) {
            split(b, p, ":"); split(p[2], r, "[.,]")
            file = index(p[1], module) == 1 ? substr(p[1], length(module) + 1) : p[1]

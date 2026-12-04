@@ -27,7 +27,8 @@ tests — anything asserting on what a command printed — run untagged through
 The tag also carries the few L2 tests whose **cost** puts them out of the fast
 loop — `sdk/tasks/edge_bounds_slow_test.go`, which fills a relation list to its
 256-item bound twice. Tag an L2 test for cost only when it dominates the default
-suite, name the reason in its file comment, and keep it in `quality:full`.
+suite, name the reason in its file comment, keep it in `quality:full`, and add
+its file to `costTaggedL2` in `sdk/tasks/test_layout_test.go`.
 
 A change is not green until `quality:full` passes; it covers everything
 `.github/workflows/ci.yml` checks **except** two that run only in CI because they
