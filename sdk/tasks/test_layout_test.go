@@ -32,7 +32,8 @@ import (
 //   - a file behind the integration tag is named *_l3_test.go, unless it sits in
 //     a seam package or is cost-tagged L2 (costTaggedL2);
 //   - a file without the integration tag creates no temp directory, so the
-//     default suite stays disk-free.
+//     default suite stays disk-free, except the isolated home of TestMain
+//     (isolatedHome).
 func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	seamPackages := []string{"internal/vfs", "internal/exec", "internal/env"}
@@ -40,7 +41,12 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 		// Fills a relation list to its 256-item bound twice; see its file comment.
 		"edge_bounds_slow_test.go": true,
 	}
-	tempDirCall := regexp.MustCompile(`\.TempDir\(`)
+	isolatedHome := map[string]bool{
+		// TestMain pins TASKMGR_HOME at an empty temp directory, so no test reads
+		// the developer's ~/.taskmgr; see its comment.
+		"main_test.go": true,
+	}
+	tempDirCall := regexp.MustCompile(`\.TempDir\(|os\.MkdirTemp\(|os\.CreateTemp\(`)
 
 	checked := 0
 	err := filepath.WalkDir(sdkTasksDir, func(path string, d os.DirEntry, err error) error {
@@ -62,7 +68,7 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 			}
 			return nil
 		}
-		if tempDirCall.Match(src) {
+		if tempDirCall.Match(src) && !isolatedHome[path] {
 			t.Errorf("%s creates a temp directory without the integration tag; move the test to an *_l3_test.go file (%s)", repoPath(path), rule)
 		}
 		return nil

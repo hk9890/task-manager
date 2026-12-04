@@ -69,9 +69,11 @@ nil. Coverage says where to look; the assertion is still the work.
 - A test in `sdk/` that touches a real disk is L3 and belongs in an `_l3_test.go`
   file behind `//go:build integration`, whatever the subject is. The default
   `mise run test` of `sdk/` must stay disk-free.
-  `TestTestLayout_DiskTestsFollowConventions` (`sdk/tasks/testlayout_test.go`)
+  `TestTestLayout_DiskTestsFollowConventions` (`sdk/tasks/test_layout_test.go`)
   fails on a tagged file without the `_l3_test.go` name and on an untagged file
   that creates a temp directory.
+  - **Exception — `TestMain` in `sdk/tasks/main_test.go`** creates one empty temp
+    directory as `TASKMGR_HOME`, so no test reads the developer's `~/.taskmgr`.
   - **Exception — tests that read only the module's own source files**, such as
     `sdk/tasks/importboundary_test.go` and the layout test above, stay untagged:
     they guard the fast suite, so they run in it.
@@ -85,7 +87,8 @@ nil. Coverage says where to look; the assertion is still the work.
   ([implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md)): an
   in-process `cmd.Run` test is untagged and may build its store in `t.TempDir()`;
   a test that forks the binary sits in a `*_cli_test.go` file behind
-  `//go:build integration`.
+  `//go:build integration`. The spec conformance suites
+  (`spec_*_conformance_test.go`) fork the binary under their own name.
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`.
 - **Durability:** assert the parent-directory fsync through the `fsyncDirFn` seam
