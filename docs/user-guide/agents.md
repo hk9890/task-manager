@@ -22,24 +22,22 @@ the binary needs no files and no network.
 ## Paste the job list into the agent's instructions
 
 The guide is written to be **injected**, not read. Most agent frameworks can run a command
-and paste its output into a prompt before the model sees it, and that is the intended use.
+and paste its output into a prompt before the model sees it.
 
-Inject the bare `taskmgr guide`. It is the job list — small, and the same size whatever the
-agent goes on to do — so the agent fetches the job it needs and never pays for one it does
-not. Better still, name the job in the instruction itself and inject that: an agent told
-which job to fetch spends one command, where an agent left to work it out spends two or
-three arriving at the same text.
-
-Three properties make this work:
+Inject the bare `taskmgr guide` — it costs the same whatever the agent does next, so the
+agent fetches the job it needs and never pays for one it does not. Better still, name the
+job in the instruction itself and inject that: an agent told which job to fetch spends one
+command, where an agent left to work it out spends two or three arriving at the same text.
 
 - **The job list is generated.** Every job is named in it, including one a package of this
   project owns outright. A job a package only adds *rules* to is marked rather than
   listed twice — the rules arrive with the job.
-
 - **It never fails on the state of the machine.** No store, a package that is not
   installed, an unreadable section — each is reported inside the output and the command
   still exits `0`. A framework that treats a non-zero exit as "abort" never loses the
-  guide because of a project it happens to be standing in.
+  guide because of a project it happens to be standing in. Only a misspelt built-in topic
+  exits non-zero, and the message can suggest the job that holds what you asked for; a
+  package topic not installed here prints a note and exits `0`.
 - **It is addressable.** `taskmgr guide --list` names every topic, the job list's and the
   ones it leaves out; `taskmgr guide <topic>...` prints only those, in the order you name
   them. An agent that only files issues asks for `filing` and pays nothing for the filter
@@ -52,18 +50,15 @@ taskmgr guide packages           # only this project's own conventions
 taskmgr guide --list             # every topic as data (--json for JSON)
 ```
 
-The one thing that *is* an error is naming a built-in topic that does not exist — no
-install can make it appear, so it is a typo worth catching, and the message suggests the
-job that holds what you asked for. Naming a package topic that is not installed here prints
-a line saying so and still exits `0`.
-
 ## The conventions it can rely on
 
 - **`--json` on any command** gives stable `snake_case` output. Parse that; never scrape
   the human table, which is formatted for a terminal and free to change.
 - **Exit `0` on success, `1` on any error.** The message goes to stderr prefixed
   `taskmgr: `, and stdout stays empty — so a failed command never leaves half a JSON
-  document to parse.
+  document to parse. The exception is a hook denial under `--json`: it prints a
+  `hook_denied` object on stdout and no `taskmgr: ` line
+  ([Hooks](hooks.md#a-worked-example)).
 - **Logs never mix into output.** `TASKMGR_LOG=debug` writes structured records to stderr;
   stdout stays clean.
 - **It never prompts.** No confirmations, no interactive editors, no TTY required. Every
@@ -75,43 +70,43 @@ a line saying so and still exits `0`.
 ## Who filed what
 
 An issue records the person it is attributed to (`creator`, defaulting to `$USER`) and,
-when a coding agent filed it on that person's behalf, which agent and which of its
-sessions. Comments record the same three for whoever wrote each one. Nobody passes them:
-`taskmgr` recognises Claude Code, Gemini CLI, Copilot CLI, Cursor, opencode, pi and Kiro
-from the environment those harnesses give the commands they run.
+when a coding agent filed it on that person's behalf, which agent, and, for Claude Code,
+which session. Comments record the same three for whoever wrote each one. Nobody passes
+them: `taskmgr` recognises Claude Code, Gemini CLI, Copilot CLI, Cursor, opencode, pi and
+Kiro from the environment those harnesses give the commands they run.
 
 That makes a session's work findable after the fact — which is the point, since a session
 is where an agent's reasoning lives and the tracker is what outlives it:
 
 ```bash
-taskmgr list -q 'agent == "claude-code"'          # everything an agent filed
+taskmgr list -q 'agent != ""'                     # everything an agent filed
 taskmgr list -q 'agent == ""'                     # everything filed by hand
 taskmgr list --all --json -q 'session == "…"'     # one session's issues
 ```
 
 A session id is only meaningful on the machine that produced it: it names a transcript
-there and nothing anywhere else. Treat it as a bookmark, not an identifier you can resolve
-elsewhere.
+there and nothing anywhere else.
 
-Two knobs, both rarely needed. `TASKMGR_NO_AGENT=1` records the write as if a person made
-it. `--agent` and `--session` on `create` and the `comment` commands set the values
-outright — for a harness `taskmgr` does not recognise, or a wrapper that knows better than
-the environment does.
+`TASKMGR_NO_AGENT=1` records the write as if a person made it. `--agent` and `--session`
+on `create` and the `comment` commands set the values outright — for a harness `taskmgr`
+does not recognise, or a wrapper that knows better than the environment does.
 
 ## Two things a script gets wrong
 
 - **Capture IDs; there is no way to derive one.** They are random tokens, so
   `--json | jq -r .id` is the only source ([Getting started](getting-started.md#file-a-task)
   has the pattern). For a set that depends on itself, `create --from <file>` removes the
-  capture: entries name each other by `ref`, and its `--json` returns the `ref` to ID map.
+  capture: entries name each other by `ref`, and its `--json` returns each entry's `ref`
+  beside its new `id`.
 - **Write bodies through `--description-file -`, not `--description`,** which stores a
   literal backslash-n ([Concepts](concepts.md#the-description-body)). `comment add --file -`
   reads standard input the same way.
 
-A mutation's `--json` echoes the issue's scalar fields, not its description or comments —
-run `show` to confirm what landed. `show` takes several IDs in one call, and its `--json` is
-always an array: read a single issue as `.[0]`. `--fields status,blocked_by` cuts either
-output down to the named fields.
+`update`, `close` and `reopen` under `--json` echo the issue without its description or
+comments; `create` returns the new `id`, not the issue. Run `show` to confirm what landed.
+`show` takes several IDs in one call, and its `--json` is always an array: read a single
+issue as `.[0]`. `show --fields status,blocked_by` cuts show's output, human or JSON, to
+the named fields.
 
 ## The loop worth prescribing
 
@@ -132,11 +127,8 @@ An agent that files and closes its own work will skip a policy that lives in pro
 structured reason, and the agent reads the reason, fixes the work, and retries. That loop
 needs no supervision, and there is no flag to bypass it.
 
-**Teach the rule as well as enforcing it.** A gate alone costs a round trip per rule: the
-agent files, is refused, and tries again. A package that carries a gate can also carry the
-prose explaining it, and `taskmgr guide` prints that prose alongside its own — so the agent
-reads the rule before its first attempt, from the same package and the same version as the
-gate that enforces it. [Hooks](hooks.md) covers how to write one.
+A package can also carry the rule as prose that `taskmgr guide` prints before the first
+attempt — [Hooks](hooks.md#a-package-can-teach-as-well-as-refuse).
 
 ## Keep the tracker out of a repository the agent writes to
 

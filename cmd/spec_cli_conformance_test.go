@@ -92,7 +92,8 @@ func TestSpec_CLI_Success_ExitZero(t *testing.T) {
 
 // TestSpec_CLI_ErrorOnStderr verifies that an error message is sent to stderr
 // (not stdout) and is prefixed with "taskmgr: ".
-// CLI-SPEC §1: "The message is printed to stderr, prefixed taskmgr: ".
+// CLI-SPEC §1, Errors & help on misuse: "All errors go to stderr prefixed
+// taskmgr: and leave stdout empty (exit 1)".
 func TestSpec_CLI_ErrorOnStderr(t *testing.T) {
 	root := t.TempDir()
 	if _, err := tasks.Init(root, "tst"); err != nil {

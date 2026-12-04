@@ -7,22 +7,17 @@ format and schema of every file type, and the invariants every file must satisfy
 
 ## 1. Principles
 
-1. **A task is a file.** The store is a directory tree under version control. No
-   database, no daemon, no index files to keep in sync.
-2. **Human-readable, diff-friendly.** Every file is UTF-8 text a person can read
+1. **Human-readable, diff-friendly.** Every file is UTF-8 text a person can read
    and a reviewer can diff line by line. Formats are chosen so that ordinary
    content (pasted terminal output, code fences) never degrades into escaped
    one-liners.
-3. **Self-describing files.** A task file carries its own canonical ID and all of
+2. **Self-describing files.** A task file carries its own canonical ID and all of
    its outgoing relationships. Moving or copying a file never makes it ambiguous.
-4. **One writer.** All writes go through a single owner that validates and
-   serializes them, so nothing malformed or half-written ever reaches disk.
-5. **Derive, don't duplicate.** Only one direction of each relationship is stored.
-   Inverse edges (children, "blocks") are computed by scanning, never written, so
-   the on-disk graph cannot contradict itself.
-6. **Hot set stays small.** Active work and closed history are physically
-   separated so the common path (scan the open issues) costs O(open), not
-   O(all-issues-ever).
+
+The engine-wide invariants this format serves — one writer, derived inverse edges,
+the hot/cold partition — are [ARCHITECTURE-SPEC.md](ARCHITECTURE-SPEC.md) §7. No
+database and no index file exist
+([decision 0001](../decisions/0001-a-store-is-plain-text-files-with-no-database.md)).
 
 ---
 
@@ -56,9 +51,9 @@ ordinary store — which is what makes relocating one a plain folder move.
 
 Rules:
 
-- The store holds **exactly one project**. The ID prefix comes from `config.yaml`,
-  not from the directory name (which is `.tasks` for a local store, or the store's
-  subfolder name under a central root — see [CONFIG-SPEC.md](CONFIG-SPEC.md)).
+- The ID prefix comes from `config.yaml`, not from the directory name (which is
+  `.tasks` for a local store, or the store's subfolder name under a central root —
+  see [CONFIG-SPEC.md](CONFIG-SPEC.md)).
 - The **hot set** is the store's top level: the `*.md` task files of non-closed
   issues. `closed/`, `comments/` and `content/` are subdirectories and are
   excluded from the hot scan by construction (the scan ignores subdirectories).
@@ -99,9 +94,8 @@ Rules:
   closed, and `closed/<id>` reaches the closed file through the hot directory,
   so a closed issue is edited in place (§5).
 - **Allocation:** a random base36 token. Existing IDs are scanned across **all
-  partitions of the store** — the hot directory **and** `closed/` (and any future
-  cold partition) — and used to reject duplicates, regenerating on the
-  (astronomically unlikely) event of a collision. There is no counter file and no
+  partitions of the store** — the hot directory **and** `closed/` — and used to
+  reject duplicates, regenerating on a collision. There is no counter file and no
   high-water scan
   ([decision 0005](../decisions/0005-an-issue-id-is-a-random-token-with-no-counter.md)).
   A caller may also supply an explicit ID (import/migration) provided it matches
@@ -114,8 +108,7 @@ an epic is just an issue that others name as `parent`.
 
 ## 4. File types
 
-Six file types exist. Each section gives the path, purpose, format, schema, and a
-concrete example.
+Six file types exist.
 
 ### 4.1 Store root
 
@@ -147,7 +140,7 @@ prefix: proj
 
 hook_timeout: 2s          # optional; max runtime for any single hook (HOOK-SPEC §3.1)
 use:                      # optional; the hook packages this store takes its gates from
-  - name: doc-policy      # <taskmgr home>/packages/doc-policy
+  - name: doc-policy      # found in a package repository under <taskmgr home>/packages/ (HOOK-SPEC §3.5)
   - path: packages/repo-policy   # relative to .tasks/
 ```
 
@@ -160,23 +153,12 @@ use:                      # optional; the hook packages this store takes its gat
 Unknown keys must be ignored by readers, never rejected. The `use` list and
 `hook_timeout` are read when the store is opened for a write ([HOOK-SPEC.md](HOOK-SPEC.md) §3.4).
 
-Hooks are never declared in this file. They live in packages, which the `use` list
-names; a directory carries the hooks and the scripts they run together, so a hook can
-name its own script without knowing where the package was installed
-([HOOK-SPEC.md](HOOK-SPEC.md) §3.6). A file still carrying the withdrawn `hooks:` key
-fails every mutation until the block is removed, and says so — it is the one unknown key
-that is not ignored, because ignoring it means running with the gates it declares silently
-absent ([HOOK-SPEC.md](HOOK-SPEC.md) §3.4).
+Hooks are never declared here. A `hooks:` key is the one unknown key that is not
+ignored: it fails every mutation ([HOOK-SPEC.md](HOOK-SPEC.md) §3.4). The `use` chain is [HOOK-SPEC.md](HOOK-SPEC.md) §3.5.
 
 `prefix` is **immutable**: it is part of every issue ID, every filename, and every
-stored reference (§3), so it is fixed at `init`. `hook_timeout` is editable by hand or
-with `taskmgr config`, and `use` with `taskmgr package` ([CLI-SPEC.md](CLI-SPEC.md) §2.2–§2.3).
-
-This file is committed with the repository, so the packages it names apply to everyone
-who works in it. A `path` entry pointing inside `.tasks/` travels with the store, a
-`name` entry resolves per machine. A machine may name further packages in the per-user
-config ([CONFIG-SPEC.md](CONFIG-SPEC.md) §2); those run first and travel with the
-machine, not with the store ([HOOK-SPEC.md](HOOK-SPEC.md) §3.5).
+stored reference (§3), so it is fixed at `init`. `hook_timeout` and `use` are editable
+(front ends: [CLI-SPEC.md](CLI-SPEC.md) §2.2–§2.3).
 
 ### 4.3 Task file — `<id>.md`
 
@@ -300,7 +282,7 @@ Drilling a related issue should navigate fully, not just update the rail.
 | **Role** | The append-only comment log for one issue. Created lazily on first comment. |
 | **Format** | A **multi-document YAML stream**: one document per comment, in chronological order, separated by `---`. |
 
-```yaml
+````yaml
 ---
 id: k7m2p9qx
 author: hans
@@ -308,13 +290,13 @@ agent: claude-code
 session: 81735307-43f7-458b-a4c5-fe1602ffc6d6
 created: 2026-06-04T15:22:37Z
 body: |
-    ## Verified on live tenant
-    Ran the content-only update; server preserved the name.
+  ## Verified on live tenant
+  Ran the content-only update; server preserved the name.
 
-    ```
-    $ dtctl update notebook 6a957de1 --content @body.json
-    200 OK
-    ```
+  ```
+  $ dtctl update notebook 6a957de1 --content @body.json
+  200 OK
+  ```
 ---
 id: b3n8t1wz
 author: hans
@@ -326,14 +308,14 @@ author: hans
 created: 2026-06-05T10:00:00Z
 replaces: k7m2p9qx
 body: |
-    Correction: the server returned 200 but also bumped the version to 2.
+  Correction: the server returned 200 but also bumped the version to 2.
 ---
 id: w9c2k5te
 author: hans
 created: 2026-06-05T11:00:00Z
 replaces: b3n8t1wz
 deleted: true
-```
+````
 
 **Per-comment document schema:**
 
@@ -346,16 +328,14 @@ deleted: true
 | `created` | timestamp | yes | `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` (§6). |
 | `replaces` | string | no | The `id` of an earlier comment (one appearing earlier in the stream) in the same issue that this document supersedes — used for both edits and deletes. |
 | `deleted` | bool | no | When `true`, this document is a tombstone that retracts the comment named by `replaces`; `body` is then omitted. |
-| `body` | string | cond. | Required unless `deleted: true`. 1–65536 bytes; markdown; sanitized (§ rules below); rendered as a block scalar. |
+| `body` | string | cond. | Required unless `deleted: true`. 1–65536 bytes; markdown; sanitized (rule 4); rendered as a block scalar. |
 
 **Format rules — these are load-bearing:**
 
 1. **Append-only.** Every change — a new comment, an edit, or a delete — is a new
    document appended to the stream (`---\n` + the document). Existing documents are
-   never rewritten. The sidecar is the **one** file extended in place: it is grown
-   with an `O_APPEND` + `fsync` write under the store lock (§7), not the
-   temp-file + `rename` used for every other file (the single exception to §6).
-   Appending does not touch the task file.
+   never rewritten; the sidecar is grown by append (§6). Appending does not touch
+   the task file.
 2. **Identity & ordering.** A comment's `id` is an opaque, stable handle; it
    carries no ordering. Documents are stored in chronological **append order**, so
    position — not the id — gives sequence.
@@ -379,20 +359,18 @@ deleted: true
 5. **A literal `---` inside a body is safe.** Block-scalar content is indented
    under `body:`, so a `---` line in a comment is body text, never a document
    separator. The decoder splits only on `---` at column 0.
-6. **Sidecars survive close.** A closed issue's task file is frozen (§5), but its
-   comment sidecar remains append-only — post-close verification notes are a real
-   and supported pattern. The sidecar always lives in `comments/<id>.yml`
-   regardless of the task's state; only the task `.md` moves on close, so no
-   sidecar path ever changes.
+6. **Sidecars survive close.** A closed issue's comment sidecar remains
+   append-only — post-close verification notes are a real and supported pattern.
+   Where each file lives on close is §5.
 
 7. **Migrating inline comments is idempotent.** A pre-sidecar task file carried
-   its comments inline in the frontmatter. A reader that touches such an issue
-   moves them: it appends each one to the sidecar, then rewrites the `.md`
-   without the inline list. Those two halves are **separately durable and have
+   its comments inline in the frontmatter. A comment write (add, edit, delete) on
+   such an issue moves them: it appends each one to the sidecar, then rewrites the
+   `.md` without the inline list. Those two halves are **separately durable and have
    no barrier between them** — the sidecar grows by append (rule 1) and the
    `.md` by temp-file + rename (§6) — so an interruption between them leaves the
    sidecar migrated while the `.md` still holds the inline list, and the next
-   touch migrates again.
+   comment write migrates again.
 
    The migration must therefore be repeatable without duplicating anything:
 
@@ -402,8 +380,7 @@ deleted: true
      derivation, so two inline comments identical in every field still migrate
      to distinct ids and both survive.
    - Before appending, the migration **reads the sidecar** and skips any id it
-     already holds. This is the sole read-before-append in the format; an
-     ordinary append never reads the stream (rule 2).
+     already holds. This is the sole read-before-append in the format.
 
    Deriving the id alone is not enough: a repeated append of the same id would
    resolve to one comment for a reader, but would still grow the sidecar on
@@ -425,7 +402,7 @@ deleted: true
 | | |
 |---|---|
 | **Path** | `.tasks/.lock` |
-| **Role** | Advisory exclusive write lock for the store (§7). Not an issue; never parsed. |
+| **Role** | Advisory exclusive write lock for the store (§7). Every write takes its `flock`, comment appends included. Not an issue; never parsed. |
 | **Format** | Empty; only its `flock` state matters. |
 
 ### 4.6 Content sidecar — `content/<id>`
@@ -457,13 +434,11 @@ body. This applies to **every issue type**, not only `doc`.
    would change layout on every edit, and each change moves the whole body
    between two files — a maximal diff in both directions.
 3. **The path is derived, never stored.** It is always `content/` + the issue ID,
-   with no extension. The ID reaching it is always one the parse boundary has
-   checked against the grammar (§3), which contains no path separator — that
-   check is what closes off traversal, and it is enforced there because that is
-   the only place an ID enters the store. The trade-off is accepted: the format
-   does not record whether the bytes are HTML, markdown or a log, and a reader
-   that needs to know must be told by convention (e.g. a `format:html` label) or
-   sniff.
+   with no extension. The ID reaching it is checked against the grammar at parse
+   and at lookup (§3), and the grammar contains no path separator. The trade-off is
+   accepted: the format does not record whether the bytes are HTML, markdown or a
+   log, and a reader that needs to know must be told by convention (e.g. a
+   `format:html` label) or sniff.
 4. **Write order is the crash contract.** A write touches two files and is *not*
    a single transaction. The `.md` is therefore written **last on a split** (after
    the sidecar) and **first on a join** (before the sidecar is removed). Either
@@ -485,12 +460,7 @@ body. This applies to **every issue type**, not only `doc`.
    - Residual, accepted: a crash between the `.md` and the rename can leave the
      new frontmatter beside the *previous* body. Nothing is lost and nothing is
      reported backwards; the alternative is a journal.
-5. **Sidecars do not move.** Closing an issue moves only its `.md` into
-   `closed/`; the content sidecar stays at `content/<id>`, exactly as the comment
-   sidecar does (§4.4 rule 6). No sidecar path ever changes.
-6. **A closed issue's content sidecar is immutable**, like its `.md` (§5). The
-   comment sidecar remains the one append-after-close exception.
-7. **Comments never overflow.** A comment body is capped at 65536 bytes and
+5. **Comments never overflow.** A comment body is capped at 65536 bytes and
    rejected above it (§10). One sidecar holds an issue's whole comment stream, so
    an unbounded comment would be re-parsed on every read of every comment on that
    issue, and an overflowing one would need a per-comment file whose lifetime had
@@ -504,23 +474,24 @@ body. This applies to **every issue type**, not only `doc`.
 An issue is **active** while its file lives in the store's hot directory and
 **closed** once it lives in `closed/`.
 
-- **Open / in_progress / blocked** issues are active; their files are mutable and
-  sit in the hot directory.
+- **Every non-closed status** (`open`, `in_progress`, `blocked`, `deferred`) is
+  active; its file is mutable and sits in the hot directory.
 - **Closing** an issue: set `status: closed`, set the `closed` timestamp (and
   `close_reason` if given), bump `updated`, then **move** the task `.md` into
   `closed/`. Both sidecars stay where they are — the comment sidecar in
   `comments/` and the content sidecar in `content/` — because only the task file
-  moves. The move is a git rename — history is preserved.
+  moves, so no sidecar path ever changes. The move is a git rename — history is
+  preserved.
 - **Closed files are immutable in place.** While a file resides in `closed/`, no
-  in-place write to it is allowed. This covers its content sidecar (§4.6 rule 6)
-  as well as the `.md`; the one exception is its append-only comment sidecar
-  (§4.4.6). Reopening is **not** an in-place edit: it moves the file out of
+  in-place write to it is allowed. This covers its content sidecar as well as the
+  `.md`. The exceptions are its append-only comment sidecar (§4.4 rule 6) and the
+  one-time inline-comment migration (§4.4 rule 7), which rewrites the `.md` where it
+  lies. Reopening is **not** an in-place edit: it moves the file out of
   `closed/` first, then edits it in the hot directory (see below).
 - **Reopening** moves the file back to the hot directory, clears `closed` /
   `close_reason`, sets `status: open`, bumps `updated`, and re-enables writes.
-- Closed history may later be compacted/compressed; only the cold partition is
-  ever a candidate, and only old entries, since compression forfeits per-file
-  diffing and grep.
+- Closed history may later be compacted. Only old entries in `closed/` are candidates:
+  compression gives up per-file diffing and grep (§1).
 
 > **Why partition at all**, and why on open against closed only, is
 > [decision 0004](../decisions/0004-a-store-partitions-issues-into-open-and-closed-only.md).
@@ -553,17 +524,16 @@ An issue is **active** while its file lives in the store's hot directory and
 
 ## 7. Concurrency & durability
 
-- **Single writer.** Every mutation serializes against all others — goroutines via
-  an in-process mutex, processes via an exclusive advisory `flock` on `.tasks/.lock`;
-  writes never interleave. The lock covers the whole store, including comment-sidecar
-  appends.
-- **Reads are lock-free** (atomic renames make this safe). A scan spanning the hot
-  directory and `closed/` reads two directories, so it is not a single atomic
-  snapshot; readers dedup by ID so a concurrent close/reopen can never yield a
-  duplicate (a transient omission, if any, clears on the next read).
+- **Single writer.** Every write holds the store lock: an in-process mutex, then the
+  `.lock` `flock` (§4.5). [ARCHITECTURE-SPEC.md](ARCHITECTURE-SPEC.md) §7 states the
+  invariant; [SDK-SPEC.md](SDK-SPEC.md) §7 states the bounded wait. Each file write
+  follows §6.
+- **Reads are lock-free.** Atomic renames (§6) make this safe. A scan of the hot
+  directory and `closed/` reads two directories, so it is not one atomic snapshot.
+  Readers dedup by ID and the hot entry wins, so a concurrent close or reopen never
+  yields a duplicate. A transient omission, if any, clears on the next read.
 - **Throughput ceiling.** The write path `fsync`s inside the lock, so write
-  throughput is bounded by `fsync` latency. In-lock work is kept minimal; the hot
-  scan is the main cost, which §2/§5 keep O(open).
+  throughput is bounded by `fsync` latency.
 
 ---
 
@@ -574,8 +544,7 @@ Stored on the dependent issue, one direction only:
 - `parent` — grouping/epic membership.
 - `blocked_by` — hard dependencies that gate readiness.
 - `related` — soft, non-blocking references. **Symmetric**: stored on one issue,
-  but the inverse is derived on read, so the link surfaces from both. Editable any
-  time via `rel add`/`rel rm` (`rel rm` clears both stored sides).
+  but the inverse is derived on read, so the link surfaces from both.
 
 Derived by scanning, never stored:
 
@@ -603,7 +572,7 @@ There is no same-type constraint: any issue may parent or block any other.
   done, so it is excluded from both sets by construction; otherwise every open
   design note would sit permanently at the head of the ready queue. The exclusion
   is a property of the engine, not of a caller's filter, so the `ready` /
-  `blocked` query predicates (QUERY-SPEC §3) give the same answer as the
+  `blocked` query predicates ([QUERY-SPEC.md](QUERY-SPEC.md) §2) give the same answer as the
   corresponding read methods. Documents are excluded from these two views only —
   they remain fully visible to `list`, `search`, and every filter expression.
 - **Cycles** in `blocked_by` are rejected at write time (DFS back-edge detection), and
@@ -628,15 +597,13 @@ A writer rejects, before anything touches disk:
 - any field violating its §4 constraint (length, pattern, enum, range);
 - empty `title`; a closed issue without a `closed` timestamp;
 - self-parent, self-block, duplicate IDs in `blocked_by` / `related`;
-- a `parent`, `blocked_by` or `related` value that is not a valid ID (§3). Such a value
-  is never resolved to a file: joined onto `closed/`, `../<id>` would name the file of
-  an open issue and pass as an existing reference;
+- a `parent`, `blocked_by` or `related` value that is not a valid ID (§3);
 - references (`parent`, `blocked_by`, `related`) to IDs that exist in neither the
   hot directory nor `closed/`;
 - dependency cycles;
 - an issue ID whose prefix does not match the store's configured `prefix`;
 - a comment body that would serialize as a double-quoted (escaped) scalar;
-- a comment body over 65536 bytes — comments do not overflow (§4.6 rule 7);
+- a comment body over 65536 bytes — comments do not overflow (§4.6 rule 5);
 - a comment with neither a `body` nor `deleted: true`;
 - a comment whose `author`, `agent` or `session` breaks the §4.4 constraint — on a
   tombstone too, which carries them like any other document;

@@ -7,8 +7,7 @@ error semantics.
 The language is an **engine-level** concern. The SDK owns parsing and evaluation
 (`Filter.Expr`, see [SDK-SPEC.md](SDK-SPEC.md)); the `taskmgr` CLI is
 a thin pass-through that forwards its `-q/--query` string to the engine unchanged
-(see [CLI-SPEC.md](CLI-SPEC.md)). Both front ends therefore share one grammar — the
-one defined here — and there is exactly one implementation of it.
+(see [CLI-SPEC.md](CLI-SPEC.md)).
 
 The design target is a small, SQL-flavoured predicate language that an agent or a
 human can write from memory. It is deliberately **not** a general query engine:
@@ -34,8 +33,9 @@ comparison = field , op , value ;
 op         = "==" | "!=" | "<" | "<=" | ">" | ">=" | "~" ;
 
 bool_field = "ready" | "blocked" ;
-field      = "status" | "type" | "priority" | "assignee" | "creator" | "parent"
-           | "label"  | "text" | "created"  | "updated"  | "closed" ;
+field      = "status" | "type" | "priority" | "assignee" | "creator" | "agent"
+           | "session" | "parent" | "label" | "text" | "created" | "updated"
+           | "closed" ;
 
 value      = number | string | bareword ;
 number     = digit , { digit } ;
@@ -48,8 +48,7 @@ bareword   = word_char , { word_char } ;   (* word_char = [A-Za-z0-9_:./@-] *)
   All binary operators are left-associative. `a || b && c` parses as
   `a || (b && c)`; `!ready && blocked` parses as `(!ready) && blocked`.
 - **The empty expression** (absent, empty, or whitespace-only) is the always-true
-  predicate — it selects every issue in scope. This is what `taskmgr list` with no
-  `-q` uses.
+  predicate — it selects every issue in scope.
 
 ---
 
@@ -83,14 +82,13 @@ operator a field does not support is a parse error (§4).
   is a legal `priority` literal; only `0`–`4` are storable, so an out-of-range bound
   simply matches all or none (`priority < 5` matches every issue, `priority == 7`
   matches none) instead of erroring.
-- **`assignee`** — `==` / `!=` exact; `~` case-insensitive substring.
-- **`creator`** — same as `assignee`: `==` / `!=` exact; `~` case-insensitive substring.
-- **`agent` / `session`** — same matching as `creator`, over the coding-agent
-  provenance recorded at creation (TASK-STORAGE-SPEC §4.3). Both are empty on an
-  issue a person filed directly, so `agent == ""` selects exactly those. Neither is
-  an enum: the set of agents is open, and a `session` is whatever its harness
-  published, so a value that matches nothing is a legal expression returning no
-  rows rather than an error.
+- **`assignee` / `creator` / `agent` / `session`** — `==` / `!=` are exact;
+  `~` is true iff the value contains the operand as a case-insensitive substring.
+  `agent` and `session` hold the coding-agent provenance recorded at creation
+  (TASK-STORAGE-SPEC §4.3). Both are empty on an issue a person filed directly, so
+  `agent == ""` selects exactly those. Neither is an enum: the set of agents is
+  open, and a `session` is whatever its harness published, so a value that matches
+  nothing is a legal expression returning no rows rather than an error.
 - **`label`** — the issue carries a *set* of labels. `label == "x"` is true iff the
   set contains exactly `"x"` (membership); `label != "x"` is its negation;
   `label ~ "x"` is true iff some label contains the case-insensitive substring `x`.
@@ -113,19 +111,11 @@ operator a field does not support is a parse error (§4).
   work with no open blocker; `blocked` = non-closed work with ≥1 open blocker.
   Both exclude `type == "doc"`, which is not work, exactly as `Store.Ready` /
   `Store.Blocked` do — the predicate and the method are one definition asked
-  through two surfaces. These are derived from the
-  dependency graph and are **independent of the `status` field**: the `blocked`
-  predicate is **not** the same as `status == "blocked"`. The `blocked` *status*
-  is a manual label the engine never sets or clears automatically — an issue can
-  carry `status == "blocked"` with no open blocker (so not `blocked` here), or be
-  `blocked` here while its status is `open`/`in_progress`.
+  through two surfaces. The `blocked` predicate is **not** the same as
+  `status == "blocked"` (TASK-STORAGE-SPEC §9).
 
 **String comparison & case:** field names and enum tokens are lowercase. `==` / `!=`
 on strings are exact and case-sensitive; `~` is always case-insensitive.
-
-**Multi-word values must be quoted.** Barewords exclude spaces (§3), so a substring
-search spanning a space has to be quoted: `text ~ "drill nav"`, not `text ~ drill
-nav` (the latter is a syntax error — `nav` is a trailing token).
 
 ---
 
@@ -136,6 +126,8 @@ nav` (the latter is a syntax error — `nav` is a trailing token).
   escapes) or a **bareword** matching `[A-Za-z0-9_:./@-]+`. Quoting is required when
   the value is empty or contains any character outside the bareword set (notably
   spaces). `assignee == "Ada Lovelace"` needs quotes; `type == bug` does not.
+  `text ~ drill nav` is a syntax error (`nav` is a trailing token); write
+  `text ~ "drill nav"`.
 - **Dates** use the storage timestamp form (TASK-STORAGE-SPEC.md §6): a full
   `YYYY-MM-DDThh:mm:ssZ`, or a date-only `YYYY-MM-DD` which is interpreted as
   midnight UTC (`T00:00:00Z`). Comparison is on the resulting instant, so
@@ -159,10 +151,8 @@ code 1 with a message), on:
 A well-formed expression that simply matches nothing is **not** an error — it
 returns an empty result.
 
-**Expression nesting depth:** parenthesised sub-expressions may be nested to a
-maximum depth of **256 levels**. Input that exceeds this limit is rejected with
-a parse error ("expression nesting too deep") rather than crashing. In practice
-no real query approaches this limit.
+**Expression nesting depth:** parenthesised sub-expressions nest at most **256**
+levels; deeper input is a parse error ("expression nesting too deep").
 
 ---
 
@@ -211,13 +201,10 @@ parent == "proj-0007"
 The fields and operators in §2 are the current contract. Adding a new field, a new
 operator, or a new bare predicate is an **additive** change (an expression valid
 today stays valid). Removing or repurposing one is breaking and is versioned with
-the SDK module. The grammar is intentionally frozen at this shape — selection only;
-no ordering, projection, or aggregation is ever added here (those stay caller-side).
+the SDK module.
 
-**Structured construction.** Callers that build expressions from typed inputs should
-use the SDK's `Criteria.Build` (SDK-SPEC.md §3) rather than concatenating strings:
-it is the canonical producer of this syntax and the single owner of value
-quoting/escaping and precedence. It only *produces* an expression — evaluation stays
-in the one engine. Ordering, limit, offset, and the total match count are
-presentation concerns handled caller-side (`Filter` / `Page`), never part of this
-grammar.
+The grammar is selection only. Ordering, projection, aggregation, limit, offset and the
+total match count stay caller-side, in `Filter` and `Page` (SDK-SPEC.md §3, §4), and are
+never added to it.
+
+`Criteria.Build` (SDK-SPEC.md §3) produces expressions in this syntax.

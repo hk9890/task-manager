@@ -61,12 +61,10 @@ taskmgr search export         # same as: list -q 'text ~ "export"'
 taskmgr search drill nav      # every word must match, in any order
 ```
 
-Multiple words are AND-ed independently of order or adjacency. For an exact phrase, drop
-back to the query form: `list -q 'text ~ "drill nav"'` matches only where the words are
-adjacent and in that order.
+For an exact phrase, drop back to the query form: `list -q 'text ~ "drill nav"'` matches
+only where the words are adjacent and in that order.
 
-`search` takes `--all`, `--sort`, `--reverse` and `--limit` like `list`, and a `-q`
-expression is AND-ed with the text match.
+A `-q` expression is AND-ed with the text match; `taskmgr search --help` lists the rest.
 
 ## Four things that surprise people
 

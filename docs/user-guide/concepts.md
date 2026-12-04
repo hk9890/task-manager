@@ -1,7 +1,6 @@
 # Concepts
 
-What an issue is, how issues relate, and what "ready" means. Read this once and the rest of
-the commands explain themselves.
+What an issue is, how issues relate, and what "ready" means.
 
 ## An issue
 
@@ -51,8 +50,7 @@ rather than inside it; `show` truncates it on screen and says so, while `--json`
 `taskmgr comment add <id> "..."` appends to an issue's comment log. Comments are
 append-only: an edit adds a revision that supersedes the earlier text, and a delete adds a
 tombstone. The original stays in the file as history while `show` renders only what is
-current — so nothing is ever silently rewritten, and two branches that both commented
-merge without conflict.
+current — so nothing is ever silently rewritten.
 
 Comments keep working after an issue is closed, which is where post-close verification
 notes belong.
@@ -119,7 +117,7 @@ visible to `list`, `search` and every filter.
 
 ```
 .tasks/
-├── config.yaml         the ID prefix, and the hook packages this project uses
+├── config.yaml         the ID prefix, hook_timeout, and this project's hook packages
 ├── proj-3k9f2x.md      one active issue: YAML frontmatter, then the Markdown body
 ├── comments/           one append-only comment log per issue
 ├── content/            oversized bodies, kept out of the issue files
@@ -129,11 +127,10 @@ visible to `list`, `search` and every filter.
 Everything is UTF-8 text you can read, grep and diff. Closing an issue **moves** its file
 into `closed/`, which git records as a rename, so history survives.
 
-Two things follow from this that are worth knowing:
-
 - **Merge conflicts are per-issue.** Two branches editing different issues touch different
   files. There is no shared index or counter file to collide on.
 - **`taskmgr` should be the only writer.** It validates every field and takes a lock before
-  writing, so nothing malformed or half-written lands. Hand-editing a file is possible —
-  they are just files — but you own the consequences, and an ID that no longer matches its
-  filename will not load.
+  writing, so nothing malformed or half-written lands. If you edit a file by hand, keep
+  its YAML valid: one file that does not parse makes every `list`, `ready` and `blocked`
+  in the store fail. Keep its `id` equal to its filename too. Nothing checks this: `list`
+  shows the `id`, but a command given that `id` does not find the file.

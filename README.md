@@ -5,11 +5,10 @@
 [![Latest release](https://img.shields.io/github/v/release/hk9890/task-manager?sort=semver)](https://github.com/hk9890/task-manager/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A lean, file-based task tracker — issues, dependencies, and ready-work, and
-nothing else. No database, no server: every task is a Markdown file with YAML
-frontmatter under a `.tasks/` directory, versioned alongside your code. You work
-with it through **`taskmgr`**, the command-line tool, or embed the storage engine
-directly via the **`sdk/tasks`** Go module.
+A lean, file-based task tracker — issues, dependencies, and ready-work. No database,
+no server: every task is a Markdown file with YAML frontmatter under a `.tasks/`
+directory, versioned alongside your code. You work with it through **`taskmgr`**, the
+command-line tool, or embed the storage engine directly via the **`sdk/tasks`** Go module.
 
 - **Plain files** — every issue is one Markdown file you can read, grep, and diff.
 - **Dependencies & ready-work** — model `blocked_by` / `parent` / `related` edges
@@ -22,14 +21,12 @@ directly via the **`sdk/tasks`** Go module.
 ## Install
 
 ```bash
-# 1. Go toolchain (Go 1.27+) — installs the latest tagged release onto your $PATH
+# Go 1.27+ — installs the latest tagged release into $GOBIN (default ~/go/bin)
 go install github.com/hk9890/task-manager/cmd/taskmgr@latest
-
-# 2. Prebuilt binary — download an archive for your OS/arch from the Releases page:
-#    https://github.com/hk9890/task-manager/releases
-#    (each release ships linux/macOS/Windows × amd64/arm64, a checksums.txt,
-#     a CycloneDX SBOM per archive, and a cosign signature over checksums.txt)
 ```
+
+Or download a prebuilt binary for your OS and architecture from the
+[Releases page](https://github.com/hk9890/task-manager/releases).
 
 Building from a checkout is covered in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -50,16 +47,12 @@ taskmgr close "$id" --reason "done"
 taskmgr ready                              # the dependent is now ready
 ```
 
-Add `--json` to any command for machine-readable output. Run `taskmgr guide` for
-a built-in how-to and `taskmgr commands` for the full machine-readable catalog.
-The [user guide](docs/user-guide/README.md) covers the rest — the issue model,
-filtering, hooks, and keeping the tracker outside the repository.
+Run `taskmgr guide` for a built-in how-to and `taskmgr commands` for the full
+machine-readable catalog.
 
 ## Use as a Go library
 
-The storage engine is an importable, dependency-light module
-(`github.com/hk9890/task-manager/sdk/tasks` — it depends on `go.yaml.in/yaml/v3` and
-`github.com/fsnotify/fsnotify`):
+The storage engine is an importable, dependency-light module:
 
 ```bash
 go get github.com/hk9890/task-manager/sdk@latest
@@ -99,13 +92,10 @@ See the [package reference on pkg.go.dev](https://pkg.go.dev/github.com/hk9890/t
 
 ## Documentation
 
-- [docs/user-guide/](docs/user-guide/README.md) — **start here.** Getting started,
-  concepts, filtering, stores, hooks, agents, troubleshooting.
-- [docs/OVERVIEW.md](docs/OVERVIEW.md) — architecture and repository layout.
+- [docs/user-guide/](docs/user-guide/README.md) — **start here.**
 - [docs/specs/](docs/specs/) — the authoritative specs (CLI, SDK, storage format,
   query language, hooks, config, architecture).
 - [CONTRIBUTING.md](CONTRIBUTING.md) — how to build, test, and submit changes.
-- [docs/RELEASING.md](docs/RELEASING.md) — how releases are cut.
 - [SECURITY.md](SECURITY.md) — how to report a vulnerability.
 
 ## License

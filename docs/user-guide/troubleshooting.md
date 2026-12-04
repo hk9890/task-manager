@@ -1,7 +1,8 @@
 # Troubleshooting
 
-Every error goes to stderr prefixed `taskmgr: `, leaves stdout empty, and exits `1`. This
-page is the ones worth explaining.
+Every error goes to stderr prefixed `taskmgr: `, leaves stdout empty, and exits `1` —
+except a hook denial under `--json`, which prints a `hook_denied` object on stdout. This
+page covers the errors that need more than their message.
 
 ## `no .tasks directory found — run 'taskmgr init' to create one`
 
@@ -9,7 +10,7 @@ Nothing resolved for this directory: no `.tasks/` at or above it, and no registr
 covering it.
 
 ```bash
-taskmgr where     # says what it looked at; never fails, never writes
+taskmgr where     # which store resolves here; exits 0 when none does
 ```
 
 If you expected a central store, run `taskmgr store list` and read two columns:
@@ -24,23 +25,23 @@ If you expected a central store, run `taskmgr store list` and read two columns:
 **When the row says `dangling`, do not run `taskmgr init`.** The entry still claims this
 project, so a new local `.tasks/` sits in front of it: `taskmgr where` reports `local`, and
 if the store directory ever comes back its issues stay invisible behind the empty one you
-just made. Put the directory back where the STORE PATH column points instead, or drop the
-entry from `~/.taskmgr/mapping.yaml` by hand if the store is really gone.
+just made. Repair the entry instead
+([below](#central-store-name-is-registered-but-its-directory-is-gone)).
 
 ## `central store "<name>" is registered but its directory is gone`
 
 You selected it with `--store-name`, and the registry entry is there but the directory it
 points at is not — the `dangling` row from `store list`, named explicitly instead of
-walked past. Nothing is recoverable from inside a directory that does not exist, so there
-are two moves:
+walked past.
 
 ```bash
 taskmgr store list                  # the STORE PATH column says where it should be
 ```
 
 Put the directory back at that path if you have it — a backup, another machine, a
-misfired `mv`. If the store is really gone, drop its entry from `~/.taskmgr/mapping.yaml`
-by hand; leaving it there keeps the entry claiming its project.
+misfired `mv`. If the store is really gone, drop its entry from
+`<central_root>/mapping.yaml` (default `~/.taskmgr/mapping.yaml`) by hand; leaving it
+there keeps the entry claiming its project.
 
 ## `central store "<name>" is not a finished store … (no config.yaml)`
 
@@ -50,12 +51,12 @@ are the `.md` files sitting in that directory.
 
 This is what a half-finished `store move` leaves behind, or a hand edit. Restore the file
 with the ID prefix your issues already carry — the part before the dash — and the store
-resolves again:
+resolves again. Take `<store path>` from the STORE PATH column of `taskmgr store list`:
 
 ```bash
-ls ~/.taskmgr/stores/<name>/        # proj-3k9f2x.md, proj-8mq04b.md, …
-printf 'prefix: proj\n' > ~/.taskmgr/stores/<name>/config.yaml
-taskmgr store list                  # the row reads ok again
+ls <store path>/                              # proj-3k9f2x.md, proj-8mq04b.md, …
+printf 'prefix: proj\n' > <store path>/config.yaml
+taskmgr store list                            # the row reads ok again
 ```
 
 Any hook packages the store used are gone with the old file; name them again with
@@ -66,8 +67,8 @@ Any hook packages the store used are gone with the old file; name them again wit
 The ID does not exist in this store. Three usual causes:
 
 - **It was invented.** IDs are random, never sequential; find one with `list` or `search`.
-- **It belongs to another store.** Check `taskmgr where` — the prefix of your IDs and the
-  store's prefix have to match.
+- **It belongs to another store.** Run `taskmgr config get prefix` — the prefix of your
+  IDs and the store's prefix have to match.
 - **You are looking at closed work.** `show` finds closed issues fine, but `list` and
   `search` exclude them unless you pass `--all`.
 
@@ -85,10 +86,7 @@ An expression that parses but matches nothing is not an error; it prints an empt
 
 ## `TASKMGR_DIR is set … but is no longer supported`
 
-The variable used to point at a store directory and no longer does. It is rejected rather
-than ignored on purpose: left unread, a shell profile or CI job that exported it would keep
-exiting `0` while every write landed in whichever store the walk-up found. Unset it, and
-either run from inside the project or register the store centrally and select it with
+Unset it. Run from inside the project, or register the store centrally and select it with
 `--store-name`.
 
 ## A command is refused by a hook
@@ -111,12 +109,7 @@ can still `list` and `show` while you fix it. If the failure follows you into *o
 projects too, the entry is in your own `~/.taskmgr/config.yaml`, not the project's.
 
 If a write simply hangs, a pre-hook is running and holding the store lock. It is bounded by
-`hook_timeout` (default `2s`, plus a 2-second grace).
-
-## `unknown command "redy" for "taskmgr"`
-
-Followed by a `Did you mean this?` list. A command group typed with no subcommand prints
-its help and exits `0` instead.
+`hook_timeout` ([Hooks](hooks.md#rules-worth-knowing-before-you-write-one)).
 
 ## `taskmgr ready` is empty but I have open issues
 
