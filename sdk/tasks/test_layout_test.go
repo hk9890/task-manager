@@ -29,8 +29,8 @@ import (
 
 // TestTestLayout_DiskTestsFollowConventions enforces the test-layer file rules of
 // docs/TESTING.md § Conventions over every test file of the sdk module, which
-// sdk/tasks holds whole. A file builds if any shipped platform builds it
-// (buildsWithoutAndWithIntegrationTag), so every host gives the same verdict:
+// sdk/tasks holds whole. Each rule binds a file if it binds on any shipped
+// platform (integrationTagUse):
 //
 //   - a file that builds on no shipped platform, with the tag or without, fails:
 //     its constraint is wrong and its tests never run;
@@ -49,20 +49,20 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 
 	checked := 0
 	err := filepath.WalkDir(sdkTasksDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") || ignoredByGo(d.Name()) {
 			return err
 		}
 		slashPath := filepath.ToSlash(path)
 		checked++
-		inWithout, inWith, err := buildsWithoutAndWithIntegrationTag(path)
+		use, err := integrationTagUseOf(path)
 		if err != nil {
 			return err
 		}
-		if !inWithout && !inWith {
+		if !use.withoutTag && !use.onlyWithTag {
 			t.Errorf("%s builds on no shipped platform, with or without the integration tag: its build constraint is wrong (%s)", repoPath(path), rule)
 			return nil
 		}
-		if !inWithout {
+		if use.onlyWithTag {
 			inSeam := false
 			for _, seam := range seamPackages {
 				inSeam = inSeam || filepath.ToSlash(filepath.Dir(path)) == seam
@@ -70,6 +70,8 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 			if !strings.HasSuffix(path, "_l3_test.go") && !inSeam && !costTaggedL2[slashPath] {
 				t.Errorf("%s builds only with the integration tag but is not named *_l3_test.go (%s)", repoPath(path), rule)
 			}
+		}
+		if !use.withoutTag {
 			return nil
 		}
 		creates, err := createsTempDir(path, slashPath == "main_test.go")
@@ -94,33 +96,49 @@ func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))
 }
 
-// buildsWithoutAndWithIntegrationTag reports whether some shipped platform
-// builds the file without the integration tag, and whether some builds it with
-// the tag. The platforms are the GOOS/GOARCH pairs .goreleaser.yaml builds, each
-// with and without the race tag, which -race sets.
-func buildsWithoutAndWithIntegrationTag(path string) (inWithout, inWith bool, err error) {
+// integrationTagUse says how the shipped platforms build a test file. A
+// platform is a GOOS/GOARCH pair .goreleaser.yaml builds, with the race tag
+// (which -race sets) and without, and with cgo and without. Each platform is
+// judged on its own, and the host's own settings take no part, so every host
+// gives the same verdict.
+type integrationTagUse struct {
+	withoutTag  bool // some platform builds the file without the integration tag
+	onlyWithTag bool // some platform builds it with the tag and not without
+}
+
+// integrationTagUseOf reports how the shipped platforms build the file. A file
+// that builds on none has both fields false.
+func integrationTagUseOf(path string) (integrationTagUse, error) {
+	var use integrationTagUse
 	dir, name := filepath.Split(path)
 	for _, goos := range []string{"linux", "darwin", "windows"} {
 		for _, goarch := range []string{"amd64", "arm64"} {
 			for _, tags := range [][]string{nil, {"race"}} {
-				ctxt := build.Default
-				ctxt.GOOS, ctxt.GOARCH = goos, goarch
-				ctxt.BuildTags = tags
-				in, err := ctxt.MatchFile(dir, name)
-				if err != nil {
-					return false, false, err
+				for _, cgo := range []bool{false, true} {
+					ctxt := build.Default
+					ctxt.GOOS, ctxt.GOARCH, ctxt.CgoEnabled, ctxt.ToolTags = goos, goarch, cgo, nil
+					ctxt.BuildTags = tags
+					without, err := ctxt.MatchFile(dir, name)
+					if err != nil {
+						return use, err
+					}
+					ctxt.BuildTags = append([]string{"integration"}, tags...)
+					with, err := ctxt.MatchFile(dir, name)
+					if err != nil {
+						return use, err
+					}
+					use.withoutTag = use.withoutTag || without
+					use.onlyWithTag = use.onlyWithTag || (with && !without)
 				}
-				inWithout = inWithout || in
-				ctxt.BuildTags = append([]string{"integration"}, tags...)
-				in, err = ctxt.MatchFile(dir, name)
-				if err != nil {
-					return false, false, err
-				}
-				inWith = inWith || in
 			}
 		}
 	}
-	return inWithout, inWith, nil
+	return use, nil
+}
+
+// ignoredByGo reports whether go build and go test skip the file for its name.
+func ignoredByGo(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // createsTempDir reports whether the file calls TempDir (testing's or

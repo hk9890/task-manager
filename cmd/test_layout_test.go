@@ -32,9 +32,9 @@ import (
 // only with the integration tag and holds a test, benchmark, fuzz target or
 // example is named *_cli_test.go, or is the CLI spec conformance suite
 // (spec_cli_conformance_test.go), and a *_cli_test.go file carries the tag. A
-// tagged file with no test, such as a helper, may have any name. A file builds
-// if any shipped platform builds it (buildsWithoutAndWithIntegrationTag), so
-// every host gives the same verdict, and a file that builds on none fails.
+// tagged file with no test, such as a helper, may have any name. Each rule
+// binds a file if it binds on any shipped platform (integrationTagUse), and a
+// file that builds on none fails.
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	files, err := filepath.Glob("*_test.go")
@@ -45,20 +45,22 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		t.Fatal("found no test file in cmd/: the check checked nothing")
 	}
 	for _, name := range files {
-		inWithout, inWith, err := buildsWithoutAndWithIntegrationTag(name)
+		if ignoredByGo(name) {
+			continue
+		}
+		use, err := integrationTagUseOf(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !inWithout && !inWith {
+		if !use.withoutTag && !use.onlyWithTag {
 			t.Errorf("cmd/%s builds on no shipped platform, with or without the integration tag: its build constraint is wrong (%s)", name, rule)
 			continue
 		}
-		integrationOnly := !inWithout
 		forkName := strings.HasSuffix(name, "_cli_test.go") || name == "spec_cli_conformance_test.go"
-		if !integrationOnly && strings.HasSuffix(name, "_cli_test.go") {
+		if use.withoutTag && strings.HasSuffix(name, "_cli_test.go") {
 			t.Errorf("cmd/%s is named *_cli_test.go but builds without the integration tag (%s)", name, rule)
 		}
-		if !integrationOnly || forkName {
+		if !use.onlyWithTag || forkName {
 			continue
 		}
 		hasTest, err := declaresTest(name)
@@ -71,33 +73,49 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	}
 }
 
-// buildsWithoutAndWithIntegrationTag reports whether some shipped platform
-// builds the file without the integration tag, and whether some builds it with
-// the tag. The platforms are the GOOS/GOARCH pairs .goreleaser.yaml builds, each
-// with and without the race tag, which -race sets.
-func buildsWithoutAndWithIntegrationTag(path string) (inWithout, inWith bool, err error) {
+// integrationTagUse says how the shipped platforms build a test file. A
+// platform is a GOOS/GOARCH pair .goreleaser.yaml builds, with the race tag
+// (which -race sets) and without, and with cgo and without. Each platform is
+// judged on its own, and the host's own settings take no part, so every host
+// gives the same verdict.
+type integrationTagUse struct {
+	withoutTag  bool // some platform builds the file without the integration tag
+	onlyWithTag bool // some platform builds it with the tag and not without
+}
+
+// integrationTagUseOf reports how the shipped platforms build the file. A file
+// that builds on none has both fields false.
+func integrationTagUseOf(path string) (integrationTagUse, error) {
+	var use integrationTagUse
 	dir, name := filepath.Split(path)
 	for _, goos := range []string{"linux", "darwin", "windows"} {
 		for _, goarch := range []string{"amd64", "arm64"} {
 			for _, tags := range [][]string{nil, {"race"}} {
-				ctxt := build.Default
-				ctxt.GOOS, ctxt.GOARCH = goos, goarch
-				ctxt.BuildTags = tags
-				in, err := ctxt.MatchFile(dir, name)
-				if err != nil {
-					return false, false, err
+				for _, cgo := range []bool{false, true} {
+					ctxt := build.Default
+					ctxt.GOOS, ctxt.GOARCH, ctxt.CgoEnabled, ctxt.ToolTags = goos, goarch, cgo, nil
+					ctxt.BuildTags = tags
+					without, err := ctxt.MatchFile(dir, name)
+					if err != nil {
+						return use, err
+					}
+					ctxt.BuildTags = append([]string{"integration"}, tags...)
+					with, err := ctxt.MatchFile(dir, name)
+					if err != nil {
+						return use, err
+					}
+					use.withoutTag = use.withoutTag || without
+					use.onlyWithTag = use.onlyWithTag || (with && !without)
 				}
-				inWithout = inWithout || in
-				ctxt.BuildTags = append([]string{"integration"}, tags...)
-				in, err = ctxt.MatchFile(dir, name)
-				if err != nil {
-					return false, false, err
-				}
-				inWith = inWith || in
 			}
 		}
 	}
-	return inWithout, inWith, nil
+	return use, nil
+}
+
+// ignoredByGo reports whether go build and go test skip the file for its name.
+func ignoredByGo(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // testFuncRE matches the names go test runs: Test, Benchmark, Fuzz or Example,
