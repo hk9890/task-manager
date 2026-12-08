@@ -29,8 +29,11 @@ import (
 
 // TestTestLayout_DiskTestsFollowConventions enforces the test-layer file rules of
 // docs/TESTING.md § Conventions over every test file of the sdk module, which
-// sdk/tasks holds whole:
+// sdk/tasks holds whole. A file builds if any shipped platform builds it
+// (buildsWithoutAndWithIntegrationTag), so every host gives the same verdict:
 //
+//   - a file that builds on no shipped platform, with the tag or without, fails:
+//     its constraint is wrong and its tests never run;
 //   - a file that builds only with the integration tag is named *_l3_test.go,
 //     unless it sits in a seam package or is cost-tagged L2 (costTaggedL2);
 //   - a file that builds without the tag creates no temp directory, so the
@@ -51,13 +54,12 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 		}
 		slashPath := filepath.ToSlash(path)
 		checked++
-		inWithout, inWith, err := buildsWithAndWithoutIntegrationTag(path)
+		inWithout, inWith, err := buildsWithoutAndWithIntegrationTag(path)
 		if err != nil {
 			return err
 		}
 		if !inWithout && !inWith {
-			// No suite on this platform builds the file; the platform it builds
-			// on checks it.
+			t.Errorf("%s builds on no shipped platform, with or without the integration tag: its build constraint is wrong (%s)", repoPath(path), rule)
 			return nil
 		}
 		if !inWithout {
@@ -92,19 +94,33 @@ func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))
 }
 
-// buildsWithAndWithoutIntegrationTag reports whether the file is in the build
-// without the integration tag and with it, on this platform.
-func buildsWithAndWithoutIntegrationTag(path string) (inWithout, inWith bool, err error) {
-	without, with := build.Default, build.Default
-	without.BuildTags = nil
-	with.BuildTags = []string{"integration"}
+// buildsWithoutAndWithIntegrationTag reports whether some shipped platform
+// builds the file without the integration tag, and whether some builds it with
+// the tag. The platforms are the GOOS/GOARCH pairs .goreleaser.yaml builds, each
+// with and without the race tag, which -race sets.
+func buildsWithoutAndWithIntegrationTag(path string) (inWithout, inWith bool, err error) {
 	dir, name := filepath.Split(path)
-	inWithout, err = without.MatchFile(dir, name)
-	if err != nil {
-		return false, false, err
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		for _, goarch := range []string{"amd64", "arm64"} {
+			for _, tags := range [][]string{nil, {"race"}} {
+				ctxt := build.Default
+				ctxt.GOOS, ctxt.GOARCH = goos, goarch
+				ctxt.BuildTags = tags
+				in, err := ctxt.MatchFile(dir, name)
+				if err != nil {
+					return false, false, err
+				}
+				inWithout = inWithout || in
+				ctxt.BuildTags = append([]string{"integration"}, tags...)
+				in, err = ctxt.MatchFile(dir, name)
+				if err != nil {
+					return false, false, err
+				}
+				inWith = inWith || in
+			}
+		}
 	}
-	inWith, err = with.MatchFile(dir, name)
-	return inWithout, inWith, err
+	return inWithout, inWith, nil
 }
 
 // createsTempDir reports whether the file calls TempDir (testing's or

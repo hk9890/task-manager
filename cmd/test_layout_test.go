@@ -32,7 +32,9 @@ import (
 // only with the integration tag and holds a test, benchmark, fuzz target or
 // example is named *_cli_test.go, or is the CLI spec conformance suite
 // (spec_cli_conformance_test.go), and a *_cli_test.go file carries the tag. A
-// tagged file with no test, such as a helper, may have any name.
+// tagged file with no test, such as a helper, may have any name. A file builds
+// if any shipped platform builds it (buildsWithoutAndWithIntegrationTag), so
+// every host gives the same verdict, and a file that builds on none fails.
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	files, err := filepath.Glob("*_test.go")
@@ -43,13 +45,12 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		t.Fatal("found no test file in cmd/: the check checked nothing")
 	}
 	for _, name := range files {
-		inWithout, inWith, err := buildsWithAndWithoutIntegrationTag(name)
+		inWithout, inWith, err := buildsWithoutAndWithIntegrationTag(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !inWithout && !inWith {
-			// No suite on this platform builds the file; the platform it builds
-			// on checks it.
+			t.Errorf("cmd/%s builds on no shipped platform, with or without the integration tag: its build constraint is wrong (%s)", name, rule)
 			continue
 		}
 		integrationOnly := !inWithout
@@ -70,19 +71,33 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	}
 }
 
-// buildsWithAndWithoutIntegrationTag reports whether the file is in the build
-// without the integration tag and with it, on this platform.
-func buildsWithAndWithoutIntegrationTag(path string) (inWithout, inWith bool, err error) {
-	without, with := build.Default, build.Default
-	without.BuildTags = nil
-	with.BuildTags = []string{"integration"}
+// buildsWithoutAndWithIntegrationTag reports whether some shipped platform
+// builds the file without the integration tag, and whether some builds it with
+// the tag. The platforms are the GOOS/GOARCH pairs .goreleaser.yaml builds, each
+// with and without the race tag, which -race sets.
+func buildsWithoutAndWithIntegrationTag(path string) (inWithout, inWith bool, err error) {
 	dir, name := filepath.Split(path)
-	inWithout, err = without.MatchFile(dir, name)
-	if err != nil {
-		return false, false, err
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		for _, goarch := range []string{"amd64", "arm64"} {
+			for _, tags := range [][]string{nil, {"race"}} {
+				ctxt := build.Default
+				ctxt.GOOS, ctxt.GOARCH = goos, goarch
+				ctxt.BuildTags = tags
+				in, err := ctxt.MatchFile(dir, name)
+				if err != nil {
+					return false, false, err
+				}
+				inWithout = inWithout || in
+				ctxt.BuildTags = append([]string{"integration"}, tags...)
+				in, err = ctxt.MatchFile(dir, name)
+				if err != nil {
+					return false, false, err
+				}
+				inWith = inWith || in
+			}
+		}
 	}
-	inWith, err = with.MatchFile(dir, name)
-	return inWithout, inWith, err
+	return inWithout, inWith, nil
 }
 
 // testFuncRE matches the names go test runs: Test, Benchmark, Fuzz or Example,
