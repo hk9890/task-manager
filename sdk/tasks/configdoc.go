@@ -72,6 +72,8 @@ func applyGlobalConfigToDoc(old []byte, cfg GlobalConfig) ([]byte, error) {
 	setScalar(root, "central_root", cfg.CentralRoot)
 	setScalar(root, "hook_timeout", cfg.HookTimeout)
 	setScalar(root, "machine_id", cfg.MachineID)
+	setScalar(root, "sync_interval", cfg.SyncInterval)
+	setScalar(root, "sync_warn_after", cfg.SyncWarnAfter)
 	if err := setUse(root, cfg.Use, hasDefect(cfg.defects, useKey)); err != nil {
 		return nil, err
 	}

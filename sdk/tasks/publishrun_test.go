@@ -168,7 +168,7 @@ func (g *fakeGit) run(spec exec.Spec) exec.Result {
 
 // lockLog is a Mem that logs every lock taken and released: a store's by the
 // store name, the central-root lock as "central", the publish lock as
-// "publish". A lock named in busy is held by another writer: TryLock logs
+// "publish", the attempt file of CheckPublish as "attempt". A lock named in busy is held by another writer: TryLock logs
 // "busy <name>" and returns not ok, and Lock fails the call instead of
 // waiting forever.
 type lockLog struct {
@@ -183,6 +183,8 @@ func (l lockLog) lockName(path string) string {
 		return "central"
 	case filepath.Join("/home", publishLockName):
 		return "publish"
+	case filepath.Join("/home", publishAttemptName):
+		return "attempt"
 	}
 	return filepath.Base(filepath.Dir(path))
 }

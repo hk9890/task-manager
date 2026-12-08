@@ -28,8 +28,9 @@ pre-hook is [HOOK-SPEC §8](specs/HOOK-SPEC.md#8-concurrency-and-the-lock).
 
 ## Publishing
 
-`taskmgr sync` and `sync init` log through the same logger. A sync runs unattended, from
-a timer, so its records are how a failed or hung run is diagnosed after the fact.
+`taskmgr sync` and `sync init` log through the same logger. A background sync
+([CLI-SPEC §2.5](specs/CLI-SPEC.md#25-publishing-the-central-stores)) discards its output,
+so diagnose a failing one by running `taskmgr sync` by hand, captured as below.
 
 Count real failures with `level=ERROR`, never with `msg=publish_error` alone: a publish
 refused because another one runs is `publish_error` at info.

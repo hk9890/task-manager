@@ -23,7 +23,8 @@ import (
 
 // TestMain pins TASKMGR_HOME at an empty temp directory for the whole test
 // binary — the in-process Run tests and, because a forked binary inherits the
-// environment, the L4 subprocess tests too.
+// environment, the L4 subprocess tests too — and keeps in-process Runs from
+// starting a background sync.
 //
 // A store reads the per-user config on its first write, to inherit global hooks
 // (HOOK-SPEC §3.5). Without this the suite would read whatever the developer has
@@ -38,6 +39,10 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("TASKMGR_HOME", home); err != nil {
 		panic(err)
 	}
+	// In this process the executable is the test binary, so a real background
+	// sync would run the whole suite again. A test that counts the starts sets
+	// its own.
+	startSync = func() error { return nil }
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)

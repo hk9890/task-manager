@@ -105,7 +105,7 @@ hand.
 | What | Where |
 |---|---|
 | Your taskmgr home | `~/.taskmgr/`, or `$TASKMGR_HOME` if set (must be an absolute path) |
-| Global config | `<home>/config.yaml` — `central_root`, a fallback `hook_timeout`, the hook packages applied to every store on this machine, and `machine_id` ([Publishing your stores](publishing.md)) |
+| Global config | `<home>/config.yaml` — `central_root`, a fallback `hook_timeout`, the hook packages applied to every store on this machine, and `machine_id`, `sync_interval` and `sync_warn_after` ([Publishing your stores](publishing.md)) |
 | The registry | `<central_root>/mapping.yaml` |
 | Central stores | `<central_root>/stores/<name>/` |
 | A store's own config | `<store>/config.yaml` — the ID prefix, `hook_timeout`, and this project's hook packages |

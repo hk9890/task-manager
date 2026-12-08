@@ -112,6 +112,11 @@ func Execute() {
 //
 // This is the entry point tests use.
 //
+// After the command it may start a background sync (autosync.go), which runs
+// the process's own executable with the argument `sync`, so it assumes that
+// executable is taskmgr. The package's TestMain replaces the start for that
+// reason.
+//
 // Run is NOT safe for concurrent use within one process: the command tree and
 // the output writers are package-level state, reset per invocation rather than
 // rebuilt. Sequential calls are independent — every flag returns to its default
@@ -141,6 +146,9 @@ func Run(args []string, stdoutW, stderrW io.Writer) int {
 	// ExecuteC returns the command that ran, so a required-flag failure (which cobra
 	// reports outside the args/flag hooks) can still be rendered as misuse-help.
 	cmd, err := rootCmd.ExecuteC()
+	// Deferred so that its lines follow the command's own error, and before
+	// restore, so that they go to this invocation's stderr.
+	defer autoSync(cmd)
 	if err == nil {
 		return 0
 	}

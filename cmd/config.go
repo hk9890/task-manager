@@ -206,6 +206,18 @@ var configKeyDefs = []configKeyDef{
 		get:  func(t *configTarget) string { return t.gcfg.MachineID },
 		set:  func(t *configTarget, v string) error { t.gcfg.MachineID = v; return nil },
 	},
+	{
+		name: "sync_interval", scope: scopeGlobal, writable: true,
+		desc: "after 'sync init', how long after the last sync attempt a command starts 'taskmgr sync' in the background; 0 disables it; unset means 2h",
+		get:  func(t *configTarget) string { return t.gcfg.SyncInterval },
+		set:  func(t *configTarget, v string) error { t.gcfg.SyncInterval = v; return nil },
+	},
+	{
+		name: "sync_warn_after", scope: scopeGlobal, writable: true,
+		desc: "after 'sync init', how old the last successful sync may get before each command warns on stderr; 0 disables it; unset means 24h",
+		get:  func(t *configTarget) string { return t.gcfg.SyncWarnAfter },
+		set:  func(t *configTarget, v string) error { t.gcfg.SyncWarnAfter = v; return nil },
+	},
 }
 
 // keysForScope returns the catalog entries of one scope, in table order.

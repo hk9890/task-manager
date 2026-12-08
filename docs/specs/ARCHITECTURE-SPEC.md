@@ -127,7 +127,7 @@ the seams but declares no `*Store` method.
 | `import.go` | The `Import` primitive: a direct write of a complete externally-sourced end-state (caller supplies status and timestamps, unlike `Create`). |
 | `hookrun.go` | Runs hooks for a transition via the `internal/exec` seam; applies the timeout and interprets the gate verdict (§6 steps 4 and 7). |
 | `log.go` | `WithLogger` and the `slog` plumbing; the no-op default. |
-| `publishrun.go` | `InitPublish`, `Publish`, `PublishStatus` (SDK-SPEC §8): runs git in the central stores' work tree via the `internal/exec` seam and takes the publish, central-root and store locks. Declares no `*Store` method: it locks a store by its directory, as a move does. |
+| `publishrun.go` | `InitPublish`, `Publish`, `PublishStatus`, `CheckPublish` (SDK-SPEC §8): runs git in the central stores' work tree via the `internal/exec` seam and takes the publish, central-root and store locks, and `CheckPublish`'s lock on `.publish.attempt`. Declares no `*Store` method: it locks a store by its directory, as a move does. |
 | `packageload.go` | Reads a package directory through the vfs seam and merges the two `use:` lists into the chain a mutation runs (HOOK-SPEC §3.5). Declares no `*Store` method: everything is a function over the seams and the directories. |
 | `packagerepo.go` | `PackageRepos`, `PackageReposDir`, `PackageRepoDir`, `RemovePackageRepo`: the installed package repositories under `<home>/packages` (HOOK-SPEC §3.5), read and removed through the vfs and env seams. Declares no `*Store` method. |
 

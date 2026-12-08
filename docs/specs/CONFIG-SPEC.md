@@ -24,7 +24,10 @@ home — `mapping.yaml` and the `stores/` directory of central stores (§3).
 
 The engine ships **built-in defaults** for everything in §2, so a missing home or
 `config.yaml` is not an error — the defaults apply. The read path never writes; only a
-write command creates the home or `config.yaml`. This keeps reads side-effect-free
+write command creates the home or `config.yaml`. The one exception is the publish
+schedule: on a machine set up with `taskmgr sync init`, `CheckPublish` writes
+`.publish.attempt` (§3) after any command, a read included, and `taskmgr` then starts a
+sync ([CLI-SPEC](CLI-SPEC.md) §2.5). This keeps reads side-effect-free
 (ARCHITECTURE-SPEC §6, TASK-STORAGE-SPEC §7) and avoids two first-runs racing to create the home.
 
 ---
@@ -41,6 +44,8 @@ hook_timeout: 2s           # fallback limit for a store that sets none
 use:                       # hook packages applied to every store on this machine
   - name: doc-policy       # <home>/packages/<repo>/doc-policy
 machine_id: laptop         # this machine's name to `taskmgr sync`; default: the hostname
+sync_interval: 2h          # CheckPublish asks for a publish this long after the last attempt; 0: never
+sync_warn_after: 24h       # CheckPublish reports stale when the last successful publish is older; 0: never
 ```
 
 | Field | Required | Notes |
@@ -50,6 +55,8 @@ machine_id: laptop         # this machine's name to `taskmgr sync`; default: the
 | `hook_timeout` | no | Fallback per-hook wall-clock limit for a store that sets none ([HOOK-SPEC](HOOK-SPEC.md) §3.1). A store's own value wins. |
 | `use` | no | Hook packages applied to **every** store on this machine, running before the store's own. Entry schema in [HOOK-SPEC](HOOK-SPEC.md) §3.5; a `path` entry resolves against the home and stays inside it. |
 | `machine_id` | no | This machine's name to `taskmgr sync`, which publishes the central stores on the branch `machine/<machine_id>` ([CLI-SPEC](CLI-SPEC.md) §2.5). Defaults to one derived from the hostname (below). |
+| `sync_interval` | no | How long after the later of the last attempt and the last successful publish `CheckPublish` reports `Start` ([SDK-SPEC](SDK-SPEC.md) §8); what `taskmgr` does with it is [CLI-SPEC](CLI-SPEC.md) §2.5. A Go duration; `0` turns it off. Defaults to `2h`. |
+| `sync_warn_after` | no | How old the last successful publish may get before `CheckPublish` reports `Stale` ([SDK-SPEC](SDK-SPEC.md) §8); what `taskmgr` does with it is [CLI-SPEC](CLI-SPEC.md) §2.5. A Go duration; `0` turns it off. Defaults to `24h`. |
 
 **Machine ID.** A set `machine_id` and a derived one obey one grammar:
 `^[a-z0-9][a-z0-9-]{0,62}$` — lowercase letters, digits and `-`, a leading letter or
@@ -102,7 +109,7 @@ subfolder per central store; each subfolder is a complete, ordinary store per
 TASK-STORAGE-SPEC (own `config.yaml`, prefix, hot files, `comments/`, `closed/`). The
 dedicated `stores/` directory keeps store names in their own namespace, so a store can
 never collide with the central root's own files (`config.yaml`, `mapping.yaml`,
-`.publish.state`, and the three lock files). Because a central store is an ordinary
+`.publish.state`, `.publish.attempt`, and the three lock files). Because a central store is an ordinary
 store, relocating one is a plain folder move plus a registry edit (§5).
 
 ```
@@ -113,6 +120,7 @@ store, relocating one is a plain folder move plus a registry edit (§5).
 ├── .lock                # registry write lock (below)
 ├── .publish.lock        # advisory flock that runs one publish at a time (SDK-SPEC §8); holds its holder while held (below)
 ├── .publish.state       # what the last init or successful publish recorded (below)
+├── .publish.attempt     # when CheckPublish last asked for a publish; its lock lets one caller of a burst ask (below)
 └── stores/              # all central stores live here
     └── my-project/      # a central store — a complete, ordinary store
         ├── config.yaml
@@ -150,6 +158,12 @@ commit: 4f0c3b9e8d…                              # HEAD after it
 
 It sits outside `stores/`, so it is never published, and it is machine-local like the
 registry. Deleting it loses only the status until the next sync.
+
+`.publish.attempt` holds one line, the time `CheckPublish` last asked for a background
+sync, in UTC, RFC 3339 (`2026-12-08T11:02:50Z`). `CheckPublish` writes it in place
+while it holds a non-blocking `flock` on the same file, and reads it without the lock
+when no sync is due (SDK-SPEC §8). Content that is not a time counts as no attempt.
+It is machine-local and never published; deleting it costs one early background sync.
 
 `stores/` may also be a git work tree: `taskmgr sync init` puts a `.git/` directory in it
 (CLI-SPEC §2.5). It is not mistaken for a store, and no store can take its name.

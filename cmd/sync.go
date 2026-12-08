@@ -65,6 +65,12 @@ push to run by hand.
 A run with nothing new commits nothing and reaches no network. Project-local
 .tasks stores are not published.
 
+After 'sync init', every other command starts a sync in the background once
+sync_interval (default 2h) has passed since the last attempt, and warns on
+stderr while the last successful sync is older than sync_warn_after (default
+24h). Set either key to 0 with 'taskmgr config set <key> 0 --global' to turn
+it off.
+
 One sync runs at a time: a second one, or a 'sync init', fails at once and
 names the process that is running. A push that has not finished after 10
 minutes, or an HTTPS push that moves almost nothing for a minute, is stopped,

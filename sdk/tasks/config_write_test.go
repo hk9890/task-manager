@@ -352,6 +352,45 @@ func TestUpdateGlobalConfig_RejectsAnInvalidMachineID(t *testing.T) {
 	}
 }
 
+func TestUpdateGlobalConfig_SyncDurationsRoundTrip(t *testing.T) {
+	m, e := memHome(t)
+	if err := updateGlobalConfig(m, e, func(g *GlobalConfig) error {
+		g.SyncInterval, g.SyncWarnAfter = "30m", "0"
+		return nil
+	}); err != nil {
+		t.Fatalf("updateGlobalConfig: %v", err)
+	}
+	got, err := loadGlobalConfig(m, "/home")
+	if err != nil {
+		t.Fatalf("loadGlobalConfig: %v", err)
+	}
+	if got.SyncInterval != "30m" || got.SyncWarnAfter != "0" {
+		t.Fatalf("sync_interval, sync_warn_after = %q, %q after a write, want 30m, 0", got.SyncInterval, got.SyncWarnAfter)
+	}
+}
+
+func TestUpdateGlobalConfig_RejectsASyncDurationThatIsNone(t *testing.T) {
+	for _, tc := range []struct {
+		key string
+		set func(*GlobalConfig)
+	}{
+		{"sync_interval", func(g *GlobalConfig) { g.SyncInterval = "two hours" }},
+		{"sync_warn_after", func(g *GlobalConfig) { g.SyncWarnAfter = "-1h" }},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			m, e := memHome(t)
+			err := updateGlobalConfig(m, e, func(g *GlobalConfig) error { tc.set(g); return nil })
+			var ve *ValidationError
+			if !errors.As(err, &ve) || ve.Field != tc.key {
+				t.Fatalf("updateGlobalConfig = %v, want a *ValidationError on %s", err, tc.key)
+			}
+			if _, err := m.ReadFile("/home/config.yaml"); !vfs.IsNotExist(err) {
+				t.Errorf("a refused %s was written: %v", tc.key, err)
+			}
+		})
+	}
+}
+
 // TestUpdateGlobalConfig_RemovesOneOfTwoMalformedEntries is the machine-wide
 // version of the brick: an unusable package here blocks every write in every
 // store, and validating the surviving entries meant the command that removes it
