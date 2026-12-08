@@ -34,7 +34,7 @@ When a spec is updated, and which one, is
   the record.
 - Renumber a spec section only together with every `<SPEC> §N` citation of it, Go
   comments included. `check:docs` resolves Markdown links only; find the plain-text
-  citations with `rg -n '<SPEC>(\.md)? §N\b'`.
+  citations with `rg -n '<SPEC>(\.md)?(\]\([^)]*\))? §N\b'`.
 
 ## `docs/user-guide/`
 
