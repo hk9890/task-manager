@@ -22,10 +22,10 @@
 // than merely slow, the other waits out the full KillGrace, which HOOK-SPEC §8
 // fixes at 2s and is not tunable for a test's convenience.
 //
-// They are integration-tagged for that reason, not because the coverage is
-// optional: if the escalation regresses, the failure mode is detached processes
-// left running on the developer's machine, which is exactly what the pre-commit
-// suite must not do on every commit.
+// They start processes, so they are integration-tagged like every other test of
+// the real runner (docs/TESTING.md § Conventions). The coverage is not optional:
+// if the escalation regresses, the failure mode is detached processes left
+// running on the developer's machine.
 package exec
 
 import (
