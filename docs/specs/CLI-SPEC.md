@@ -274,7 +274,7 @@ subcommand selects between them the same way:
 
 Every write goes through the engine, which re-reads the file under its lock and applies
 the change there, so two concurrent invocations editing different keys keep both edits
-(CONFIG-SPEC §2, SDK-SPEC §1). The engine validates before a byte lands: an unparseable
+(CONFIG-SPEC §2, SDK-SPEC §2). The engine validates before a byte lands: an unparseable
 `hook_timeout` is refused at the command that wrote it, rather than at the next mutation
 (HOOK-SPEC §3.4). A refused command leaves the file byte-for-byte unchanged.
 

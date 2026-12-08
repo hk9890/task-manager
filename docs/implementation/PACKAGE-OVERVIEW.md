@@ -12,7 +12,7 @@ packages) and the CLI module (`cmd`).
 ```
 sdk/tasks/                  package tasks — public facade + imperative shell
   internal/query/           pure filter-expression engine
-  internal/vfs/             the disk seam: FS interface · OS impl (os.go) · Mem (test + faults)
+  internal/vfs/             the disk seam: FS interface · OS impl (osFS) · Mem (test + faults)
   internal/exec/            the process seam: Runner interface · OS runner · Fake
   internal/env/             the environment seam: Environment interface · OS impl · Fake
   internal/storetest/       fixture builder ("make a store") — test-only support package
@@ -38,7 +38,7 @@ tables. List them with `rg --files sdk/tasks --max-depth 1 -g '*.go' -g '!*_test
   processes — hooks and git — and user environment) and the only SDK packages that call
   `os`/`syscall`. Each has a real implementation and a test double. `vfs.FS`
   (`sdk/tasks/internal/vfs/fs.go`) is the disk interface; its OS implementation
-  (`sdk/tasks/internal/vfs/os.go`) encapsulates temp+fsync+rename, flock and the
+  (`osFS`: `os.go`, `lock_*.go`, `watch.go` in that directory) encapsulates temp+fsync+rename, flock and the
   `fsnotify` watcher; `Mem` adds fault injection.
 - **`internal/storetest`** — builds a populated store from a declarative spec into
   *either* `vfs.Mem` or a real `t.TempDir()`. A normal (non-`_test.go`) package so

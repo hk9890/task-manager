@@ -458,7 +458,7 @@ false, which is what keeps documents out of `Ready` and `Blocked` (§4).
 ```go
 type Config struct {
     Prefix      string       `yaml:"prefix"`                 // prepended to allocated issue IDs
-    HookTimeout string       `yaml:"hook_timeout,omitempty"` // per-hook wall-clock limit ("2s"); "" = 2s default, "0" = disabled
+    HookTimeout string       `yaml:"hook_timeout,omitempty"` // per-hook wall-clock limit ("2s"); "" = the global hook_timeout, else 2s; "0" = disabled
     Use         []PackageRef `yaml:"use,omitempty"`          // the hook packages this store uses
 }
 

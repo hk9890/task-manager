@@ -16,8 +16,8 @@ at the bare guide:
 
 > Track work with `taskmgr`. Run `taskmgr guide` first.
 
-Rules that the store's packages set for the whole store print only in the bare
-`taskmgr guide`, so in a store with packages, keep that line too.
+A named job does not print the rules that the store's packages set for the whole store;
+the bare `taskmgr guide` does. In a store with packages, keep that line too.
 
 `taskmgr guide` prints the job list: which job maps to which command. In a store with
 packages it also prints the topics the packages add and their rules for the whole store.

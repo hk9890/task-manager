@@ -555,8 +555,8 @@ Notes:
   that must inspect a referenced issue treats *not found* as "being created in the
   same set" and allows.
 - **Observability.** Every hook invocation is logged with its wall-clock duration, the
-  signal for the in-lock cost of §8. The record shape is
-  the comment on `logHook` in `sdk/tasks/log.go`.
+  signal for the in-lock cost of §8. The record's fields are
+  the `logHook` call and its levels `hookLogOutcome`, both in `sdk/tasks/log.go`.
 - **Environment.** Each hook process inherits the parent environment plus:
 
   | Variable | Value |

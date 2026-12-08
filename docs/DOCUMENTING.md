@@ -34,7 +34,9 @@ When a spec is updated, and which one, is
   the record.
 - Renumber a spec section only together with every `<SPEC> §N` citation of it, Go
   comments included. `check:docs` resolves Markdown links only; find the plain-text
-  citations with `rg -n '<SPEC>(\.md)?(\]\([^)]*\))? §N\b'`.
+  citations with `rg -n '<SPEC>.*§N\b'` over the tree (lists such as `§1, §6` and
+  `(§3/§4/§6)` included), `rg -n '§N\b' docs/specs/<SPEC>.md` inside the spec, and a
+  search for the spec's short name (`storage spec §N`).
 
 ## `docs/user-guide/`
 

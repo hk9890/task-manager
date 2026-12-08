@@ -148,7 +148,7 @@ use:                      # optional; the hook packages this store takes its gat
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `prefix` | string | yes | `^[a-z][a-z0-9]*$`, max length 32. The ID prefix for every issue in the store. |
-| `hook_timeout` | duration | no | Store-wide per-hook wall-clock limit (Go duration; default `2s`, `0` disables). See [HOOK-SPEC.md](HOOK-SPEC.md) §3.1. |
+| `hook_timeout` | duration | no | Store-wide per-hook wall-clock limit (Go duration; unset means the per-user `hook_timeout`, else `2s`; `0` disables). See [HOOK-SPEC.md](HOOK-SPEC.md) §3.1. |
 | `use` | list | no | The hook packages this store uses; entry schema in [HOOK-SPEC.md](HOOK-SPEC.md) §3.5, package format in §3.6. |
 
 Unknown keys must be ignored by readers, never rejected. The `use` list and

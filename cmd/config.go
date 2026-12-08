@@ -179,7 +179,7 @@ var configKeyDefs = []configKeyDef{
 	},
 	{
 		name: "hook_timeout", scope: scopeStore, writable: true,
-		desc: "per-hook wall-clock limit, e.g. 2s or 5m; 0 disables it; unset means 2s",
+		desc: "per-hook wall-clock limit, e.g. 2s or 5m; 0 disables it; unset means the global hook_timeout, else 2s",
 		get:  func(t *configTarget) string { return t.cfg.HookTimeout },
 		set:  func(t *configTarget, v string) error { t.cfg.HookTimeout = v; return nil },
 	},
