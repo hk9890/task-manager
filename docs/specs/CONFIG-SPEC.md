@@ -23,10 +23,9 @@ Per-user state lives under the **home**: `~/.taskmgr/` by default, or `$TASKMGR_
 home — `mapping.yaml` and the `stores/` directory of central stores (§3).
 
 The engine ships **built-in defaults** for everything in §2, so a missing home or
-`config.yaml` is not an error — the defaults apply. The read path never writes: the
-home and `config.yaml` are created/written only by a command that must persist central
-state (e.g. `init --central`). This keeps reads side-effect-free (ARCHITECTURE-SPEC §6,
-TASK-STORAGE-SPEC §7) and avoids two first-runs racing to create the home.
+`config.yaml` is not an error — the defaults apply. The read path never writes; only a
+write command creates the home or `config.yaml`. This keeps reads side-effect-free
+(ARCHITECTURE-SPEC §6, TASK-STORAGE-SPEC §7) and avoids two first-runs racing to create the home.
 
 ---
 
@@ -112,7 +111,7 @@ store, relocating one is a plain folder move plus a registry edit (§5).
 ├── .config.lock         # config.yaml write lock (§2)
 ├── mapping.yaml         # the registry (below)
 ├── .lock                # registry write lock (below)
-├── .publish.lock        # advisory flock that runs one publish at a time (SDK-SPEC §1); holds its holder while held (below)
+├── .publish.lock        # advisory flock that runs one publish at a time (SDK-SPEC §8); holds its holder while held (below)
 ├── .publish.state       # what the last init or successful publish recorded (below)
 └── stores/              # all central stores live here
     └── my-project/      # a central store — a complete, ordinary store
@@ -136,11 +135,11 @@ whether a publish runs, so stale content under a free lock — a holder killed b
 emptied the file — never refuses a publish on its own, and is overwritten by the next
 holder. `PublishStatus` is the one other taker of the lock: over stale content it holds
 the lock for one try and empties the content. A publish that starts during that try is
-refused, and the refusal names the killed holder (SDK-SPEC §1).
+refused, and the refusal names the killed holder (SDK-SPEC §8).
 
 `.publish.state` is YAML that `InitPublish` and every successful `Publish` write (behind
 `taskmgr sync init` and `taskmgr sync`), under `.publish.lock`, and `PublishStatus`
-reads (SDK-SPEC §1). Each key is left out while it has no value:
+reads (SDK-SPEC §8). Each key is left out while it has no value:
 
 ```
 remote: https://github.com/me/tasks-mirror.git   # origin's URL, without its user and password
@@ -231,7 +230,7 @@ a broken folder means external interference or a store edited by hand.
 `<central_root>/.lock` — an empty file whose only role is its lock state, mirroring a
 store's `.tasks/.lock` (TASK-STORAGE-SPEC §4.5). The central root is not itself a store,
 so it carries this separate lock for registry mutations. A publish holds it too while it
-commits, so no store is created, moved in or renamed mid-commit (SDK-SPEC §1).
+commits, so no store is created, moved in or renamed mid-commit (SDK-SPEC §8).
 
 ---
 
@@ -242,10 +241,8 @@ caller-provided resolution origin — for the CLI, `--dir`/`-C` if given, else t
 (SDK: `ResolveOptions.WorkDir`) — and the **same** `W` drives every step below:
 
 0. **Withdrawn overrides** — `TASKMGR_DIR` is **rejected**: if it is set to anything
-   non-empty, resolution fails naming it. It once named a store directory outright, as
-   the withdrawn `--store-path` flag did; that flag now fails as an unknown flag. The
-   variable is rejected, not ignored, because an
-   exported variable has no unknown-flag error: a job that exports it would keep
+   non-empty, resolution fails naming it. The variable is rejected, not ignored, because
+   an exported variable has no unknown-flag error: a job that exports it would keep
    exiting 0 while writes land in whatever store walk-up finds.
 1. **Explicit override** — `--store-name` opens `<central_root>/stores/<name>` via the
    registry (error if it has no entry). There is no path-based override: every store is

@@ -45,8 +45,9 @@ ordinary store — which is what makes relocating one a plain folder move.
 │   └── proj-w1e7hd.yml          #   a closed issue keeps its sidecar here
 ├── content/                     # body sidecars for issues whose body overflowed
 │   └── proj-8mq04b              #   (§4.6; no extension; never read by the hot scan)
-└── closed/                      # closed task files (cold, immutable)
-    └── proj-w1e7hd.md
+├── closed/                      # closed task files (cold, immutable)
+│   └── proj-w1e7hd.md
+└── packages/                    # optional: hook packages committed with the store (§4.1)
 ```
 
 Rules:

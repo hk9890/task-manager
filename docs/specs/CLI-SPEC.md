@@ -147,8 +147,8 @@ To filter by status and type: taskmgr -C /srv/proj list --all -q 'status == "ope
 
 Any other unknown flag, and a field name on a command without `-q` (`show <id> --status
 open`), prints the help block unchanged. The bare predicates `ready` and `blocked` get
-no hint. The field names are a copy in `cmd/usage.go` (`filterFieldOps`), checked
-against the engine's field table by a test, so a new query field owes an entry there.
+no hint. The field names are a copy in `cmd/usage.go`, so a new query field owes an
+entry there.
 A flag per field was rejected: it would be a second filter surface to keep in step with
 the grammar, and could not express `!=`, `~` or `||`.
 
@@ -218,12 +218,11 @@ for the resolution rule above. Never errors on no-store; exits `0` with `kind: n
 Enumerate the registry entries — each entry's project `path`, `store` name, the store
 directory, and its `health`: `ok`, `dangling` (no subfolder) or `broken` (a subfolder
 without `config.yaml`, or one that could not be read), the same three cases resolution
-acts on (CONFIG-SPEC §3).
-Listing them is what makes a store switcher possible: the caller sees the entries that
-will not open before it offers them, instead of one error per selected row.
+acts on.
 
 Every entry is listed and the command exits `0`; only a registry that cannot be loaded
-exits `1` (classification: CONFIG-SPEC §3).
+exits `1`. The classification, and why a listing reports a bad entry rather than fails,
+are [CONFIG-SPEC §3](CONFIG-SPEC.md#3-central-root--registry--mappingyaml)'s.
 
 - **Output (human):** the table, then one `<store>: <detail>` line per entry that
   carries a detail.
@@ -251,12 +250,10 @@ required, and they are mutually exclusive.
   `--store-name` to rename a store you are not standing in. Fails if `--to` is already
   taken.
 - **`--relink`** touches no files. Fails if `--to` is not registered, if its store
-  subfolder is not a finished store — missing, or present without a `config.yaml`; it
-  will not write an entry that resolution then skips — if the target directory does not
-  exist, or if another entry already maps this project path (matched on both the raw and
-  the symlink-resolved form, as entry creation is, so a project cannot be claimed twice
-  across a symlink). `--dir`/`-C` is made absolute against the working directory before
-  it is recorded.
+  subfolder is not a finished store, if the target directory does not exist, or if
+  another entry already maps this project path; the checks and their reasons are
+  [CONFIG-SPEC §5](CONFIG-SPEC.md#5-creation--relocation)'s. `--dir`/`-C` is made
+  absolute against the working directory before it is recorded.
 - A store keeps its `config.yaml` verbatim in all three modes, so its prefix and `use:`
   list survive and existing IDs stay valid. What a promote moves with the tree, and what
   it does not, is CONFIG-SPEC §5's.
@@ -296,7 +293,7 @@ and what it means. It is the static catalog, so it reads nothing and needs no st
 | Key | Scope | Writable | Meaning |
 |---|---|---|---|
 | `prefix` | store | no | The store's ID prefix. Read-only: it is part of every issue ID and of every stored reference, so changing it would orphan the store. |
-| `hook_timeout` | store | yes | Per-hook wall-clock limit (`2s`, `5m`; `0` disables). Unset means the 2s default. |
+| `hook_timeout` | store | yes | Per-hook wall-clock limit (`2s`, `5m`; `0` disables). Unset means the global `hook_timeout`, else the 2s default. |
 | `version` | global | no | Schema version of the per-user config. |
 | `central_root` | global | yes | Directory holding the registry and central stores. Unset means the taskmgr home. Setting it does **not** move existing stores. |
 | `hook_timeout` | global | yes | Fallback limit for a store that sets none (HOOK-SPEC §3.5). |
@@ -437,8 +434,9 @@ reports and the logs record. The scope column names the file whose `use:` list b
 the package in, and therefore the file to edit.
 
 A package that will not load does not fail this command: the hooks that did load are
-listed, and `package list` reports what is wrong. Failing instead emptied the listing in
-the state it exists to explain, hiding every gate still in force behind one broken entry.
+listed, and `package list` reports what is wrong. Failing instead would empty the
+listing in the state it exists to explain, and hide every gate still in force behind one
+broken entry.
 
 - **Output (JSON):** array of `hookDTO` (§6).
 
@@ -540,7 +538,7 @@ mirror on the branch `machine/<machine-id>` that only this machine pushes. The o
 is the SDK's — `InitPublish` and `Publish` — and every step, the locks it takes, the files
 it keeps out, its timeouts and signal handling, and the git settings it runs under are
 stated in
-[SDK-SPEC § Publishing the central stores](SDK-SPEC.md#publishing-the-central-stores).
+[SDK-SPEC §8](SDK-SPEC.md#8-publishing-the-central-stores).
 
 Both commands resolve no store, so `--dir` and `--store-name` have no effect on them.
 `git` must be on `PATH`. Every refusal of the operation — an invalid machine ID, no
@@ -556,7 +554,7 @@ on stdout. A failed push prints git's own message after the explanation.
   recorded itself yet. A timer that fires during a manual sync therefore fails one tick
   instead of queueing behind it. A front end reading the sync status holds the same lock
   for a moment when a killed sync left its process ID behind. A sync that starts in that
-  moment exits `1` the same way and names the killed one, once (SDK-SPEC §1).
+  moment exits `1` the same way and names the killed one, once (SDK-SPEC §8).
 - **A push that times out** exits `1` with `push timed out after 10m0s`; the commit is
   kept and the next `sync` pushes it.
 - **A push without usable credentials** exits `1` with
@@ -717,10 +715,10 @@ each blocked issue as a standard list row, then its blockers indented one per li
 as `↳ <id>  <status>  <title>`:
 
 ```
-proj-0042  in_progress  P1  Fix drill navigation
-  ↳ proj-0040  open  Land the rail refactor
-proj-0051  open         P2  Wire up export
-  ↳ proj-0047  open  Define export schema
+proj-3k9f2x  in_progress  P1  Fix drill navigation
+  ↳ proj-7m2q8d  open  Land the rail refactor
+proj-b4n1wz  open         P2  Wire up export
+  ↳ proj-q8c5ty  open  Define export schema
 ```
 
 - **Output (JSON):** array of `blockedDTO` (§6) — `issueDTO` plus `blocked_by_refs`
@@ -743,9 +741,9 @@ Each issue carries one derived mark, read from the same views as `ready` and
 output is one line per issue, indented two spaces per level:
 
 ```
-proj-0007  open  P1  epic  Export  [ready]
-  proj-0047  open  P1  task  Define export schema  [ready]
-  proj-0051  open  P2  task  Wire up export  [blocked by proj-0047]
+proj-x2h6pa  open  P1  epic  Export  [ready]
+  proj-q8c5ty  open  P1  task  Define export schema  [ready]
+  proj-b4n1wz  open  P2  task  Wire up export  [blocked by proj-q8c5ty]
 ```
 
 `--format mermaid` prints the same tree as a Mermaid flowchart: a solid edge from a
@@ -755,12 +753,12 @@ every edge has two labelled ends.
 
 ```
 graph TD
-  proj_0007["proj-0007: Export (epic, open, ready)"]
-  proj_0047["proj-0047: Define export schema (task, open, ready)"]
-  proj_0051["proj-0051: Wire up export (task, open, blocked by proj-0047)"]
-  proj_0007 --> proj_0047
-  proj_0007 --> proj_0051
-  proj_0047 -.->|blocks| proj_0051
+  proj_x2h6pa["proj-x2h6pa: Export (epic, open, ready)"]
+  proj_q8c5ty["proj-q8c5ty: Define export schema (task, open, ready)"]
+  proj_b4n1wz["proj-b4n1wz: Wire up export (task, open, blocked by proj-q8c5ty)"]
+  proj_x2h6pa --> proj_q8c5ty
+  proj_x2h6pa --> proj_b4n1wz
+  proj_q8c5ty -.->|blocks| proj_b4n1wz
 ```
 
 A node ID is the issue ID with its dash replaced by an underscore; the label carries
@@ -1019,18 +1017,10 @@ argument or `--file`.
 ### `taskmgr comment edit <id> <comment-id> [body] [options]`
 
 Append a revision that supersedes an earlier comment (`replaces`). The original
-stays in the log; readers render the newest revision. Same body source/options as
-`comment add`. The body must be non-empty — use `comment rm` to delete.
-
-| Option | Default | Meaning |
-|---|---|---|
-| `--author <a>` | `$USER` | Comment author. |
-| `--agent <a>` | detected (§1.1) | Coding agent making the revision. |
-| `--session <s>` | detected (§1.1) | That agent's session id. |
-| `--file <path>` | — | Read the body from a file (`-` = stdin). |
+stays in the log; readers render the newest revision. Same body source and options
+as `comment add`. The body must be non-empty — use `comment rm` to delete.
 
 - **Output (JSON):** `commentDTO` for the new revision comment.
-
 - A revision records **its own** provenance, not the revised comment's
   (TASK-STORAGE-SPEC §4.4 rule 8).
 
@@ -1038,13 +1028,8 @@ stays in the log; readers render the newest revision. Same body source/options a
 
 Delete a comment: append a tombstone that retracts the target (`replaces` it with
 no body). The original stays in the log as history; the resolved view omits it.
-Idempotent.
-
-| Option | Default | Meaning |
-|---|---|---|
-| `--author <a>` | `$USER` | Author of the tombstone record. |
-| `--agent <a>` | detected (§1.1) | Coding agent deleting the comment. |
-| `--session <s>` | detected (§1.1) | That agent's session id. |
+Idempotent. Takes the options of `comment add` except `--file`; they record who wrote
+the tombstone.
 
 ---
 
@@ -1064,12 +1049,13 @@ Idempotent.
 The guide is in named parts, and a part is one **job** — filing an issue, finding
 work, recording progress, reading output in a script — never one concept. The
 reader arrives knowing what it is about to do and not which of this tool's ideas
-that touches, so a roster of concepts costs it a translation step and, in the
-measured case, a second fetch to correct the guess.
+that touches, so a roster of concepts costs it a translation step and, when it
+guesses wrong, a second fetch to correct the guess.
 
 **With no argument it prints the job list**: which job maps to which command, the
-topics this store's packages own, and where the rest of the surface is. It carries
-no section text and no description of what the tool is. A package topic's line
+topics this store's packages own, and where the rest of the surface is. The list
+itself carries no built-in section text, and the tool describes itself in one opening
+line; the bare output also prints the packages' overview fragments. A package topic's line
 carries the `summary` its manifest declared (HOOK-SPEC.md §3.7), and names the
 package when it declared none — the list is what a caller routes on, so each line
 has to say what the topic is for. This is the one part every
@@ -1174,17 +1160,12 @@ and the rest.
 It exists because a caller in another project has the binary and not this document,
 and a guessed field name fails silently: `jq` prints nothing and exits `0`.
 
-Two things hold the catalog to the output. The field list, its order and `optional`
-are reflected from the Go type, never written by hand. The link from a command to
-that type is one table (`jsonOutputs` in `cmd/commands_output.go`), and a wrong or
-missing row fails a test rather than being impossible:
-`TestCommands_Output_EveryCommandPrintsItsDeclaredType` runs every command of the
-catalog against a store and compares the type each one prints with its row, under
-each flag of `with_flag`.
-
-That test sees one invocation per row. A shape that changes with anything else — a
-second flag, the number of arguments — is not in the catalog until it has a row of its
-own, and `with_flag` is the only such key today.
+The field list, its order and `optional` are reflected from the Go type, never
+written by hand. The link from a command to that type is one table in
+`cmd/commands_output.go`, so a new command that prints JSON owes a row there. A row
+keys a shape by command and flag (`with_flag`); a shape that changes with anything
+else — a second flag, the number of arguments — is not in the catalog until it has a
+key of its own.
 
 Not carried: the `hook_denied` error object of §6, which is printed at exit `1`, and
 the `output` of `commands` itself.
@@ -1200,11 +1181,11 @@ serves the field names and types of each command from the binary (§5.2).
 
 ```json
 {
-  "id": "proj-0042", "store": "my-project", "title": "…", "status": "open", "type": "bug",
+  "id": "proj-3k9f2x", "store": "my-project", "title": "…", "status": "open", "type": "bug",
   "priority": 1, "assignee": "hans", "creator": "hans",
   "agent": "claude-code", "session": "81735307-43f7-458b-a4c5-fe1602ffc6d6",
   "labels": ["area:x"],
-  "parent": "proj-0007", "blocked_by": ["proj-0040"], "related": ["proj-0012"],
+  "parent": "proj-x2h6pa", "blocked_by": ["proj-7m2q8d"], "related": ["proj-9tv3ke"],
   "created": "2026-06-01T10:00:00Z", "updated": "2026-06-04T09:00:00Z",
   "closed": "2026-06-05T08:00:00Z", "close_reason": "fixed"
 }
@@ -1363,7 +1344,7 @@ prints a structured error:
 
 ```json
 { "error": "hook_denied", "event": "pre-close", "hook": "pkg:repo-policy:tests-before-close",
-  "issue_id": "proj-0042", "exit": 1, "reason": "3 unit tests failing",
+  "issue_id": "proj-3k9f2x", "exit": 1, "reason": "3 unit tests failing",
   "hints": ["run `make fmt` before retrying"] }
 ```
 

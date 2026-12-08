@@ -116,7 +116,7 @@ run = "gotestsum --format pkgname-and-test-fails -- -race ./..."
 CGO_ENABLED = "1"
 
 [tasks."test:integration"]
-description = "L3 real temp dir + L4 CLI (integration build tag, both modules)"
+description = "Untagged tests plus the integration-tagged ones (L3, forked L4, cost-tagged L2), both modules"
 run = """
 gotestsum --format pkgname-and-test-fails -- -race -tags=integration ./...
 (cd sdk && gotestsum --format pkgname-and-test-fails -- -race -tags=integration ./...)

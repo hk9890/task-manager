@@ -1,7 +1,7 @@
 # Contributing to task-manager
 
-Thanks for your interest in improving task-manager! This guide is the
-human-readable on-ramp; the deeper engineering rules live in [`docs/`](docs/).
+This guide is the human-readable on-ramp; the deeper engineering rules live in
+[`docs/`](docs/).
 
 ## Project layout
 
@@ -30,16 +30,12 @@ names the two CI checks it leaves out.
 
 ## Where changes go
 
-**Only the SDK (`sdk/tasks`) writes the store**; the CLI calls it. Read
-[docs/CODING.md](docs/CODING.md) before you touch code.
+Read [docs/CODING.md](docs/CODING.md) before you touch code.
 
 ## Keep the docs in sync
 
-The behaviour of the CLI, SDK, storage format, query language, hooks, and config
-is specified under [docs/specs/](docs/specs/). If you change behaviour, update the
-relevant spec in the same change; no test catches a stale spec
-([docs/REVIEWING.md](docs/REVIEWING.md#blocking)). A change a user would notice
-also updates the page covering it in [docs/user-guide/](docs/user-guide/README.md).
+[docs/REVIEWING.md](docs/REVIEWING.md#blocking) names the specs and user-guide pages a
+change must update in the same change.
 
 `mise run check:docs` is the gate over the doc set; it runs inside `quality`.
 Conventions: [docs/DOCUMENTING.md](docs/DOCUMENTING.md).

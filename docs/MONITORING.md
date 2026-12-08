@@ -125,11 +125,11 @@ is diagnosed after the fact.
   `publish_error`. A log with none of them is a process that was killed, by a Ctrl-C or
   a signal, at its last `publish_stage`. Whether the git it ran died with it depends on
   the platform and the signal
-  ([SDK-SPEC § Publishing the central stores](specs/SDK-SPEC.md#publishing-the-central-stores)).
+  ([SDK-SPEC § Publishing the central stores](specs/SDK-SPEC.md#8-publishing-the-central-stores)).
 - **Hung:** the last `publish_stage` is where it is. A push killed at its time limit logs
   `publish_git cmd=push exit=-1` with `error`. An HTTPS push that git aborts itself for
   low speed logs git's exit status and its `stderr`. The limits are SDK-SPEC's
-  ([§ Publishing the central stores](specs/SDK-SPEC.md#publishing-the-central-stores)).
+  ([§ Publishing the central stores](specs/SDK-SPEC.md#8-publishing-the-central-stores)).
   A hang in `commit` with `publish_lock_wait` names the store a long write or a slow
   pre-hook holds ([Hook timing](#hook-timing)); it ends in `publish_error` at the wait
   limit.

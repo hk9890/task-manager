@@ -81,11 +81,7 @@ EOF
 The denial names the hook `pkg:probe:probe`, so a reproduction that spans several
 packages still says which one refused.
 
-A write that hangs waits on the store write lock, or runs a hook: a pre-hook holds the
-lock, a post-hook does not.
-Another writer, a pre-hook of another command, or a publish staging the central stores
-can hold the lock. A `hook` record is written only when the hook ends, so a hanging hook
-has none until `hook_timeout` ends it, and none at all with `hook_timeout: 0`. Read the
-`hook` records after the run
-([MONITORING.md § Hook timing](MONITORING.md#hook-timing)). For a publish, see
-[MONITORING.md § Publishing](MONITORING.md#publishing).
+A write that hangs waits on the store write lock or a pre-hook: read the `hook` records
+([MONITORING.md § Hook timing](MONITORING.md#hook-timing)). A sync that hangs: read the
+`publish_stage` and `publish_lock_wait` records
+([MONITORING.md § Publishing](MONITORING.md#publishing)).

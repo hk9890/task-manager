@@ -97,22 +97,19 @@ github.com/hk9890/task-manager            root module — the taskmgr CLI (cobra
 | `tasks` (facade) | imperative shell | Public API for consumers: `Store` CRUD, `Marshal`/`Unmarshal`, locking. Composes pure core with the vfs seam. |
 | `tasks/internal/query` | pure | Filter-expression language (QUERY-SPEC). Compiles a query to a `Predicate` over a `Row` interface; no disk, no `tasks` import. |
 | `tasks/internal/vfs` | disk seam | One of three packages that call `os`/`syscall`. `FS` interface + `osFS` (real: `WriteAtomic`, `WriteInPlace` (a lock file's content, no rename), `Append`, `flock` (`Lock` blocks, `TryLock` does not), `Remove`/`RemoveAll`, `MoveTree` incl. its cross-device copy fallback, `Watch` over `fsnotify`) + `Mem` (in-memory, for tests). |
-| `tasks/internal/exec` | process seam | Another `os`/`syscall` package: runs the processes the engine spawns — hooks (HOOK-SPEC; kill semantics §7.1) and git for publishing the central stores (SDK-SPEC §1). `Runner` interface + OS runner + `Fake` (scripted, for tests). |
+| `tasks/internal/exec` | process seam | Another `os`/`syscall` package: runs the processes the engine spawns — hooks (HOOK-SPEC; kill semantics §7.1) and git for publishing the central stores (SDK-SPEC §8). `Runner` interface + OS runner + `Fake` (scripted, for tests). |
 | `tasks/internal/env` | environment seam | The third `os`/`syscall` package: reads the user environment (CONFIG-SPEC) — `UserHomeDir`, `Getenv`, `Hostname`, `Getpid` — to locate the taskmgr home for store resolution and for the machine-wide hook packages a write inherits (HOOK-SPEC §3.5). `Environment` interface + OS impl + `Fake` (for hermetic tests, no real `HOME`). |
 | `tasks/internal/storetest` | test support | Fixture builder: constructs a populated store into `vfs.Mem` (L2) or a real `t.TempDir()` (L3) from a declarative spec, plus `RawFixture` for raw on-disk bytes. Reaches disk through the `vfs` seam, and is held to the seam rule like any other package. |
 
 ### Imperative-shell files
 
 A **closed set**: a new non-test file in `sdk/tasks` is pure core unless it is added
-to the guard's lists in `sdk/tasks/importboundary_test.go`. Only a file on
-`mayDeclareStoreMethods` may declare a `*Store` method. Importing a seam is a separate
-exemption, and each of the three seams carries its own list:
-
-| Seam | Exemption list | Files |
-|---|---|---|
-| `internal/vfs` (disk) | `mayImportVFS` | `store.go`, `comments.go`, `content.go`, `config.go`, `registry.go`, `packageload.go`, `packagerepo.go`, `publishrun.go` |
-| `internal/env` (user environment) | `mayImportEnv` | `store.go`, `config.go`, `registry.go`, `packageload.go`, `packagerepo.go`, `publishrun.go` |
-| `internal/exec` (processes: hooks and git) | `mayImportExec` | `store.go`, `hookrun.go`, `log.go`, `publishrun.go` |
+to the guard's lists in `TestImportBoundary_PureCoreNoSeams`
+(`sdk/tasks/importboundary_test.go`). The test holds the lists, and they are read there.
+Only a file on `mayDeclareStoreMethods` may declare a `*Store` method. Importing a seam
+is a separate exemption, and each of the three seams carries its own list:
+`mayImportVFS` (disk), `mayImportEnv` (user environment) and `mayImportExec`
+(processes: hooks and git).
 
 The lists are separate because each rule exempts different files. One shared list was
 rejected: it lifts every check at once, so a file added for its `*Store` methods would
@@ -130,7 +127,7 @@ the seams but declares no `*Store` method.
 | `import.go` | The `Import` primitive: a direct write of a complete externally-sourced end-state (caller supplies status and timestamps, unlike `Create`). |
 | `hookrun.go` | Runs hooks for a transition via the `internal/exec` seam; applies the timeout and interprets the gate verdict (§6 steps 4 and 7). |
 | `log.go` | `WithLogger` and the `slog` plumbing; the no-op default. |
-| `publishrun.go` | `InitPublish`, `Publish`, `PublishStatus` (SDK-SPEC §1): runs git in the central stores' work tree via the `internal/exec` seam and takes the publish, central-root and store locks. Declares no `*Store` method: it locks a store by its directory, as a move does. |
+| `publishrun.go` | `InitPublish`, `Publish`, `PublishStatus` (SDK-SPEC §8): runs git in the central stores' work tree via the `internal/exec` seam and takes the publish, central-root and store locks. Declares no `*Store` method: it locks a store by its directory, as a move does. |
 | `packageload.go` | Reads a package directory through the vfs seam and merges the two `use:` lists into the chain a mutation runs (HOOK-SPEC §3.5). Declares no `*Store` method: everything is a function over the seams and the directories. |
 | `packagerepo.go` | `PackageRepos`, `PackageReposDir`, `PackageRepoDir`, `RemovePackageRepo`: the installed package repositories under `<home>/packages` (HOOK-SPEC §3.5), read and removed through the vfs and env seams. Declares no `*Store` method. |
 
@@ -263,8 +260,8 @@ Reads take a fresh snapshot of the directory and never hold the lock.
 
 ## 8. Consumers
 
-- **`taskmgr`** — the agent/human CLI and the only consumer. Stateless; each
-  invocation opens the store, performs one operation, and exits.
+- **`taskmgr`** — stateless: each invocation opens the store, performs one operation,
+  and exits.
 
 ---
 

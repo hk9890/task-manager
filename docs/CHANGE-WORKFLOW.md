@@ -13,13 +13,11 @@ request. **No direct commits to `main`.**
 ## Change loop
 
 1. Make the change on the feature branch.
-2. Before you commit:
-   - Run the gate [TESTING.md](TESTING.md) names for a green change.
-   - **Behaviour change** → update the matching spec in `docs/specs/` in the same
-     change (see [REVIEWING.md](REVIEWING.md#blocking)).
-   - **Change a user would notice** → update the page covering it in
-     `docs/user-guide/` in the same change (see [REVIEWING.md](REVIEWING.md#also-check)).
-3. Commit on the branch.
+2. Update the docs that [REVIEWING.md § Blocking](REVIEWING.md#blocking) and
+   [§ Also check](REVIEWING.md#also-check) require, in the same change.
+3. Run `mise run quality`, then commit on the branch.
+4. Run the green gate, `mise run quality:full`, before `git push`.
+   [TESTING.md](TESTING.md) owns both gates.
 
 ## Land via pull request
 

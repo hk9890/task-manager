@@ -7,17 +7,15 @@ delta, and wins where the two disagree.
 ## The gate
 
 `mise run check:docs` (`scripts/checkdocs`) runs in `quality`, `quality:full`, and the CI
-lint job. It rejects four things:
+lint job; `scripts/checkdocs/main.go` holds the full list of checks. Two conventions it
+enforces:
 
-- a `cmd/…` or `sdk/…` path that does not exist on disk;
-- a citation pinned to a line number — `path:42` and `path#L42` both fail. **Cite the
-  symbol**: it is greppable, which a line number is not;
-- a relative Markdown link whose target file, or whose `#anchor` inside that file, does
-  not resolve;
-- a `docs/user-guide/` page that cites the source tree or links to a spec.
+- **Cite the symbol, not a line number** — `path:42` and `path#L42` both fail. A symbol
+  is greppable; a line number is not.
+- **Link a heading.** The gate reads fenced blocks like prose, but a `#` line inside a
+  fence mints no anchor.
 
-The gate reads fenced blocks like prose. A `#` line inside a fence mints no anchor: link a
-heading. What the gate cannot see is everything below.
+What the gate cannot see is everything below.
 
 ## `docs/specs/`
 
@@ -61,9 +59,10 @@ filling the gap somewhere else.
   section is a step the caller hardcodes
   ([CLI-SPEC §5.1](specs/CLI-SPEC.md#51-guide-topics)); the limit is a budget, not a ban.
 
-  Three things hold the size down. **The bare command prints the job list,
-  never the whole guide** — which job maps to which command, and nothing else — so what
-  every caller pays for is a constant that a new section does not move. The guide is
+  Three things hold the size down. **The bare command prints the job list and the
+  installed packages' overview fragments, never the whole guide** — a new core section
+  adds only its one-line summary to it, but each package overview adds its whole text to
+  every bare call. The guide is
   **addressable**, so a section costs only the callers that name it. And a section that is
   *this project's* convention rather than taskmgr's belongs in a package's guide fragment
   ([HOOK-SPEC §3.7](specs/HOOK-SPEC.md#37-guide-fragments)), placed into the job it

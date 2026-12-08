@@ -8,12 +8,12 @@ the rules are below.
 mise run fmt                # rewrite formatting; the gates run fmt:check, which only reports
 mise run vet
 mise run lint
-mise run test               # L1 + L2, both modules
-mise run test:integration   # L3 + L4 (integration build tag), both modules
+mise run test               # untagged tests (L1, L2, in-process L4), both modules
+mise run test:integration   # test + tagged tests (L3, forked L4, cost-tagged L2), both modules
 mise run test:all           # test + test:integration
 mise run check:docs         # the doc gate (docs/DOCUMENTING.md)
-mise run quality            # pre-commit: fmt:check, vet, lint, check:docs, L1/L2, build:all, fuzz seeds
-mise run quality:full       # pre-handoff: quality + L3/L4
+mise run quality            # pre-commit: fmt:check, vet, lint, check:docs, test, build:all, fuzz seeds
+mise run quality:full       # pre-handoff: quality + test:integration
 ```
 
 `make` fallback: `make test` (both modules), `make test-sdk` / `make test-cli` for
@@ -38,13 +38,10 @@ reach the network: the vulnerability scan (`mise run vuln`), and the check that 
 (`mise run check:go`). Run them
 by hand to check early.
 
-Two coverage tasks are **manual** and gate nothing: `mise run test:coverage`
-(every layer, threshold `COVERAGE_THRESHOLD`, default 75) and
-`mise run test:coverage:summary` (least-covered functions per module, then every
-uncovered `file:start-end` range; the profile stays in `coverage.out` in each
-module). Reach for the summary: it names the lines no test runs. Read coverage as
-where to look, not as a verdict: a covered line **ran**, and nothing says a test
-asserted its behaviour.
+Two coverage tasks are **manual** and gate nothing: `mise run test:coverage` and
+`mise run test:coverage:summary`. Reach for the summary: it names the lines no test
+runs. Read coverage as where to look, not as a verdict: a covered line **ran**, and
+nothing says a test asserted its behaviour.
 
 ## Conventions
 
@@ -72,10 +69,8 @@ asserted its behaviour.
   same name.
 - A test in `sdk/` that touches a real disk is L3 and belongs in an `_l3_test.go`
   file behind `//go:build integration`, whatever the subject is. The default
-  `mise run test` of `sdk/` must stay disk-free.
-  `TestTestLayout_DiskTestsFollowConventions` (`sdk/tasks/test_layout_test.go`)
-  fails on a tagged file without the `_l3_test.go` name and on an untagged file
-  that creates a temp directory.
+  `mise run test` of `sdk/` must stay disk-free; the guard is
+  `TestTestLayout_DiskTestsFollowConventions` (`sdk/tasks/test_layout_test.go`).
   - **Exception — `TestMain` in `sdk/tasks/main_test.go`** creates one empty temp
     directory as `TASKMGR_HOME`, so no test reads the developer's `~/.taskmgr`.
   - **Exception — tests that read only the module's own source files**, such as
@@ -96,10 +91,8 @@ asserted its behaviour.
   `//go:build integration` and uses the harness in `cmd/harness_cli_test.go`.
   The CLI spec conformance suite (`cmd/spec_cli_conformance_test.go`) forks the
   binary under its own name. `cmd.Run` drives package-level state, so a test that
-  calls it never uses `t.Parallel`.
-  `TestTestLayout_ForkingTestsFollowConventions` (`cmd/test_layout_test.go`) fails
-  on a tagged file that holds a test under any other name, and on an untagged
-  `*_cli_test.go` file.
+  calls it never uses `t.Parallel`. The guard is
+  `TestTestLayout_ForkingTestsFollowConventions` (`cmd/test_layout_test.go`).
 - Assert errors with `errors.Is` against the sentinels; validation failures are
   `*ValidationError` with a `Field`, query parse failures `*ParseError` with a `Pos`.
 - **TDD:** write the layer-appropriate failing test first, then implement.
@@ -107,8 +100,5 @@ asserted its behaviour.
   in `sdk/tasks/internal/vfs`, from an internal test file in package `vfs`. A test
   that only checks the call returned nil passes with the fsync deleted, because a
   lost directory entry shows up on the next crash and never in the return value.
-
-## Spec conformance
-
-The `spec_*_conformance_test.go` suites cover only the sections their headers
-name; the spec-update rule is [REVIEWING.md § Blocking](REVIEWING.md#blocking).
+- A `spec_*_conformance_test.go` suite does not catch a stale spec:
+  [REVIEWING.md § Blocking](REVIEWING.md#blocking).

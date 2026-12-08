@@ -124,8 +124,8 @@ file the machine's owner did not write. A package whose gate needs longer says s
 own documentation, and the person installing it sets `hook_timeout` once.
 
 With `0`, nothing bounds a hook — a hang blocks the command indefinitely, and for a
-pre-hook holds the store lock for that whole time (§8). Such a hook stays in taskmgr's
-process group so `Ctrl-C` can still end it (§7.1); prefer a generous limit over none.
+pre-hook holds the store lock for that whole time (§8). Prefer a generous limit over
+none; how `Ctrl-C` still reaches such a hook is §7.1.
 
 `hook_timeout` bounds when the hook is **signalled**, not when it is guaranteed
 gone: a hook that does not exit on SIGTERM is SIGKILLed after a fixed 2-second
@@ -136,12 +136,6 @@ The 2-second default suits fast structural validators. **A project that runs a t
 suite on close must raise it** (e.g. `hook_timeout: 5m`) — and should weigh the lock
 cost in §8. Exceeding the limit is a hook error (§7): a deny for pre-hooks, a warning
 for post-hooks.
-
-A test gate's value over the commit/CI gate is **per-transition feedback**: the agent
-that closes a task learns in the same call that the work is not green, with a reason to
-act on, not later at commit or push. Lead a hook configuration with the cheaper cases —
-fast structural validators (DoD section present, label shape) and post-hook
-notifications.
 
 ### 3.2 Hook fields
 
@@ -272,7 +266,7 @@ A repository directory is named like a package (§3.6), so anything else under
 
 1. **The per-user config's packages run first**, then the store's, each list in its own
    order and each package's hooks in manifest order. The effective chain for an event is
-   `[per-user…] ++ [store…]`; §4's "first deny wins" then selects within it, so a
+   `[per-user…] ++ [store…]`; §6.2's "first deny wins" then selects within it, so a
    machine-wide gate is what surfaces when both would deny.
 2. **Each hook keeps its effective id** (§3.2) in the merged chain, so a denial always
    says which package to open, and `taskmgr hook list` prints the same string.
@@ -524,8 +518,8 @@ lock; post-hooks run **after** it is released.
 3. **Validate** field invariants and referential integrity. *Hooks never run on an issue
    the engine itself would reject.*
 4. **Classify** the transition (§2.1) → the pre-event. Select pre-hooks whose `event`
-   matches **and** whose `when` matches `new`, in **config order**, and run each
-   sequentially (each bounded by `hook_timeout`):
+   matches **and** whose `when` matches `new`, in **merged-chain order** (§3.5), and run
+   each sequentially (each bounded by `hook_timeout`):
    - collect a **hint** from every hook that allows (§6);
    - the **first** hook that does not cleanly allow (a deny or a hook error) **stops the
      chain** and **aborts** the mutation — release the lock, write nothing, return its
@@ -588,7 +582,7 @@ The engine writes one JSON object to the hook's **stdin** and closes it:
 {
   "schema": 1,
   "event": "pre-close",
-  "issue_id": "proj-0042",
+  "issue_id": "proj-7w2m4q",
   "old": { "...hook issue object..." },
   "new": { "...hook issue object..." }
 }
@@ -613,12 +607,12 @@ imports the SDK, never the reverse.
 
 ```json
 {
-  "id": "proj-0042", "title": "Fix drill navigation",
+  "id": "proj-7w2m4q", "title": "Fix drill navigation",
   "status": "closed", "type": "bug", "priority": 1,
   "assignee": "hans", "creator": "hans",
   "agent": "claude-code", "session": "81735307-43f7-458b-a4c5-fe1602ffc6d6",
   "labels": ["area:details"],
-  "parent": "proj-0007", "blocked_by": ["proj-0040"], "related": ["proj-0012"],
+  "parent": "proj-a81kzd", "blocked_by": ["proj-p0x5ne"], "related": ["proj-h6tq3c"],
   "created": "2026-06-01T10:00:00Z", "updated": "2026-06-13T09:00:00Z",
   "closed": "2026-06-13T09:00:00Z", "close_reason": "fixed",
   "description": "## Description\nDrilling a related issue should navigate fully."
@@ -723,7 +717,7 @@ reason text, in `exit` (`-1` when the hook never exited), and in the log record'
 | Condition | Pre-hook | Post-hook |
 |---|---|---|
 | Binary missing / not executable (`126`/`127`, spawn failure) | Deny | Warning |
-| `hook_timeout` exceeded (§3.1) | `SIGTERM`, then `SIGKILL` after a 2s grace → Deny | Warning |
+| `hook_timeout` exceeded (§3.1) | `SIGTERM`, then `SIGKILL` after the grace (§3.1) → Deny | Warning |
 | Killed by a signal | Deny | Warning |
 
 ### 7.1 Timeout kill and the process group
@@ -769,8 +763,7 @@ a clear config error rather than a mysterious per-close one.
 ## 8. Concurrency and the lock
 
 Pre-hooks run **inside** the store write lock (§4), after validation and before the atomic
-write. The engine hands the hook the materialized `old` and `new` as one atomic snapshot,
-and a denial is atomic. Why the gate runs in the lock is
+write. Why the gate runs in the lock is
 [decision 0009](../decisions/0009-pre-hooks-run-inside-the-store-write-lock.md).
 
 **The cost:** while a pre-hook runs, the store-wide `flock` is held, so all other writers

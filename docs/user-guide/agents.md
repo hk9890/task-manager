@@ -5,14 +5,20 @@ to tell one, and the conventions it can rely on.
 
 ## Point an agent at it in one line
 
-`taskmgr` explains itself, so a project's agent instructions do not need a taskmgr section:
+`taskmgr` explains itself, so a project's agent instructions do not need a taskmgr section.
+Name the job in the line when you know it:
+
+> Track work with `taskmgr`. Run `taskmgr guide filing` before you file an issue.
+
+An agent told which job to fetch spends one command, where an agent left to work it out
+spends two or three arriving at the same text. When the job is not known in advance, point
+at the bare guide:
 
 > Track work with `taskmgr`. Run `taskmgr guide` first.
 
 `taskmgr guide` prints the job list: which job maps to which command, and nothing else.
-The agent reads the one for the job in front of it — `taskmgr guide filing` before filing,
-`taskmgr guide finding` before searching — and what that prints is meant to be enough on
-its own, this project's own rules for that job included. `taskmgr commands` prints a
+What a job prints is meant to be enough on its own, this project's own rules for that job
+included. `taskmgr commands` prints a
 catalog of every command with its flags, an example, and the fields its `--json` output
 carries; `taskmgr commands show "comment add"` prints only the entries named. The catalog
 is generated from the command tree and from the types the commands print, so it does not
@@ -24,10 +30,9 @@ the binary needs no files and no network.
 The guide is written to be **injected**, not read. Most agent frameworks can run a command
 and paste its output into a prompt before the model sees it.
 
-Inject the bare `taskmgr guide` — it costs the same whatever the agent does next, so the
-agent fetches the job it needs and never pays for one it does not. Better still, name the
-job in the instruction itself and inject that: an agent told which job to fetch spends one
-command, where an agent left to work it out spends two or three arriving at the same text.
+Inject the named job when you know it, as above. Otherwise inject the bare `taskmgr guide`
+— it costs the same whatever the agent does next, so the agent fetches the job it needs
+and never pays for one it does not.
 
 - **The job list is generated.** Every job is named in it, including one a package of this
   project owns outright. A job a package only adds *rules* to is marked rather than
