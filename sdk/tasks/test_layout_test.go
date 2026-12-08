@@ -17,20 +17,25 @@
 package tasks_test
 
 import (
+	"fmt"
 	"go/ast"
-	"go/build"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // TestTestLayout_DiskTestsFollowConventions enforces the test-layer file rules of
 // docs/TESTING.md § Conventions over every test file of the sdk module, which
-// sdk/tasks holds whole:
+// sdk/tasks holds whole. Each rule binds a file if it binds for some setting
+// of the other build tags (integrationTagUse):
 //
+//   - a file whose constraint needs the integration tag for some settings and
+//     not for others fails: make it need the tag always or never;
 //   - a file that builds only with the integration tag is named *_l3_test.go,
 //     unless it sits in a seam package or is cost-tagged L2 (costTaggedL2);
 //   - a file that builds without the tag creates no temp directory, so the
@@ -46,16 +51,20 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 
 	checked := 0
 	err := filepath.WalkDir(sdkTasksDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") || ignoredByGo(d.Name()) {
 			return err
 		}
 		slashPath := filepath.ToSlash(path)
 		checked++
-		integrationOnly, err := buildsOnlyWithIntegrationTag(path)
+		use, err := integrationTagUseOf(path)
 		if err != nil {
 			return err
 		}
-		if integrationOnly {
+		if use.withoutTag && use.onlyWithTag {
+			t.Errorf("%s builds without the integration tag for some settings of its other build tags and only with it for others; make its build constraint need the tag always or never (%s)", repoPath(path), rule)
+			return nil
+		}
+		if use.onlyWithTag {
 			inSeam := false
 			for _, seam := range seamPackages {
 				inSeam = inSeam || filepath.ToSlash(filepath.Dir(path)) == seam
@@ -87,19 +96,96 @@ func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))
 }
 
-// buildsOnlyWithIntegrationTag reports whether the file is in the build with
-// the integration tag and out of it without, on this platform.
-func buildsOnlyWithIntegrationTag(path string) (bool, error) {
-	without, with := build.Default, build.Default
-	without.BuildTags = nil
-	with.BuildTags = []string{"integration"}
-	dir, name := filepath.Split(path)
-	inWithout, err := without.MatchFile(dir, name)
-	if err != nil {
-		return false, err
+// integrationTagUse says how a test file's //go:build line uses the
+// integration tag. Every other tag in the line (a platform, race, cgo, a Go
+// experiment) counts as free, so no host and no platform list decides the
+// verdict.
+type integrationTagUse struct {
+	withoutTag  bool // some setting of the other tags builds the file without the integration tag
+	onlyWithTag bool // some setting builds it with the tag and not without
+}
+
+// maxOtherTags bounds the tags integrationTagUseOf tries: it tries 2^n
+// settings of n tags.
+const maxOtherTags = 16
+
+// integrationTagUseOf tries every setting of the other tags in the file's
+// //go:build line, with the integration tag and without. A file with no line
+// builds without the tag.
+func integrationTagUseOf(path string) (integrationTagUse, error) {
+	expr, err := goBuildConstraint(path)
+	if err != nil || expr == nil {
+		return integrationTagUse{withoutTag: true}, err
 	}
-	inWith, err := with.MatchFile(dir, name)
-	return inWith && !inWithout, err
+	tagSet := map[string]bool{}
+	collectTags(expr, tagSet)
+	delete(tagSet, "integration")
+	if len(tagSet) > maxOtherTags {
+		return integrationTagUse{}, fmt.Errorf("%s: its //go:build line names %d tags besides integration, more than the %d this check tries", path, len(tagSet), maxOtherTags)
+	}
+	var tags []string
+	for tag := range tagSet {
+		tags = append(tags, tag)
+	}
+	var use integrationTagUse
+	for setting := 0; setting < 1<<len(tags); setting++ {
+		builds := func(integration bool) bool {
+			return expr.Eval(func(tag string) bool {
+				if tag == "integration" {
+					return integration
+				}
+				return setting&(1<<slices.Index(tags, tag)) != 0
+			})
+		}
+		without, with := builds(false), builds(true)
+		use.withoutTag = use.withoutTag || without
+		use.onlyWithTag = use.onlyWithTag || (with && !without)
+	}
+	return use, nil
+}
+
+// goBuildConstraint returns the file's //go:build expression, or nil when the
+// file has none before its package clause.
+func goBuildConstraint(path string) (constraint.Expr, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "package ") {
+			return nil, nil
+		}
+		if constraint.IsGoBuild(line) {
+			expr, err := constraint.Parse(line)
+			if err != nil {
+				return nil, fmt.Errorf("%s: parsing //go:build line: %w", path, err)
+			}
+			return expr, nil
+		}
+	}
+	return nil, nil
+}
+
+// collectTags adds every tag the expression names to tags.
+func collectTags(expr constraint.Expr, tags map[string]bool) {
+	switch expr := expr.(type) {
+	case *constraint.TagExpr:
+		tags[expr.Tag] = true
+	case *constraint.NotExpr:
+		collectTags(expr.X, tags)
+	case *constraint.AndExpr:
+		collectTags(expr.X, tags)
+		collectTags(expr.Y, tags)
+	case *constraint.OrExpr:
+		collectTags(expr.X, tags)
+		collectTags(expr.Y, tags)
+	}
+}
+
+// ignoredByGo reports whether go build and go test skip the file for its name.
+func ignoredByGo(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // createsTempDir reports whether the file calls TempDir (testing's or
