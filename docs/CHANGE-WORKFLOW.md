@@ -26,6 +26,6 @@ gh pr create --fill
 
 - Review the PR against [REVIEWING.md](REVIEWING.md) before the merge: call the Skill
   tool with `worktree-flow:worktree-review` and the argument `<pr>`.
-- File follow-ups with `taskmgr`; close no issue yourself.
+- List resolved issue ids in the PR body; close none. File follow-ups with `taskmgr`.
 - Stop at the reviewed PR. The user runs `/worktree-flow:worktree-merge <pr>`: it
   squash-merges into `main`, removes the worktree and closes the issues the PR resolves.
