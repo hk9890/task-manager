@@ -178,7 +178,8 @@ func publishWith(fs vfs.FS, e env.Environment, runner exec.Runner, opts ...Optio
 }
 
 // publish runs one loaded publish and logs its outcome: the summary record on
-// success, publish_error on a failure.
+// success, publish_error on a failure. The summary's retries and lock_wait_ms
+// carry the whole wait on busy store locks.
 func (p *publisher) publish() (PublishResult, error) {
 	start := p.now()
 	res, err := p.commitAndPush()
@@ -485,7 +486,8 @@ func (p *publisher) enter(stage string) {
 // busy publish lock is info, not error: a timer that fires while a manual sync
 // runs expects it, and the next tick publishes. A failure after this run
 // committed, or in the push, also says whether this run committed and which
-// commit stays unpushed.
+// commit stays unpushed; head is empty when the failure came before HEAD was
+// read.
 func (p *publisher) logFailure(err error) {
 	level := slog.LevelError
 	if errors.Is(err, ErrPublishBusy) {
@@ -613,10 +615,11 @@ func (p *publisher) gitWithin(timeout time.Duration, args ...string) (string, er
 	}
 }
 
-// logGit records one git run. A success, and an answer (gitAnswer), are
-// debug; any other exit, and git that did not exit on its own — not started,
-// timed out, killed — are warn with git's stderr, and exit -1 for the last
-// three.
+// logGit records one git run: cmd is the git subcommand, and duration_ms the
+// process's own wall-clock time. A success, and an answer (gitAnswer), are
+// debug; any other exit, a push the remote rejects included, and git that did
+// not exit on its own — not started, timed out, killed — are warn with git's
+// stderr, and exit -1 for the last three.
 func (p *publisher) logGit(args []string, res exec.Result, answer bool) {
 	exit := res.ExitCode
 	if res.Category != exec.Completed {

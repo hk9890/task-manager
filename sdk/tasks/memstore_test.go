@@ -24,7 +24,7 @@ package tasks
 // hand-rolled its own builder, and six near-identical copies accumulated.
 //
 // The rule deciding which package a test file belongs in is in
-// docs/implementation/TESTING-STRATEGY.md.
+// docs/TESTING.md § Conventions.
 
 import (
 	"sync"

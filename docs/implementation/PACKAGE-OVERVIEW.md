@@ -2,7 +2,7 @@
 
 **This file owns nothing.** The package table, the pure-core/shell split, and the
 seam rule are normative in [ARCHITECTURE-SPEC §5](../specs/ARCHITECTURE-SPEC.md#5-the-engine).
-Test layers: [TESTING-STRATEGY.md](TESTING-STRATEGY.md).
+Test layers: [TESTING.md § Layers](../TESTING.md#layers).
 
 A one-screen orientation map of the SDK module (`sdk/tasks` + its internal
 packages) and the CLI module (`cmd`).

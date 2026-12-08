@@ -19,7 +19,8 @@ at the bare guide:
 Rules that the store's packages set for the whole store print only in the bare
 `taskmgr guide`, so in a store with packages, keep that line too.
 
-`taskmgr guide` prints the job list: which job maps to which command, and nothing else.
+`taskmgr guide` prints the job list: which job maps to which command. In a store with
+packages it also prints the topics the packages add and their rules for the whole store.
 What a job prints is meant to be enough on its own, this project's own rules for that job
 included. `taskmgr commands` prints a
 catalog of every command with its flags, an example, and the fields its `--json` output

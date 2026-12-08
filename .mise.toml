@@ -90,8 +90,8 @@ govulncheck ./...
 """
 
 # ---- tests -----------------------------------------------------------------
-# L1 (pure) + L2 (store on vfs.Mem) run by default; L3 (real temp dir) + L4 (CLI)
-# are gated behind the `integration` build tag. See docs/implementation/TESTING-STRATEGY.md.
+# Untagged tests (L1, L2, in-process L4) run by default; L3 and forked L4 are gated
+# behind the `integration` build tag. See docs/TESTING.md § Layers.
 
 [tasks.test]
 description = "Untagged tests (L1, L2, in-process L4) — fast, both modules"

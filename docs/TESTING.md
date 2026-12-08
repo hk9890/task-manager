@@ -1,8 +1,7 @@
 # Testing
 
-`mise` is the canonical surface; `make` covers only fmt/vet and the untagged tests. One-screen
-map of the layers: [implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md);
-the rules are below.
+`mise` is the canonical surface; `make` covers only fmt/vet and the untagged tests. The
+layers L1–L4 are defined in [§ Layers](#layers).
 
 ```bash
 mise run fmt                # rewrite formatting; the gates run fmt:check, which only reports
@@ -42,6 +41,23 @@ Two coverage tasks are **manual** and gate nothing: `mise run test:coverage` and
 `mise run test:coverage:summary`. Reach for the summary: it names the lines no test
 runs. Read coverage as where to look, not as a verdict: a covered line **ran**, and
 nothing says a test asserted its behaviour.
+
+## Layers
+
+A layer is named by what its tests touch:
+
+| Layer | Touches |
+|---|---|
+| **L1** pure unit | nothing: no `os`, no `vfs` |
+| **L2** store on Mem | `vfs.Mem`, an in-memory FS with fault injection (`FailOn`) |
+| **L3** integration | a real `t.TempDir()` |
+| **L4** CLI, in-process | `cmd.Run` over a temp store |
+| **L4** CLI, forked | the built `taskmgr` binary over a temp store |
+
+Prove durability at L3 and cross-process locking with a forked L4 test; `vfs.Mem`
+proves logic and error paths. An L3 test reloads the store with a fresh `Open()` and
+asserts again. What `vfs.Mem` cannot model is in its doc comment
+(`sdk/tasks/internal/vfs/mem.go`).
 
 ## Conventions
 

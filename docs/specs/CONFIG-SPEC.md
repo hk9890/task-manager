@@ -58,7 +58,7 @@ local part of the commit e-mail, and the grammar is what makes both safe. The en
 enforces it: a write of the per-user config that introduces a value outside it is refused
 with a validation error naming the key, before anything is written, and a hand-edited one
 is refused where the machine ID is read — by the publish calls, before they create or run
-anything ([SDK-SPEC](SDK-SPEC.md) §1, §2).
+anything ([SDK-SPEC](SDK-SPEC.md) §2, §8).
 
 When `machine_id` is unset, the ID is derived from the hostname: lowercased, cut at the
 first `.`, every character outside `[a-z0-9-]` replaced by `-`, and leading and trailing

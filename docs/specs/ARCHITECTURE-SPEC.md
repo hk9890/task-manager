@@ -47,7 +47,7 @@ the only consumer. Any Go program may import `sdk/tasks`; there is no subprocess
 wire protocol between a consumer and the engine.
 
 - **Engine (`sdk/tasks`)** — the only code that reads or writes issue files, publishing
-  them to a git mirror included ([SDK-SPEC](SDK-SPEC.md) §1). It
+  them to a git mirror included ([SDK-SPEC](SDK-SPEC.md) §8). It
   enforces the on-disk format, validates input, computes ready/blocked and derived
   edges, and serializes concurrent writers.
 - **CLI (`taskmgr`)** — a command-line front end for agents and humans; a thin
@@ -267,7 +267,8 @@ Reads take a fresh snapshot of the directory and never hold the lock.
 
 ## 9. Non-goals
 
-Deliberately out of scope, because they are unused weight:
+Deliberately out of scope. Where a decision record holds the reason, the item links it;
+the rest are unused weight:
 
 - a **knowledge base**: no retrieval layer, no indexing, no embedding, no
   "prime"-style context assembly. `type: doc` stores a document *as an issue* —
@@ -278,7 +279,7 @@ Deliberately out of scope, because they are unused weight:
 - a database or SQL backend
   ([decision 0001](../decisions/0001-a-store-is-plain-text-files-with-no-database.md));
 - a **sync engine or federation** — `taskmgr sync` only publishes a machine's central
-  stores as a read-only mirror ([SDK-SPEC](SDK-SPEC.md) §1;
+  stores as a read-only mirror ([SDK-SPEC](SDK-SPEC.md) §8;
   [decision 0003](../decisions/0003-sync-publishes-a-read-only-mirror-that-one-machine-pushes.md));
 - swarms, configurable status/type catalogs, and **policy baked into the core** — rules
   like "tests must pass before close" are not engine features; they live in the hook
@@ -290,7 +291,13 @@ Deliberately out of scope, because they are unused weight:
   selection. A store may live outside its repo under a per-user central root and be
   found by path ([CONFIG-SPEC.md](CONFIG-SPEC.md)), but that resolves to a single
   store — it is not a workspace;
-- a **REST / HTTP API** or other remote front end.
+- a **REST / HTTP API** or other remote front end;
+- a **metrics, TSDB or tracing backend** — no Prometheus endpoint, no OpenTelemetry, no
+  spans. Structured `slog` records are the only monitoring mechanism; a number is
+  aggregated from them ([MONITORING.md](../MONITORING.md));
+- always-on **telemetry** or phone-home;
+- an **audit log** as a feature — the git history of `.tasks/` already records every
+  committed change, and logs are for diagnosis, not a second source of truth.
 
 A small **filter-expression language** for selecting issues (QUERY-SPEC.md) is in
 scope; a general SQL/query engine backed by a database is not.

@@ -52,9 +52,8 @@ The specs are **normative**. Which one owns a subject:
 | [QUERY-SPEC](specs/QUERY-SPEC.md) | The filter-expression language: grammar, fields, operators, evaluation scope |
 | [HOOK-SPEC](specs/HOOK-SPEC.md) | Lifecycle-gate hooks: the eight events, the payload, the decision contract |
 
-Two documents under [implementation/](implementation/) orient without owning anything:
-[PACKAGE-OVERVIEW](implementation/PACKAGE-OVERVIEW.md) maps the packages,
-[TESTING-STRATEGY](implementation/TESTING-STRATEGY.md) the four test layers.
+[implementation/PACKAGE-OVERVIEW](implementation/PACKAGE-OVERVIEW.md) maps the packages
+without owning anything.
 
 ## Finding things
 

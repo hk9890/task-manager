@@ -660,7 +660,7 @@ func TestOverflow_ClosedIssueTextSearch(t *testing.T) {
 // next read serves the new body under the old frontmatter. writeFiles therefore
 // stages the new bytes and renames them into place only after the .md lands, so
 // a failure anywhere before that leaves the previous body exactly where it was
-// (TASK-STORAGE-SPEC §4.6, docs/MONITORING.md).
+// (TASK-STORAGE-SPEC §4.6, logIOError).
 func TestOverflow_FailedMDWriteKeepsPreviousBody(t *testing.T) {
 	m := vfs.NewMem()
 	s, err := InitWithVFS("/", "x", m)
@@ -714,7 +714,7 @@ func TestOverflow_FailedMDWriteKeepsPreviousBody(t *testing.T) {
 }
 
 // TestOverflow_SidecarFailureLogsIOError: a body write now touches a second
-// file, so the MONITORING.md contract — "nothing fails silently", every failed
+// file, so the logIOError contract — every failed
 // store write emits io_error with op and issue — has to hold for the content
 // sidecar too, not just the .md. The sidecar write happens inside the same
 // gated closure, so the existing call sites cover it; this pins that rather

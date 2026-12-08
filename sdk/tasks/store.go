@@ -939,8 +939,9 @@ func (s *Store) withLock(fn func() error) error {
 // Without a lock timeout it waits as long as a holder holds either. With one,
 // a goroutine waits for both exactly as an unbounded writer does, so it keeps
 // its place among the other waiters, and lock gives up with ErrStoreBusy when
-// the timeout runs out first. The goroutine then goes on waiting, and releases
-// both locks as soon as it holds them: a flock wait cannot be cancelled.
+// the timeout runs out first, and logs store_busy: the write wrote nothing.
+// The goroutine then goes on waiting, and releases both locks as soon as it
+// holds them: a flock wait cannot be cancelled.
 func (s *Store) lock() (release func(), err error) {
 	if s.lockTimeout <= 0 {
 		return s.lockWait()

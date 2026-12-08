@@ -21,8 +21,9 @@ does not show, and which seam a disk, process or environment call uses.
 ### Changing a decided design
 
 **MUST read the records in [docs/decisions/](docs/decisions/) that bear on the change
-before editing `sdk/`, `cmd/`, or `docs/specs/`.** Each holds a decision in force, and a
-change against one is the user's call — name the record and ask.
+before editing `sdk/`, `cmd/`, `docs/specs/`, or a store file under `.tasks/`,
+`config.yaml` included.** Each holds a decision in force, and a change against one is the
+user's call — name the record and ask.
 
 ### Research, planning, architecture — and finding anything at all
 

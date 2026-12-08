@@ -48,6 +48,18 @@ the sentinel and the refs git leaves behind, never git's text.
 | Pure logic (`ids`, `ready`, `resolve`) | its own file in `sdk/tasks`, no FS import **and no `*Store` method** → unit-tests at L1 |
 | Repo tooling that ships with neither binary | `scripts/<name>/` — its own `main` package, stdlib only, run from a `mise` task |
 
+## Guide sections
+
+`guideSections` in `cmd/guide.go` is the text `taskmgr guide` prints.
+
+- Add a section only for a *job* someone sets out to do, never for a concept the tool
+  has, and only if it is true of every store. Put content that fails either test in a
+  package guide fragment ([HOOK-SPEC §3.7](specs/HOOK-SPEC.md#37-guide-fragments)).
+- Add it only if it names a CLI mechanic a caller would otherwise get wrong.
+- Give it an `id` and a one-line `summary`. The summary is its line in the job list that
+  every bare `taskmgr guide` prints, so write it with care.
+- Change the text of an existing section only to keep it true.
+
 ## How to test
 
 Which layer a test belongs in, and its fixtures: [TESTING.md](TESTING.md).

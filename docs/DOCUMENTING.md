@@ -32,6 +32,9 @@ When a spec is updated, and which one, is
   rejected. A spec that only states the rule invites the next reader to "simplify" it back.
   Where a record in [decisions/](decisions/) holds the trade-off, state the rule and link
   the record.
+- Renumber a spec section only together with every `<SPEC> §N` citation of it, Go
+  comments included. `check:docs` resolves Markdown links only; find the plain-text
+  citations with `rg -n '<SPEC>(\.md)? §N\b'`.
 
 ## `docs/user-guide/`
 
@@ -48,32 +51,11 @@ When a spec is updated, and which one, is
 What this repository has decided not to document, and why. Re-open one here rather than
 filling the gap somewhere else.
 
-- **`cmd/guide.go` grows only by the section.** The binary ships a hand-maintained
-  how-to (`taskmgr guide`) so an agent needs no files at all; that is why it is plain
-  text and links nowhere. It overlaps [user-guide/](user-guide/) on the issue model and
-  the everyday loop, deliberately — a user guide that omitted them would not be a guide.
-  New *user-facing* prose still goes to `user-guide/`, and `guideText` still only ever
-  changes to stay true.
-
-  The guide's reader is an agent that pastes it into its own instructions, so a missing
-  section is a step the caller hardcodes
-  ([CLI-SPEC §5.1](specs/CLI-SPEC.md#51-guide-topics)); the limit is a budget, not a ban.
-
-  Three things hold the size down. **The bare command prints the job list and the
-  installed packages' overview fragments, never the whole guide** — a new core section
-  adds only its one-line summary to it, but each package overview adds its whole text to
-  every bare call. The guide is
-  **addressable**, so a section costs only the callers that name it. And a section that is
-  *this project's* convention rather than taskmgr's belongs in a package's guide fragment
-  ([HOOK-SPEC §3.7](specs/HOOK-SPEC.md#37-guide-fragments)), placed into the job it
-  governs, not in the binary.
-
-  The budget that is actually scarce is therefore the **job list**, not the guide. A new
-  core section must be a *job* someone sets out to do — not a concept the tool has — must
-  be true of every store, must name a mechanic of the CLI that a caller would otherwise
-  get wrong, and arrives with its id and one-line summary. The summary is the part that
-  lands in the job list, so it is the part to write carefully. Anything failing the first
-  two tests is a fragment.
+- **`taskmgr guide` overlaps [user-guide/](user-guide/) on purpose.** The binary ships a
+  hand-maintained how-to so an agent needs no files at all; that is why it is plain text
+  and links nowhere. It covers the issue model and the everyday loop, as `user-guide/`
+  does: a guide that omitted them would not be a guide. New *user-facing* prose goes to
+  `user-guide/`.
 - **`AGENTS.md` routes tracker work to `taskmgr guide`, not to a skill.** The generic
   standard allows a route to a file or a skill only. The binary ships the guide, store
   rules included, so every contributor can follow the route; the `tasks:tasks-core`
@@ -86,7 +68,7 @@ filling the gap somewhere else.
   for the user from the changelog GoReleaser generates
   ([RELEASING.md § Release notes](RELEASING.md#release-notes)). The tracked file stays
   a pointer at the Releases page, not a second log that would repeat them.
-- **[implementation/](implementation/) owns nothing**, and says so at the top of each file.
-  It exists because [ARCHITECTURE-SPEC §5](specs/ARCHITECTURE-SPEC.md) is normative and long,
-  and an agent orienting needs one screen. Promoting either file would give the package
-  table two homes.
+- **[implementation/PACKAGE-OVERVIEW.md](implementation/PACKAGE-OVERVIEW.md) owns
+  nothing**, and says so at its top. It exists because
+  [ARCHITECTURE-SPEC §5](specs/ARCHITECTURE-SPEC.md) is normative and long, and an agent
+  orienting needs one screen. Promoting it would give the package table two homes.

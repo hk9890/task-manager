@@ -13,7 +13,9 @@ not respect. Where the skill and this file disagree, this file wins.
   - a CLI command or flag, or a public `sdk/tasks` function, type or semantics → the
     matching one of [CLI](specs/CLI-SPEC.md), [SDK](specs/SDK-SPEC.md),
     [STORAGE](specs/TASK-STORAGE-SPEC.md), [QUERY](specs/QUERY-SPEC.md);
-  - hook events, hook config or payloads → [HOOK](specs/HOOK-SPEC.md);
+  - hook events, hook config or payloads → [HOOK](specs/HOOK-SPEC.md), and every other
+    spec that specifies a part of the hook contract
+    ([HOOK-SPEC §9](specs/HOOK-SPEC.md#9-surface-and-versioning) lists them);
   - the per-user config, the central registry, or store resolution →
     [CONFIG](specs/CONFIG-SPEC.md);
   - the project `config.yaml` → [STORAGE](specs/TASK-STORAGE-SPEC.md) §4.2;

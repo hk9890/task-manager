@@ -304,7 +304,8 @@ const guideOverviewTail = `
 `
 
 // renderGuideOverview builds what an unqualified `taskmgr guide` prints: the job
-// list, and nothing else.
+// list, the topics this store's packages own, and the overview fragments of the
+// installed packages.
 //
 // It is a **router**, not a summary. Measurement is what decided that: the
 // guide's own prose is about 2% of a session's tokens, while an agent that has
@@ -522,11 +523,12 @@ finding work, recording progress, and reading output in a script. It is the pros
 companion to "taskmgr commands" (the machine catalog) and is emitted by the
 binary, so it travels with the CLI.
 
-With no arguments it prints the job list — which job maps to which command, and
-nothing else. Name a job to print it: one job is one command, and what it prints
-is meant to be sufficient, so the rules this store's packages add to that job
-print with it. --list gives every topic, the package ones included, and the topic
-"packages" selects every package-contributed section at once.
+With no arguments it prints the job list — which job maps to which command —
+plus the topics and the store-wide rules of this store's packages. Name a job to
+print it: one job is one command, and what it prints is meant to be sufficient,
+so the rules this store's packages add to that job print with it. --list gives
+every topic, the package ones included, and the topic "packages" selects every
+package-contributed section at once.
 
 This command never fails on the state of the machine: no store, an uninstalled
 package, an unreadable section — each is reported in the output and exits 0, so a

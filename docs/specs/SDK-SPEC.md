@@ -147,7 +147,9 @@ const FileExt        = ".md"         // the per-issue file extension
   deriving it differently is unrecoverable.
 - **`Option`** values configure the store. `WithLogger` supplies the `log/slog`
   logger the store writes observability records to (hook timing, writes, IO errors,
-  each publish run; see [MONITORING.md](../MONITORING.md)); without it the store is silent. The SDK does
+  each publish run; see [MONITORING.md](../MONITORING.md)); without it the store is silent.
+  Any `*slog.Logger` works, so the caller picks the format and sink; most records are
+  debug, so a handler at `slog.LevelDebug` sees them all. The SDK does
   not read *logging* configuration — a front end maps `TASKMGR_LOG` to a level and
   injects the logger. (The SDK reads the environment — `HOME`, `TASKMGR_*`, the
   hostname — only through the `internal/env` seam, and a hook or git child gets its
@@ -1470,7 +1472,7 @@ Running it again with the same remote changes nothing.
    nothing new records too: it is a successful sync, and its only write. A failed run
    records nothing, so the file keeps the last success. A failed write of the file fails
    nothing, because the publish has already done its job: it is logged as
-   `publish_record_error` ([MONITORING.md](../MONITORING.md)), and the status shows the
+   `publish_record_error` at warn, and the status shows the
    run before until the next run records.
 
 **`PublishStatus()`** reads the sync state without running a sync. It runs no git, so a
@@ -1704,7 +1706,8 @@ included. An scp-form address (`git@host:path`) names a user and no secret, and 
 back from the returned value.
 
 **What a run logs.** Each stage as it starts, each git command with its exit status and
-duration, the wait on a busy store, and the outcome — the records and their levels are
+duration, the wait on a busy store, and the outcome. Each record's level and fields are
+in the call in `sdk/tasks/publishrun.go` that writes it; how to read them is
 [MONITORING.md § Publishing](../MONITORING.md#publishing)'s.
 
 ---

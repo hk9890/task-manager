@@ -28,7 +28,8 @@ gh pr create --fill
 
 - Review the PR against [REVIEWING.md](REVIEWING.md) before the merge: call the Skill
   tool with `worktree-flow:worktree-review` and the argument `<pr>`.
-- Merge the PR into `main`.
+- Stop at the reviewed PR; the user merges it. Tell the user to run
+  `/worktree-flow:worktree-merge <pr>`, which squash-merges it into `main`.
 - Update tracker state with `taskmgr`: close finished issues and file follow-ups.
 - **Not done** until the branch is pushed, the PR is open or merged, and the
   tracker state is synced.

@@ -556,7 +556,7 @@ Notes:
   same set" and allows.
 - **Observability.** Every hook invocation is logged with its wall-clock duration, the
   signal for the in-lock cost of §8. The record shape is
-  [MONITORING.md § What is logged](../MONITORING.md#what-is-logged).
+  the comment on `logHook` in `sdk/tasks/log.go`.
 - **Environment.** Each hook process inherits the parent environment plus:
 
   | Variable | Value |
@@ -712,7 +712,7 @@ A **deny** (exit `1`–`125` on a pre-hook) is the gate doing its job. A **hook 
 the hook itself misbehaving. For pre-hooks both **block the write** (fail-closed); for
 post-hooks both are **warnings** (the write already committed). They differ in the
 reason text, in `exit` (`-1` when the hook never exited), and in the log record's
-`decision` (`error`, [MONITORING.md](../MONITORING.md#deny-vs-warn-vs-error)).
+`decision` (`error`, `hookLogOutcome` in `sdk/tasks/log.go`).
 
 | Condition | Pre-hook | Post-hook |
 |---|---|---|
@@ -799,8 +799,8 @@ project can see exactly how long its gates hold the lock and decide whether to r
   `use` (TASK-STORAGE-SPEC.md §4.2); the pre/post-hook steps sit in the write path
   (ARCHITECTURE-SPEC.md §6); `ImportInput.RunHooks` and the hook-denied error are in
   SDK-SPEC.md (§3/§4/§6); and the `hints` / `warnings` fields and the `hook_denied` error
-  shape are in CLI-SPEC.md §6. A change to the hook contract updates all of them in the
-  same change.
+  shape are in CLI-SPEC.md §6. The rule for updating them is
+  [REVIEWING.md § Blocking](../REVIEWING.md#blocking).
 
 ---
 

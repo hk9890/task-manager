@@ -491,8 +491,6 @@ An issue is **active** while its file lives in the store's hot directory and
   `closed/` first, then edits it in the hot directory (see below).
 - **Reopening** moves the file back to the hot directory, clears `closed` /
   `close_reason`, sets `status: open`, bumps `updated`, and re-enables writes.
-- Closed history may later be compacted. Only old entries in `closed/` are candidates:
-  compression gives up per-file diffing and grep (§1).
 
 > **Why partition at all**, and why on open against closed only, is
 > [decision 0004](../decisions/0004-a-store-partitions-issues-into-open-and-closed-only.md).
