@@ -27,6 +27,7 @@ func Stores() ([]StoreEntry, error)                              // enumerate th
 func InitPublish(remote string, opts ...Option) (PublishInfo, error) // make <central_root>/stores a work tree publishing to remote
 func Publish(opts ...Option) (PublishResult, error)               // commit the central stores and push machine/<id>
 func PublishStatus() (PublishState, error)                        // read the sync state; runs no sync and no git
+func CheckPublish(opts ...Option) (PublishCheck, error)           // between commands: whether to start a publish, whether to warn
 func DerivePrefix(path string) string                            // project path → default ID prefix
 
 type Option func(*Store)
@@ -92,8 +93,8 @@ const FileExt        = ".md"         // the per-issue file extension
   registry is global, so there is nothing a working directory or a store-name
   override could select.
 - **`InitPublish`** and **`Publish`** publish the central stores to a git remote, the
-  operation behind `taskmgr sync init` and `taskmgr sync`, and **`PublishStatus`** reads
-  what they left
+  operation behind `taskmgr sync init` and `taskmgr sync`; **`PublishStatus`** reads
+  what they left, and **`CheckPublish`** tells a front end when to start the next one
   ([§8](#8-publishing-the-central-stores)).
 
   ```go
@@ -124,6 +125,13 @@ const FileExt        = ".md"         // the per-issue file extension
       Running      bool      // a publish or an init holds the publish lock now
       RunningPID   int       // its process ID; 0 when the lock file does not name one
       RunningSince time.Time // when it took the lock; zero when the lock file does not name it
+  }
+
+  type PublishCheck struct {
+      Start     bool          // a publish is due and this call recorded the attempt: the caller starts one now
+      Stale     bool          // no successful publish is recorded, or the last one is older than WarnAfter
+      LastSync  time.Time     // when the last successful publish ended; zero when none is recorded
+      WarnAfter time.Duration // the sync_warn_after in force
   }
   ```
 
@@ -533,6 +541,8 @@ type GlobalConfig struct {
     HookTimeout string `yaml:"hook_timeout,omitempty"` // fallback limit for a store that sets none
     Use         []PackageRef `yaml:"use,omitempty"`    // hook packages applied to every store on this machine
     MachineID   string `yaml:"machine_id,omitempty"`   // this machine's name to Publish; "" = derived from the hostname
+    SyncInterval  string `yaml:"sync_interval,omitempty"`   // CheckPublish's interval; "" = 2h, "0" = never
+    SyncWarnAfter string `yaml:"sync_warn_after,omitempty"` // CheckPublish's stale limit; "" = 24h, "0" = never
 }
 
 // PackageRef is one entry of a use: list. Exactly one field is set.
@@ -610,7 +620,9 @@ what leaves a bad entry removable.
 Both also refuse a `machine_id` the write introduces that fails the machine-ID grammar
 (CONFIG-SPEC §2), with a `*ValidationError` on `machine_id`. A value already on disk is
 not re-checked by a write, for the same reason as a `use:` entry; `InitPublish` and `Publish` refuse it
-where it is read.
+where it is read. A `sync_interval` or `sync_warn_after` the write introduces that is not a
+Go duration of zero or more is refused the same way, with a `*ValidationError` on its key;
+`CheckPublish` refuses a hand-edited one where it reads it.
 
 ---
 
@@ -1510,6 +1522,33 @@ The record is a file of its own, not git history. A run with nothing new makes n
 so the time of the last commit cannot tell a store with no changes from a sync that
 stopped running. Reading the remote from git (`git config --get`) was rejected so that a
 status starts no process.
+
+**`CheckPublish()`** tells a front end, between its own commands, whether to start a
+publish and whether to warn that the mirror is stale. It runs no git and starts nothing:
+the caller starts the publish, so a front end that must not wait for one runs it as a
+process of its own
+([decision 0013](../decisions/0013-a-command-starts-a-background-sync-when-one-is-due.md)).
+Of the options it reads only `WithClock`.
+
+- **Before `sync init`** — no `.git` in `stores/`, or no remote recorded — it returns the
+  zero `PublishCheck` and writes nothing. So does a config with both `sync_interval` and
+  `sync_warn_after` at `0`.
+- **`LastSync`** is the publish state file's, on the terms of `PublishStatus`.
+- **`Stale`** is `sync_warn_after` above zero and either no `LastSync` or one more than
+  `sync_warn_after` before now.
+- **`Start`** is a publish that is due: `sync_interval` above zero, and at least
+  `sync_interval` since the later of `LastSync` and the attempt `.publish.attempt` records
+  (CONFIG-SPEC §3). A due check tries the lock on that file without waiting, reads it
+  again under the lock, and, when the publish is still due, writes the time and returns
+  `Start == true`. A lock it does not get is `Start == false` and no error: another caller
+  is claiming the same attempt. So of callers that check at once, one starts the publish;
+  and a publish that keeps failing records no `LastSync`, so the attempt alone holds the
+  next one back by one interval.
+- **Cost.** A check with nothing due reads `config.yaml`, `.publish.state` and
+  `.publish.attempt`, stats `stores/.git`, and reads the hostname when no `machine_id` is set. It takes no
+  lock.
+- **Errors.** A damaged state file, an invalid machine ID or an invalid duration is an
+  error, as in `PublishStatus`. Damaged content in `.publish.attempt` is no attempt.
 
 **What the locks cover, and why the commit and the push are outside them.** The
 `git add --all` of step 3 runs under the central-root lock (CONFIG-SPEC §3), then the

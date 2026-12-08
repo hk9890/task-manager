@@ -298,6 +298,8 @@ and what it means. It is the static catalog, so it reads nothing and needs no st
 | `central_root` | global | yes | Directory holding the registry and central stores. Unset means the taskmgr home. Setting it does **not** move existing stores. |
 | `hook_timeout` | global | yes | Fallback limit for a store that sets none (HOOK-SPEC §3.5). |
 | `machine_id` | global | yes | This machine's name to `sync` (§2.5). Unset means one derived from the hostname. A value outside the grammar of CONFIG-SPEC §2 exits `1` and is not written. |
+| `sync_interval` | global | yes | After `sync init`, how long after the last sync attempt a command starts `sync` in the background (§2.5). A duration; `0` disables it. Unset means `2h`. A value that is not a duration of zero or more exits `1` and is not written. |
+| `sync_warn_after` | global | yes | After `sync init`, how old the last successful sync may get before each command warns on stderr (§2.5). A duration; `0` disables it. Unset means `24h`. Refused as `sync_interval` is. |
 
 A package cannot set `hook_timeout`; the limit bounds how long the store lock is held, so
 it is the machine owner's to set (HOOK-SPEC §3.1).
@@ -551,8 +553,8 @@ on stdout. A failed push prints git's own message after the explanation.
 - **One at a time.** A `sync` or `sync init` while another runs on the machine does not
   wait: it exits `1` with `another taskmgr sync is running (pid <pid>, since <time>)`,
   the time in UTC, RFC 3339, or without the parenthesis when the running one has not
-  recorded itself yet. A timer that fires during a manual sync therefore fails one tick
-  instead of queueing behind it. A front end reading the sync status holds the same lock
+  recorded itself yet. A background sync (below) that starts during a manual one therefore
+  exits at once instead of queueing behind it. A front end reading the sync status holds the same lock
   for a moment when a killed sync left its process ID behind. A sync that starts in that
   moment exits `1` the same way and names the killed one, once (SDK-SPEC §8).
 - **A push that times out** exits `1` with `push timed out after 10m0s`; the commit is
@@ -599,6 +601,37 @@ Commit what changed under `<central_root>/stores/` and push it to `machine/<mach
   when nothing was ever pushed. A push names the remote by the name the SDK returns
   (`PublishResult.RemoteName`), not one the CLI keeps.
 - **Output (JSON):** `syncDTO` (§6).
+
+#### Background sync
+
+After `sync init`, every command checks, once it has run, whether a sync is due, and starts
+one without waiting for it
+([decision 0013](../decisions/0013-a-command-starts-a-background-sync-when-one-is-due.md)).
+What is due, and which of several commands at once starts it, is the SDK's
+`CheckPublish` ([SDK-SPEC §8](SDK-SPEC.md#8-publishing-the-central-stores)); the
+per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
+
+- **Which commands check:** all but `sync` and `sync init`, which publish or set up, and
+  `help`, `--help`, `completion`, `version` and the bare `taskmgr`, which touch no data. A
+  command that fails checks too.
+- **The start.** A due check starts the running `taskmgr` binary as `taskmgr sync`, in a
+  session of its own, with no terminal and its output discarded, and the command exits
+  without waiting for it. A failed sync is seen only through the warning below;
+  `taskmgr sync` by hand shows its reason.
+- **The warning.** While the mirror is stale, each checking command prints one line on
+  stderr, after its own output and error:
+
+  ```
+  taskmgr: warning: the last sync of the central stores was 3 days ago, more than sync_warn_after 24h; run 'taskmgr sync' to see why
+  taskmgr: warning: no sync of the central stores has succeeded on this machine yet; run 'taskmgr sync' to see why
+  ```
+
+  The age is whole days from two days on, hours and minutes from a minute on, else
+  seconds.
+- **Nothing here fails the command.** A check that fails — a damaged state file, an
+  invalid `machine_id` or duration — prints `taskmgr: warning: background sync: <error>`;
+  a start that fails prints `taskmgr: warning: background sync did not start: <error>`.
+  The exit code and stdout are the command's own.
 
 ---
 

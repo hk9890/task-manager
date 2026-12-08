@@ -50,6 +50,9 @@ const (
 	// publishStateName records what the last successful publish did, for
 	// PublishStatus (SDK-SPEC §8). Only a holder of publishLockName writes it.
 	publishStateName = ".publish.state"
+	// publishAttemptName records when CheckPublish last asked for a publish,
+	// and is the lock that lets one caller of a burst ask (SDK-SPEC §8).
+	publishAttemptName = ".publish.attempt"
 	// globalConfigLockName is the advisory lock for per-user config writes. It is
 	// a second lock file rather than centralLockName because the two guard
 	// different files: the home and the central root are the same directory only
@@ -91,6 +94,16 @@ type GlobalConfig struct {
 	// the central stores to the branch machine/<MachineID>. "" means one derived
 	// from the hostname, which InitPublish and Publish do when they read it.
 	MachineID string `yaml:"machine_id,omitempty"`
+
+	// SyncInterval is how long after the last publish attempt CheckPublish
+	// asks for the next one (CONFIG-SPEC §2): a duration, "" for the 2h
+	// default, "0" for never.
+	SyncInterval string `yaml:"sync_interval,omitempty"`
+
+	// SyncWarnAfter is how old the last successful publish may get before
+	// CheckPublish reports the mirror stale (CONFIG-SPEC §2): a duration, ""
+	// for the 24h default, "0" for never.
+	SyncWarnAfter string `yaml:"sync_warn_after,omitempty"`
 
 	// defects records what is wrong with this file's own package keys, on the
 	// same terms as a store config's (store.go). Here the reach is wider: a
@@ -194,10 +207,27 @@ func updateGlobalConfig(fs vfs.FS, e env.Environment, mutate func(*GlobalConfig)
 	if next.MachineID != cur.MachineID && next.MachineID != "" && !validMachineID(next.MachineID) {
 		return invalidMachineID(next.MachineID)
 	}
+	if err := checkSyncDurationChange("sync_interval", cur.SyncInterval, next.SyncInterval); err != nil {
+		return err
+	}
+	if err := checkSyncDurationChange("sync_warn_after", cur.SyncWarnAfter, next.SyncWarnAfter); err != nil {
+		return err
+	}
 	if err := checkUseChange(cur.Use, next.Use); err != nil {
 		return fmt.Errorf("per-user config: %w", err)
 	}
 	return saveGlobalConfig(fs, home, next)
+}
+
+// checkSyncDurationChange refuses a value of key the write introduces that is
+// not a duration. A value already on disk is not checked again, as with
+// hook_timeout, so the write that fixes a bad one can succeed.
+func checkSyncDurationChange(key, cur, next string) error {
+	if strings.TrimSpace(next) == strings.TrimSpace(cur) {
+		return nil
+	}
+	_, err := parseSyncDuration(key, next, 0)
+	return err
 }
 
 // LoadGlobalConfig reads the per-user configuration (CONFIG-SPEC §2), returning
@@ -220,7 +250,8 @@ func LoadGlobalConfig() (GlobalConfig, error) {
 // read earlier. Returning an error from it abandons the write.
 //
 // A machine_id the write introduces must match the machine-ID grammar, or the
-// write is refused with a *ValidationError naming the key (CONFIG-SPEC §2).
+// write is refused with a *ValidationError naming the key (CONFIG-SPEC §2), and
+// so is a sync_interval or sync_warn_after that is not a duration.
 //
 // A `use:` entry the write introduces is checked before anything is written: a
 // malformed reference here blocks mutations in *every* store on the machine

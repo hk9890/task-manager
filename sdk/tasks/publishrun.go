@@ -382,6 +382,97 @@ func publishStatusWith(fs vfs.FS, e env.Environment) (PublishState, error) {
 	return st, nil
 }
 
+// CheckPublish tells a front end, between its own commands, whether to start a
+// publish and whether to warn that the mirror is stale (SDK-SPEC §8). It runs
+// nothing itself: the caller starts the publish, so a front end that must not
+// wait for one can run it as a process of its own.
+//
+// Before sync init it reports nothing and writes nothing. A publish is due
+// when sync_interval has passed since the later of the last attempt and the
+// last successful publish; then the attempt is recorded and Start is true. The
+// record is written under a lock that is tried, never waited for, so of
+// callers that check at once one gets Start and the others go on, and a
+// failing publish is asked for once per interval, not on every call. When no
+// publish is due it reads four small files and takes no lock. Of the options,
+// only WithClock is read.
+func CheckPublish(opts ...Option) (PublishCheck, error) {
+	return checkPublishWith(vfs.NewOS(), env.NewOS(), opts...)
+}
+
+// checkPublishWith has no process runner: a check that ran git would panic in
+// its L2 test, which is how that test proves it runs none.
+func checkPublishWith(fs vfs.FS, e env.Environment, opts ...Option) (PublishCheck, error) {
+	p := newPublisher(fs, e, nil, opts)
+	_, cfg, croot, err := centralConfig(fs, e)
+	if err != nil {
+		return PublishCheck{}, err
+	}
+	interval, err := parseSyncDuration("sync_interval", cfg.SyncInterval, defaultSyncInterval)
+	if err != nil {
+		return PublishCheck{}, err
+	}
+	warnAfter, err := parseSyncDuration("sync_warn_after", cfg.SyncWarnAfter, defaultSyncWarnAfter)
+	if err != nil {
+		return PublishCheck{}, err
+	}
+	if interval == 0 && warnAfter == 0 {
+		return PublishCheck{}, nil
+	}
+	p.croot, p.dir = croot, filepath.Join(croot, storesSubdir)
+	if _, err := fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {
+		return PublishCheck{}, nil
+	} else if err != nil {
+		return PublishCheck{}, err
+	}
+	rec, err := p.readRecord()
+	if err != nil || rec.Remote == "" {
+		return PublishCheck{}, err
+	}
+	if p.id, err = machineIDOf(cfg.MachineID, e.Hostname); err != nil {
+		return PublishCheck{}, err
+	}
+	check := PublishCheck{WarnAfter: warnAfter}
+	if rec.Branch == p.branch() {
+		check.LastSync = rec.LastSync
+	}
+	now := p.now()
+	check.Stale = publishStale(now, check.LastSync, warnAfter)
+	check.Start, err = p.claimAttempt(now, check.LastSync, interval)
+	return check, err
+}
+
+// claimAttempt records an attempt at now when a publish is due, and reports
+// whether it did. The file is read without the lock first, so a check with
+// nothing due takes none; a due one tries the lock, reads the file again under
+// it, because another caller may have claimed in between, and writes the time
+// in place, since the lock is held on that same file.
+func (p *publisher) claimAttempt(now, lastSync time.Time, interval time.Duration) (bool, error) {
+	path := filepath.Join(p.croot, publishAttemptName)
+	due := func() (bool, error) {
+		content, err := p.fs.ReadFile(path)
+		if err != nil && !vfs.IsNotExist(err) {
+			return false, err
+		}
+		last := decodePublishAttempt(content)
+		if lastSync.After(last) {
+			last = lastSync
+		}
+		return publishDue(now, last, interval), nil
+	}
+	if ok, err := due(); !ok || err != nil {
+		return false, err
+	}
+	unlock, free, err := p.fs.TryLock(path)
+	if err != nil || !free {
+		return false, err
+	}
+	ok, err := due()
+	if ok && err == nil {
+		err = p.fs.WriteInPlace(path, encodePublishAttempt(now), 0o644)
+	}
+	return ok && err == nil, errors.Join(err, unlock())
+}
+
 // publishRunning reports whether a publish or an init holds the publish lock,
 // and the holder its lock file names. Empty content means none runs, and no
 // lock is tried: a holder writes its content right after taking the lock and

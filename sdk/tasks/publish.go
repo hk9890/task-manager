@@ -188,6 +188,67 @@ func decodePublishRecord(path string, content []byte) (publishRecord, error) {
 	return r, nil
 }
 
+// PublishCheck is what CheckPublish found (SDK-SPEC §8).
+type PublishCheck struct {
+	Start     bool          // a publish is due and this call recorded the attempt: the caller starts one now
+	Stale     bool          // no successful publish is recorded, or the last one is older than WarnAfter
+	LastSync  time.Time     // when the last successful publish ended; zero when none is recorded
+	WarnAfter time.Duration // the sync_warn_after in force
+}
+
+// The defaults of the per-user keys sync_interval and sync_warn_after
+// (CONFIG-SPEC §2).
+const (
+	defaultSyncInterval  = 2 * time.Hour
+	defaultSyncWarnAfter = 24 * time.Hour
+)
+
+// parseSyncDuration reads the per-user key key: unset is def, 0 turns its
+// behaviour off, and a negative or unparsable value is a *ValidationError
+// naming the key.
+func parseSyncDuration(key, raw string, def time.Duration) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, invalid(key, "%q is not a duration such as 30m or 2h, or 0 to turn it off", raw)
+	}
+	return d, nil
+}
+
+// publishDue reports whether a publish is due at now: interval has passed
+// since last, the later of the last attempt and the last successful publish.
+// A zero last is long ago. A zero interval turns the schedule off.
+func publishDue(now, last time.Time, interval time.Duration) bool {
+	return interval > 0 && now.Sub(last) >= interval
+}
+
+// publishStale reports whether the mirror is out of date enough to warn: no
+// successful publish is recorded, or the last one ended more than warnAfter
+// before now. A zero warnAfter turns the warning off.
+func publishStale(now, lastSync time.Time, warnAfter time.Duration) bool {
+	return warnAfter > 0 && (lastSync.IsZero() || now.Sub(lastSync) > warnAfter)
+}
+
+// encodePublishAttempt is the content of the attempt file: the attempt's time,
+// UTC, RFC 3339.
+func encodePublishAttempt(at time.Time) []byte {
+	return []byte(at.UTC().Format(time.RFC3339) + "\n")
+}
+
+// decodePublishAttempt reads the attempt file's content. Content that is not
+// a time is no attempt: the next claim writes over it, so a damaged file
+// costs one early publish and never stops the schedule.
+func decodePublishAttempt(content []byte) time.Time {
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(string(content)))
+	if err != nil {
+		return time.Time{}
+	}
+	return at.UTC()
+}
+
 // userinfoRe matches the user and password of a URL with a scheme, as in
 // https://user:token@host/path.
 var userinfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@`)

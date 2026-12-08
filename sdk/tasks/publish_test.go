@@ -334,3 +334,86 @@ func TestErrGitTimeout_NamesTheCommandTheLimitAndGitsStderr(t *testing.T) {
 		t.Errorf("errGitTimeout without stderr = %q", got)
 	}
 }
+
+func TestParseSyncDuration_DefaultZeroAndRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want time.Duration
+	}{
+		{"", time.Hour},
+		{"  ", time.Hour},
+		{"0", 0},
+		{"30m", 30 * time.Minute},
+		{" 2h ", 2 * time.Hour},
+	} {
+		got, err := parseSyncDuration("sync_interval", tc.raw, time.Hour)
+		if err != nil || got != tc.want {
+			t.Errorf("parseSyncDuration(%q) = %s, %v, want %s", tc.raw, got, err, tc.want)
+		}
+	}
+	for _, raw := range []string{"2", "two hours", "-1m"} {
+		_, err := parseSyncDuration("sync_warn_after", raw, time.Hour)
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Field != "sync_warn_after" {
+			t.Errorf("parseSyncDuration(%q) = %v, want a *ValidationError on sync_warn_after", raw, err)
+		}
+	}
+}
+
+func TestPublishDue_FromTheLastTimeAndOffAtZero(t *testing.T) {
+	last := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		now      time.Time
+		last     time.Time
+		interval time.Duration
+		want     bool
+	}{
+		{"before the interval", last.Add(2*time.Hour - time.Second), last, 2 * time.Hour, false},
+		{"at the interval", last.Add(2 * time.Hour), last, 2 * time.Hour, true},
+		{"never attempted", last, time.Time{}, 2 * time.Hour, true},
+		{"interval 0", last.Add(1000 * time.Hour), last, 0, false},
+		{"never attempted, interval 0", last, time.Time{}, 0, false},
+	} {
+		if got := publishDue(tc.now, tc.last, tc.interval); got != tc.want {
+			t.Errorf("%s: publishDue = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestPublishStale_AfterWarnAfterOrNeverAndOffAtZero(t *testing.T) {
+	synced := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		now       time.Time
+		lastSync  time.Time
+		warnAfter time.Duration
+		want      bool
+	}{
+		{"at the limit", synced.Add(24 * time.Hour), synced, 24 * time.Hour, false},
+		{"past the limit", synced.Add(24*time.Hour + time.Second), synced, 24 * time.Hour, true},
+		{"never synced", synced, time.Time{}, 24 * time.Hour, true},
+		{"warn_after 0", synced.Add(1000 * time.Hour), synced, 0, false},
+		{"never synced, warn_after 0", synced, time.Time{}, 0, false},
+	} {
+		if got := publishStale(tc.now, tc.lastSync, tc.warnAfter); got != tc.want {
+			t.Errorf("%s: publishStale = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestPublishAttempt_RoundTripsAndDamageIsNoAttempt(t *testing.T) {
+	at := time.Date(2026, 12, 8, 11, 2, 50, 0, time.FixedZone("CET", 3600))
+	content := encodePublishAttempt(at)
+	if string(content) != "2026-12-08T10:02:50Z\n" {
+		t.Errorf("encodePublishAttempt = %q", content)
+	}
+	if got := decodePublishAttempt(content); !got.Equal(at) {
+		t.Errorf("decodePublishAttempt = %s, want %s", got, at)
+	}
+	for _, damaged := range []string{"", "yesterday", "2026-12-08"} {
+		if got := decodePublishAttempt([]byte(damaged)); !got.IsZero() {
+			t.Errorf("decodePublishAttempt(%q) = %s, want the zero time", damaged, got)
+		}
+	}
+}

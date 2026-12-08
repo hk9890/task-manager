@@ -60,7 +60,31 @@ or clone it: `git clone --branch machine/laptop <url>`.
 
 ## Everyday use
 
-Run `taskmgr sync` whenever you want the mirror up to date. It commits what changed and
+Once `sync init` has run, you do not need to remember to sync. After any `taskmgr`
+command, when 2 hours have passed since the last sync or attempt, `taskmgr` starts
+`taskmgr sync` in the background and returns at once. Its output is discarded. A sync
+that keeps failing is tried again once every 2 hours, not on every command.
+
+When the last successful sync is more than 24 hours old, every command prints one
+warning line on stderr, after its own output:
+
+```
+taskmgr: warning: the last sync of the central stores was 3 days ago, more than sync_warn_after 24h; run 'taskmgr sync' to see why
+```
+
+Run `taskmgr sync` to see the reason, then fix it with [When sync refuses](#when-sync-refuses).
+stdout and the exit code are unchanged, so a script that reads `--json` is not affected.
+
+Change the two limits, or turn either off with `0`, in the per-user config:
+
+```bash
+taskmgr config set sync_interval 30m --global     # start a background sync more often
+taskmgr config set sync_warn_after 0 --global     # no warning
+```
+
+To stop background syncs on this machine, set `sync_interval` to `0`.
+
+You can still run `taskmgr sync` whenever you want the mirror up to date. It commits what changed and
 pushes it. With nothing new it prints `Nothing to publish: no change since the last sync`, commits
 and pushes nothing, and makes no network call; it only records when it ran. `--json` reports
 what it did, for a script that runs it.
