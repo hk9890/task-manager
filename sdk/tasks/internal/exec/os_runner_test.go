@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build unix
+//go:build unix && integration
 
 package exec
 
@@ -33,7 +33,7 @@ import (
 //
 // Every process here exits within milliseconds. The two that wait out a real
 // SIGTERM→SIGKILL escalation on a process tree are seconds each, and live in
-// os_runner_kill_test.go behind the integration tag.
+// os_runner_kill_test.go.
 
 func TestOSRunner_AllowExitZero(t *testing.T) {
 	r := NewOS()
