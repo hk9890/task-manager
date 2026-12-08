@@ -1085,7 +1085,7 @@ the tombstone.
 | `taskmgr types` | The valid issue types, in display order. |
 | `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). |
 | `taskmgr commands [name...]` | Machine-readable catalog of every command: name, purpose, flags and a usage example, derived from the live command tree, and the shape of its `--json` output (§5.2). With names, only those entries (§5.2). YAML by default; `--json` for JSON. |
-| `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list and the package overview fragments, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
+| `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list, the package overview fragments and the issue link form, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
 
 ### 5.1 Guide topics
 
@@ -1128,7 +1128,7 @@ tool.
 
 | Topic | Selects |
 |---|---|
-| *(none)* | The job list, and the packages' overview fragments. |
+| *(none)* | The job list, the packages' overview fragments, and the issue link form. |
 | a job id | One built-in section, then every package fragment placed into it. |
 | `pkg:<package>:<id>` | One package's fragment, its `overview` one included. |
 | `packages` | Every package fragment at once, and nothing built in. |
