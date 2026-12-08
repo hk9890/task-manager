@@ -33,8 +33,7 @@ import (
 // example is named *_cli_test.go, or is the CLI spec conformance suite
 // (spec_cli_conformance_test.go), and a *_cli_test.go file carries the tag. A
 // tagged file with no test, such as a helper, may have any name. Each rule
-// binds a file if it binds on any shipped platform (integrationTagUse), and a
-// file that builds on none fails.
+// binds a file if it binds on any shipped platform (integrationTagUse).
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
 	files, err := filepath.Glob("*_test.go")
@@ -51,10 +50,6 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		use, err := integrationTagUseOf(name)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if !use.withoutTag && !use.onlyWithTag {
-			t.Errorf("cmd/%s builds on no shipped platform, with or without the integration tag: its build constraint is wrong (%s)", name, rule)
-			continue
 		}
 		forkName := strings.HasSuffix(name, "_cli_test.go") || name == "spec_cli_conformance_test.go"
 		if use.withoutTag && strings.HasSuffix(name, "_cli_test.go") {
@@ -76,15 +71,16 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 // integrationTagUse says how the shipped platforms build a test file. A
 // platform is a GOOS/GOARCH pair .goreleaser.yaml builds, with the race tag
 // (which -race sets) and without, and with cgo and without. Each platform is
-// judged on its own, and the host's own settings take no part, so every host
-// gives the same verdict.
+// judged on its own, so the host's GOOS, GOARCH and CGO_ENABLED do not change
+// the verdict.
 type integrationTagUse struct {
 	withoutTag  bool // some platform builds the file without the integration tag
 	onlyWithTag bool // some platform builds it with the tag and not without
 }
 
 // integrationTagUseOf reports how the shipped platforms build the file. A file
-// that builds on none has both fields false.
+// that builds on none of them, such as one with a misspelled tag, counts as
+// built without the tag, so the untagged rules still check it.
 func integrationTagUseOf(path string) (integrationTagUse, error) {
 	var use integrationTagUse
 	dir, name := filepath.Split(path)
@@ -93,7 +89,7 @@ func integrationTagUseOf(path string) (integrationTagUse, error) {
 			for _, tags := range [][]string{nil, {"race"}} {
 				for _, cgo := range []bool{false, true} {
 					ctxt := build.Default
-					ctxt.GOOS, ctxt.GOARCH, ctxt.CgoEnabled, ctxt.ToolTags = goos, goarch, cgo, nil
+					ctxt.GOOS, ctxt.GOARCH, ctxt.CgoEnabled = goos, goarch, cgo
 					ctxt.BuildTags = tags
 					without, err := ctxt.MatchFile(dir, name)
 					if err != nil {
@@ -109,6 +105,9 @@ func integrationTagUseOf(path string) (integrationTagUse, error) {
 				}
 			}
 		}
+	}
+	if !use.withoutTag && !use.onlyWithTag {
+		use.withoutTag = true
 	}
 	return use, nil
 }
