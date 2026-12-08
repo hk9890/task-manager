@@ -1098,7 +1098,11 @@ guesses wrong, a second fetch to correct the guess.
 **With no argument it prints the job list**: which job maps to which command, the
 topics this store's packages own, and where the rest of the surface is. The list
 itself carries no built-in section text, and the tool describes itself in one opening
-line; the bare output also prints the packages' overview fragments. A package topic's line
+line; the bare output also prints the packages' overview fragments, and the **issue link
+form**: an issue named to the user in a reply is written `taskmgr:<id>`, which a terminal
+can open as a link, and the bare id everywhere else (commits, branches, PR bodies, issue
+text, files, command arguments). The link form sits in the overview and in no job because
+a caller names issues to its user after any job. A package topic's line
 carries the `summary` its manifest declared (HOOK-SPEC.md §3.7), and names the
 package when it declared none — the list is what a caller routes on, so each line
 has to say what the topic is for. This is the one part every

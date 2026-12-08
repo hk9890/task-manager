@@ -77,6 +77,16 @@ taskmgr guide --list             # every topic as data (--json for JSON)
   and an example rather than a bare error, and an unknown command suggests the closest
   match.
 
+## Open an issue from the agent's reply
+
+The bare `taskmgr guide` tells the agent to write an issue it names to you as
+`taskmgr:<id>` — `taskmgr:abc-y9gcem` — and the bare id in commits, PR bodies, issue text
+and files. A named job alone does not carry this rule, so inject the bare guide too.
+
+To open such an issue with a click, register `taskmgr:` as a link prefix in your terminal and
+have its handler run `taskmgr show <id>`. In kitty that is `url_prefixes` plus an
+`open-actions.conf` entry.
+
 ## Who filed what
 
 An issue records the person it is attributed to (`creator`, defaulting to `$USER`) and,

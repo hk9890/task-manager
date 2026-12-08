@@ -296,8 +296,15 @@ Pick the job, run its command, then act.
 
 `
 
-// guideOverviewTail closes the overview with the surfaces that are not jobs.
+// guideOverviewTail closes the overview with the issue link form and the
+// surfaces that are not jobs. The link form is here, not in a job, because a
+// caller names issues to its user after every job, and a terminal can open
+// taskmgr:<id> only where the caller wrote it that way.
 const guideOverviewTail = `
+To name an issue to the user in a reply, write taskmgr:<id> (taskmgr:abc-y9gcem):
+a terminal can open it as a link. Everywhere else write the bare id: commits,
+branches, PR bodies, issue text, files, and command arguments.
+
   taskmgr commands [name]   every command or the named ones: flags and --json fields
   taskmgr <command> --help  one command
   taskmgr guide --list      every topic, as data (--json)
