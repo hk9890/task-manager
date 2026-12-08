@@ -141,7 +141,7 @@ func TestGuideText_ShowsTheRemovalOfEachEdge(t *testing.T) {
 // halves of the rule must print even where no store resolves (CLI-SPEC §5.1).
 func TestGuideOverview_StatesTheIssueLinkForm(t *testing.T) {
 	out := renderGuideOverview(nil)
-	for _, want := range []string{"write taskmgr:<id>", "Everywhere else write the bare id"} {
+	for _, want := range []string{"write taskmgr://<id>", "Everywhere else write the bare id"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the overview must contain %q:\n%s", want, out)
 		}

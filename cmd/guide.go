@@ -299,11 +299,11 @@ Pick the job, run its command, then act.
 // guideOverviewTail closes the overview with the issue link form and the
 // surfaces that are not jobs. The link form is here, not in a job, because a
 // caller names issues to its user after every job, and a terminal can open
-// taskmgr:<id> only where the caller wrote it that way.
+// taskmgr://<id> only where the caller wrote it that way.
 const guideOverviewTail = `
-To name an issue to the user in a reply, write taskmgr:<id> (taskmgr:abc-y9gcem):
-a terminal can open it as a link. Everywhere else write the bare id: commits,
-branches, PR bodies, issue text, files, and command arguments.
+To name an issue to the user in a reply, write taskmgr://<id> (taskmgr://abc-y9gcem):
+a terminal with a taskmgr link handler opens it. Everywhere else write the bare id:
+commits, branches, PR bodies, issue text, files, and command arguments.
 
   taskmgr commands [name]   every command or the named ones: flags and --json fields
   taskmgr <command> --help  one command
@@ -319,6 +319,10 @@ branches, PR bodies, issue text, files, and command arguments.
 // to work out which parts it needs spends roughly a quarter of the session
 // finding out. So the overview spends its lines on routing and none on teaching,
 // and every caller pays for it on every run.
+//
+// The issue link form is the one exception, and it is built in rather than a
+// package overview fragment: it is the tool's own name for an issue, the same in
+// every store, and a fragment would have to be added to each store separately.
 //
 // A package reaches this output in two ways, both generated. A fragment placed
 // into a built-in job marks that job's line, so a caller learns the store adds

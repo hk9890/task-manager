@@ -77,16 +77,20 @@ taskmgr guide --list             # every topic as data (--json for JSON)
   and an example rather than a bare error, and an unknown command suggests the closest
   match.
 
-## Open an issue from the agent's reply
+## Link to an issue
 
-The bare `taskmgr guide` tells the agent to write an issue it names to you as
-`taskmgr:<id>` — `taskmgr:abc-y9gcem` — and the bare id in commits, branches, PR bodies,
-issue text, files, and command arguments. A named job alone does not carry this rule, so inject the bare guide too.
+`taskmgr://<id>` is the official link form of an issue: `taskmgr://abc-y9gcem`. Use it
+wherever a person reads and clicks the id. Everywhere else write the bare id: commits,
+branches, PR bodies, issue text, files, and command arguments.
 
-To open such an issue with a click, register `taskmgr:` as a link prefix in your terminal and
-have its handler remove the `taskmgr:` prefix and run `taskmgr show <id>` in the project's
-directory, because `taskmgr` finds the store from the directory it runs in. In kitty that is `url_prefixes` plus an
-`open-actions.conf` entry.
+The bare `taskmgr guide` tells an agent to write each issue it names to you in this form.
+A named job alone does not carry the rule, so inject the bare guide too.
+
+To open a link with a click, register the `taskmgr` scheme in your terminal. Have its
+handler remove `taskmgr://` and run `taskmgr show <id>` in the project's directory, because
+`taskmgr` finds the store from the directory it runs in. In kitty, add `taskmgr` to
+`url_prefixes`, and add a `protocol taskmgr` entry to `open-actions.conf` that launches the
+handler in the window's current directory.
 
 ## Who filed what
 

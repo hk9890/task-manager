@@ -77,6 +77,18 @@ own start-up environment onto writes it makes months later
 - **JSON (`--json`):** stable, `snake_case` shapes (§6). Pretty-printed, HTML
   escaping disabled.
 
+### Issue links
+
+`taskmgr://<id>` is the official link form of an issue id: `taskmgr://abc-y9gcem`. A
+terminal or another tool that opens taskmgr issues registers the `taskmgr` scheme and
+reads the id after `taskmgr://`. The link carries no store, so a handler finds the store
+as a command does ([Store resolution](#store-resolution)).
+
+- The link form is for text a person reads and clicks: an agent's reply to its user.
+  Commits, branches, PR bodies, issue text, files and command arguments carry the bare id.
+- `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
+  (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -1098,17 +1110,20 @@ guesses wrong, a second fetch to correct the guess.
 **With no argument it prints the job list**: which job maps to which command, the
 topics this store's packages own, and where the rest of the surface is. The list
 itself carries no built-in section text, and the tool describes itself in one opening
-line; the bare output also prints the packages' overview fragments, and the **issue link
-form**: an issue named to the user in a reply is written `taskmgr:<id>`, which a terminal
-can open as a link, and the bare id everywhere else (commits, branches, PR bodies, issue
-text, files, command arguments). The link form sits in the overview and in no job because
-a caller names issues to its user after any job. A package topic's line
+line; the bare output also prints the packages' overview fragments, and the rule for
+the [issue link form](#issue-links): an issue named to the user in a reply is written
+`taskmgr://<id>`, and the bare id everywhere else. The rule sits in the overview and in no
+job because a caller names issues to its user after any job. A package topic's line
 carries the `summary` its manifest declared (HOOK-SPEC.md §3.7), and names the
 package when it declared none — the list is what a caller routes on, so each line
 has to say what the topic is for. This is the one part every
 caller receives on every run whatever it came to do, and it is spent on routing
 because routing is the expensive part — the guide's own prose is a small fraction
 of a caller's context beside what it spends working out which parts it needs.
+The link-form rule is the one line that teaches instead of routing. It is built in, not
+a package `overview:` fragment, because the link form is the tool's own and the same in
+every store, and a fragment would have to be added to each store separately; every
+caller pays for its three lines, also where no terminal handles the link.
 
 The job list is **generated** from the sections the binary carries and the
 fragments this store's packages contribute, so a job cannot be added without being
