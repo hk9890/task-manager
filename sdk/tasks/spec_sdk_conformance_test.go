@@ -180,9 +180,9 @@ func TestSpec_SDK_ValidationError_HasField(t *testing.T) {
 }
 
 // TestSpec_SDK_Close_Idempotent verifies the SDK-SPEC §4 contract:
-// "Close is idempotent: calling it on an already-closed issue returns the
-// existing issue and nil (no-op; no in-place write to closed/ is attempted)."
-// (SDK-SPEC §6 / already tested at L2; this is the L3 traceability layer.)
+// "On an already-closed issue `Close` is a no-op, returning the existing issue
+// and `nil` without writing to `closed/`."
+// (Already tested at L2; this is the L3 traceability layer.)
 func TestSpec_SDK_Close_Idempotent(t *testing.T) {
 	s := newSpecStore(t)
 	iss, err := unwrap(s.Create(tasks.CreateInput{Title: "close twice"}))

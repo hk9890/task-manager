@@ -16,7 +16,7 @@
 
 // publish.go — publishing the central stores to a git remote, the pure half:
 // the machine-ID rules (CONFIG-SPEC §2), the branch, the exclude rules, the
-// git invocation's fixed settings and how its failures read (SDK-SPEC §1). The
+// git invocation's fixed settings and how its failures read (SDK-SPEC §8). The
 // git it runs, and the locks it takes, are in publishrun.go; this file is pure
 // and filesystem-free, so it unit-tests at L1.
 package tasks
@@ -34,7 +34,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// PublishInfo is what InitPublish set up (SDK-SPEC §1).
+// PublishInfo is what InitPublish set up (SDK-SPEC §8).
 type PublishInfo struct {
 	Machine    string // the machine ID
 	Branch     string // machine/<Machine>, the branch published to
@@ -44,7 +44,7 @@ type PublishInfo struct {
 }
 
 // PublishState is this machine's sync state, as PublishStatus reads it without
-// running a sync (SDK-SPEC §1).
+// running a sync (SDK-SPEC §8).
 type PublishState struct {
 	SetUp        bool      // stores/ holds a .git and an init or a publish recorded its remote
 	Machine      string    // the machine ID
@@ -57,7 +57,7 @@ type PublishState struct {
 	RunningSince time.Time // when it took the lock; zero when the lock file does not name it
 }
 
-// PublishResult is what one Publish did (SDK-SPEC §1).
+// PublishResult is what one Publish did (SDK-SPEC §8).
 type PublishResult struct {
 	Machine    string // the machine ID
 	Branch     string // machine/<Machine>, the branch published to
@@ -67,7 +67,7 @@ type PublishResult struct {
 	Pushed     bool   // this run pushed
 }
 
-// Errors InitPublish and Publish refuse with (SDK-SPEC §1, §6). Each message
+// Errors InitPublish and Publish refuse with (SDK-SPEC §8, §6). Each message
 // adds the directory, the branch and the command that fixes it.
 var (
 	// ErrNotPublishing is a stores directory with no git repository, or one

@@ -183,7 +183,7 @@ func (s *Store) Import(in ImportInput) (*MutationResult, error) {
 		// The write itself picks the partition — closeMove lands a closed issue
 		// directly in closed/ (preserving the git-rename history anchor), anything
 		// else goes to the hot dir. Either way it logs `write op=create` like
-		// every other create (MONITORING.md); the landing partition is an
+		// every other create (logWrite); the landing partition is an
 		// implementation detail of the same transition.
 		gate := hs
 		if !in.RunHooks {

@@ -90,11 +90,11 @@ govulncheck ./...
 """
 
 # ---- tests -----------------------------------------------------------------
-# L1 (pure) + L2 (store on vfs.Mem) run by default; L3 (real temp dir) + L4 (CLI)
-# are gated behind the `integration` build tag. See docs/implementation/TESTING-STRATEGY.md.
+# Untagged tests (L1, L2, in-process L4) run by default; L3 and forked L4 are gated
+# behind the `integration` build tag. See docs/TESTING.md § Layers.
 
 [tasks.test]
-description = "L1 pure + L2 store-on-Mem — fast, both modules"
+description = "Untagged tests (L1, L2, in-process L4) — fast, both modules"
 run = """
 gotestsum --format pkgname-and-test-fails -- -race ./...
 (cd sdk && gotestsum --format pkgname-and-test-fails -- -race ./...)
@@ -116,7 +116,7 @@ run = "gotestsum --format pkgname-and-test-fails -- -race ./..."
 CGO_ENABLED = "1"
 
 [tasks."test:integration"]
-description = "L3 real temp dir + L4 CLI (integration build tag, both modules)"
+description = "Untagged tests plus the integration-tagged ones (L3, forked L4, cost-tagged L2), both modules"
 run = """
 gotestsum --format pkgname-and-test-fails -- -race -tags=integration ./...
 (cd sdk && gotestsum --format pkgname-and-test-fails -- -race -tags=integration ./...)
@@ -204,7 +204,7 @@ GOWORK=off go build ./... || {
 """
 
 [tasks.quality]
-description = "Fast pre-commit gate: fmt + vet + lint + docs + L1/L2 tests + build all modules + fuzz seeds"
+description = "Fast pre-commit gate: fmt + vet + lint + docs + untagged tests + build all modules + fuzz seeds"
 depends = ["fmt:check", "vet", "build:all", "lint", "check:docs", "test", "test:fuzz"]
 
 [tasks."quality:full"]

@@ -125,7 +125,7 @@ type createFromResultDTO struct {
 }
 
 // The operation names carried in the "op" field of the five DTOs below. They
-// are the SDK's own log op values (MONITORING.md § What `write` covers), copied
+// are the SDK's own log op values (the op constants in sdk/tasks/log.go), copied
 // rather than imported because they are unexported there — a mismatch is caught
 // by TestSpec_CLI_EdgeJSON_OpVocabulary, which pins each string.
 const (

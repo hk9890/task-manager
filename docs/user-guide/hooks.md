@@ -13,7 +13,7 @@ run. A configuration then lists the packages it uses.
 Make the directory inside the store's `.tasks/` and write the manifest:
 
 ```
-.tasks/doc-policy/
+.tasks/packages/doc-policy/
 ├── taskmgr-package.yaml
 └── hooks/doc-path.sh
 ```
@@ -31,13 +31,11 @@ hooks:
 Then tell a store to use it:
 
 ```bash
-taskmgr package add --path doc-policy
-taskmgr package list                    # every package that gates this store, and whether it loads
-taskmgr hook list                       # every hook that gates this store, in the order it runs
-taskmgr package rm --path doc-policy    # the directory itself is left alone
+taskmgr package add --path packages/doc-policy
+taskmgr package list                            # every package that gates this store, and whether it loads
+taskmgr hook list                               # every hook that gates this store, in the order it runs
+taskmgr package rm --path packages/doc-policy   # the directory itself is left alone
 ```
-
-The path is relative to `.tasks/` ([below](#naming-a-package-that-lives-in-the-project)).
 
 ## Getting packages onto your machine
 
@@ -65,9 +63,6 @@ taskmgr package repo rm task-manager-packages   # delete the clone
 - If two installed repositories provide a package with the same name, `package add <name>`
   refuses it and tells you which two. Remove one of them, or keep the copy you want inside
   `.tasks/` and name it by path (below).
-
-For one project only, keep the package inside `.tasks/`
-([below](#naming-a-package-that-lives-in-the-project)).
 
 ## A package can teach as well as refuse
 
@@ -315,6 +310,10 @@ nothing is written; hints from the ones that already ran are still passed along.
   that long; a slow check is usually better as a post-hook, or left to CI. A set filed
   with `taskmgr create --from` holds the lock for the `pre-create` hooks of all its
   issues in one stretch, so its ceiling is that figure times the number of issues.
+- **Start with the cheap hooks**: fast structural checks — a required section, a label's
+  shape — and post-hook notifications. A test suite on close earns its lock time only by
+  its feedback: the agent that closes the issue learns in the same call that the work is
+  not green, with a reason to act on, not later at commit or push.
 - **In a set, a `pre-create` hook sees issues that do not exist yet.** `create --from`
   runs every gate before it writes anything, so the `parent` or `blocked_by` of the
   issue in the payload can name another issue of the same set. `taskmgr show` on that

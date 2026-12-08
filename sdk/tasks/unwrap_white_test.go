@@ -21,6 +21,8 @@ package tasks
 // tests that predate hooks and only need the resulting issue. Hook-aware tests
 // use the MutationResult (Issue/Hints/Warnings) directly. White-box variant
 // (package tasks); see unwrap_black_test.go for the tasks_test counterpart.
+// The pair is the one deliberate duplication between the two test packages:
+// the signature names types that each package spells differently.
 func unwrap(r *MutationResult, err error) (*Issue, error) {
 	if err != nil {
 		return nil, err

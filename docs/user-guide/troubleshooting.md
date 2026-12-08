@@ -67,8 +67,10 @@ Any hook packages the store used are gone with the old file; name them again wit
 The ID does not exist in this store. Three usual causes:
 
 - **It was invented.** IDs are random, never sequential; find one with `list` or `search`.
-- **It belongs to another store.** Run `taskmgr config get prefix` — the prefix of your
-  IDs and the store's prefix have to match.
+- **It belongs to another store.** Run `taskmgr config get prefix`: a prefix different
+  from the ID's proves another store. The same prefix does not prove this store, because
+  two stores can share one — check `taskmgr where` against the store name the ID came
+  with ([Working on another project's store](stores.md#working-on-another-projects-store)).
 - **You are looking at closed work.** `show` finds closed issues fine, but `list` and
   `search` exclude them unless you pass `--all`.
 

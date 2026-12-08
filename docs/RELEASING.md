@@ -9,13 +9,9 @@ tag — there is nothing to build).
 ## Versioning
 
 - Semantic version tags: `vX.Y.Z`.
-- `taskmgr version` prints the build metadata stamped via `-ldflags` into
-  `cmd.Version` / `Commit` / `Date`. GoReleaser stamps these from the tag (see
-  `.goreleaser.yaml`); a local `make build` / `mise run build` stamps them from
-  `git describe --always`, so an untagged checkout reports the short SHA — `dev`
-  only when git is unavailable.
-- With no `-ldflags` at all (`go install …/cmd/taskmgr@vX.Y.Z`), `cmd/root.go`
-  falls back to `debug.ReadBuildInfo` for the module version and `vcs.revision`.
+- `taskmgr version` prints `cmd.Version` / `Commit` / `Date`; a release build stamps
+  them in `.goreleaser.yaml`, a local build in the `build` task of `.mise.toml` and in
+  `makefile`, and `cmd/root.go` falls back to the build info without either. A released binary must print the tag.
 - The SDK is a **separate Go module** (`sdk/`). Go consumers pin it with a
   module-path tag, `sdk/vX.Y.Z` (`go get …/sdk@vX.Y.Z`). Keep it in step with the
   CLI tag.
@@ -94,7 +90,8 @@ on a clean, up-to-date tree.
    Do not skip it. **A pushed tag cannot be taken back**: the Go module proxy
    caches `vX.Y.Z` against that commit the moment the tag lands, so a release that
    dies partway through burns the version and the next one has to be `vX.Y.Z+1`.
-   Signing runs only here and on the tag push ([below](#validating-the-config-locally)).
+   It is the run you start on purpose to sign the commit you are about to tag
+   ([below](#validating-the-config-locally)).
 
 6. Tag the CLI on the commit that pins the SDK and push it — this starts the
    Release workflow (it filters to `v[0-9]*`, so only this tag triggers it):
@@ -137,7 +134,7 @@ does not say it.
 The notes of [v0.12.0](https://github.com/hk9890/task-manager/releases/tag/v0.12.0)
 are the worked example.
 
-### Validating the config locally
+## Validating the config locally
 
 GoReleaser config changes are checked on every PR that touches `.goreleaser.yaml`
 or the workflow (a snapshot build, no publish). To run the same checks by hand:
@@ -153,13 +150,9 @@ if you have both. The PR job skips both steps and is not the `release` job, so i
 never runs a change to `sboms:`, `signs:` or the `release` job
 ([REVIEWING.md § Also check](REVIEWING.md#also-check)).
 
-**Signing is not covered by either of those.** Keyless cosign needs an `id-token`
-from GitHub's OIDC provider, which no local run has and which the PR job must never
-be given — it builds unreviewed code. So the signing step runs in exactly two
-places: a real tag push, and the dry run of step 5 (`workflow_dispatch` on
-`release.yml`, plus a weekly schedule that surfaces drift on its own). Run the dry
-run and signing is verified while the version is still recoverable; skip it and the
-tag push is the first execution.
+**Signing is not covered by either of those.** Only the `release` job of
+`release.yml` signs, on a tag push, `workflow_dispatch` (the step 5 dry run) and
+the weekly schedule. Never give the PR job `id-token: write`: it builds unreviewed code.
 
 > **The cosign binary is pinned** (`cosign-release` in `release.yml`); a cosign major is
 > a deliberate upgrade, because it can change the published artifact and the verify

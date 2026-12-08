@@ -53,8 +53,9 @@ taskmgr create --title "Wire the export button" --blocked-by "$id"
 
 The second task cannot be worked on until the first is closed.
 
-To file several tasks that depend on each other, write them to one YAML file and name each
-other by `ref` instead of capturing IDs:
+The alternative, which this walkthrough does not run: to file several tasks that depend on
+each other, write them to one YAML file and name each other by `ref` instead of capturing
+IDs:
 
 ```yaml
 - ref: schema
@@ -79,13 +80,12 @@ taskmgr tree      # open issues under their parents, marked ready or blocked
 taskmgr list      # every active issue
 ```
 
-At this point `taskmgr ready` prints the three tasks that wait on nothing:
+At this point `taskmgr ready` prints the two tasks that wait on nothing:
 
 ```
 ID           P   TYPE     STATUS  TITLE
 proj-3k9f2x  P1  feature  open    Add CSV export
 proj-8mq04b  P2  task     open    Define the export schema
-proj-t7c2wd  P2  task     open    Define the export schema
 ```
 
 ## Work it, and close it
