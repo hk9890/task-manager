@@ -24,7 +24,7 @@ github.com/hk9890/task-manager     root module — the taskmgr CLI (cobra)
 └── docs/
     ├── decisions/                one record per design decision in force
     ├── specs/                    the normative contract — the table below
-    ├── implementation/           orientation maps that own nothing; the specs are normative
+    ├── implementation/           the package map; owns nothing, the specs are normative
     └── user-guide/               the pages for someone who installed taskmgr (DOCUMENTING.md)
 ```
 

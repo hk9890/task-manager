@@ -101,7 +101,7 @@ func defaultNow() time.Time {
 
 // Config is the persisted per-project configuration.
 type Config struct {
-	// Prefix is prepended to allocated issue IDs, e.g. "agt" -> "agt-0001".
+	// Prefix is prepended to allocated issue IDs, e.g. "agt" -> "agt-3k9f2x".
 	Prefix string `yaml:"prefix"`
 
 	// HookTimeout is the store's per-hook wall-clock limit as a Go duration

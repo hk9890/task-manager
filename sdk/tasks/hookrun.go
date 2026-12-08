@@ -157,7 +157,7 @@ func (s *Store) hookRow(newIss *Issue, idx map[string]*Issue) (*issueRow, error)
 }
 
 // selectHooks filters candidates to those whose `when` matches newIss, in
-// config order. Hooks without a `when` always match; the store index is read
+// merged-chain order (HOOK-SPEC §3.5). Hooks without a `when` always match; the store index is read
 // only when at least one candidate has a `when` clause (and idx, when supplied,
 // is reused instead of re-scanning).
 func (s *Store) selectHooks(candidates []compiledHook, newIss *Issue, idx map[string]*Issue) ([]compiledHook, error) {

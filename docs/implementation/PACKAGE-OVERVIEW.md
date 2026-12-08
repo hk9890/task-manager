@@ -38,8 +38,8 @@ tables. List them with `rg --files sdk/tasks --max-depth 1 -g '*.go' -g '!*_test
   processes — hooks and git — and user environment) and the only SDK packages that call
   `os`/`syscall`. Each has a real implementation and a test double. `vfs.FS`
   (`sdk/tasks/internal/vfs/fs.go`) is the disk interface; its OS implementation
-  (`osFS`: `os.go`, `lock_*.go`, `watch.go` in that directory) encapsulates temp+fsync+rename, flock and the
-  `fsnotify` watcher; `Mem` adds fault injection.
+  (`osFS`: the non-`Mem` files in that directory) encapsulates temp+fsync+rename,
+  flock, the cross-device fallback and the `fsnotify` watcher; `Mem` adds fault injection.
 - **`internal/storetest`** — builds a populated store from a declarative spec into
   *either* `vfs.Mem` or a real `t.TempDir()`. A normal (non-`_test.go`) package so
   black-box tests in the sdk module can import it; because only test files import

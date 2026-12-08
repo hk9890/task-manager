@@ -796,7 +796,8 @@ project can see exactly how long its gates hold the lock and decide whether to r
 - **Payload version.** The stdin payload carries `schema` (§5). Adding a field is additive;
   a removal/repurpose is breaking and is versioned with the SDK module (cf. QUERY-SPEC.md §7).
 - **Where else hooks are specified.** The `config.yaml` schema carries `hook_timeout` and
-  `use` (TASK-STORAGE-SPEC.md §4.2); the pre/post-hook steps sit in the write path
+  `use` (TASK-STORAGE-SPEC.md §4.2), and the per-user config the same two keys
+  (CONFIG-SPEC.md §2, with `GlobalConfig` and `Config` in SDK-SPEC.md §2); the pre/post-hook steps sit in the write path
   (ARCHITECTURE-SPEC.md §6); `ImportInput.RunHooks` and the hook-denied error are in
   SDK-SPEC.md (§3/§4/§6); and the `hints` / `warnings` fields and the `hook_denied` error
   shape are in CLI-SPEC.md §6. The rule for updating them is
