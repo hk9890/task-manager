@@ -296,8 +296,15 @@ Pick the job, run its command, then act.
 
 `
 
-// guideOverviewTail closes the overview with the surfaces that are not jobs.
+// guideOverviewTail closes the overview with the issue link form and the
+// surfaces that are not jobs. The link form is here, not in a job, because a
+// caller names issues to its user after every job, and a terminal can open
+// taskmgr://<id> only where the caller wrote it that way.
 const guideOverviewTail = `
+To name an issue to the user in a reply, write taskmgr://<id> (taskmgr://abc-y9gcem):
+a terminal with a taskmgr link handler opens it. Everywhere else write the bare id:
+commits, branches, PR bodies, issue text, files, and command arguments.
+
   taskmgr commands [name]   every command or the named ones: flags and --json fields
   taskmgr <command> --help  one command
   taskmgr guide --list      every topic, as data (--json)
@@ -312,6 +319,10 @@ const guideOverviewTail = `
 // to work out which parts it needs spends roughly a quarter of the session
 // finding out. So the overview spends its lines on routing and none on teaching,
 // and every caller pays for it on every run.
+//
+// The issue link form is the one exception, and it is built in rather than a
+// package overview fragment: it is the tool's own name for an issue, the same in
+// every store, and a fragment would have to be added to each store separately.
 //
 // A package reaches this output in two ways, both generated. A fragment placed
 // into a built-in job marks that job's line, so a caller learns the store adds
@@ -524,7 +535,8 @@ companion to "taskmgr commands" (the machine catalog) and is emitted by the
 binary, so it travels with the CLI.
 
 With no arguments it prints the job list — which job maps to which command —
-plus the topics and the store-wide rules of this store's packages. Name a job to
+plus the topics and the store-wide rules of this store's packages, and the form
+in which an agent names an issue to its user. Name a job to
 print it: one job is one command, and what it prints is meant to be sufficient,
 so the rules this store's packages add to that job print with it. --list gives
 every topic, the package ones included, and the topic "packages" selects every

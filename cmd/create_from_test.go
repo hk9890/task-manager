@@ -91,6 +91,7 @@ type shownIssue struct {
 	Priority    int      `json:"priority"`
 	Parent      string   `json:"parent"`
 	BlockedBy   []string `json:"blocked_by"`
+	Related     []string `json:"related"`
 	Labels      []string `json:"labels"`
 	Description string   `json:"description"`
 	Agent       string   `json:"agent"`

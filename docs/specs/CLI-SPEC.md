@@ -77,6 +77,27 @@ own start-up environment onto writes it makes months later
 - **JSON (`--json`):** stable, `snake_case` shapes (§6). Pretty-printed, HTML
   escaping disabled.
 
+### Issue links
+
+`taskmgr://<id>` is the official link form of an issue id: `taskmgr://abc-y9gcem`. A
+terminal or another tool that opens taskmgr issues registers the `taskmgr` scheme and
+reads the id after `taskmgr://`. The link carries no store, so a handler finds the store
+as a command does ([Store resolution](#store-resolution)).
+
+- The link form is for text a person reads and clicks: an agent's reply to its user.
+  Commits, branches, PR bodies, issue text, files and command arguments carry the bare id.
+- Every issue-id argument (`show`, `update`, `close`, `reopen`, `dep`, `rel`, `comment`,
+  `tree`) and the `--parent`, `--blocked-by` and `--related` flags also accept the link
+  form, because a person pastes it from a reply. The CLI removes `taskmgr://` before the
+  SDK call, so the output and the store carry the bare id. A comment id, an input file
+  (`create --from`, `import`) and a `-q` expression take the bare id only: the link form
+  never reaches the SDK or the store.
+- The scheme matches in any case, and one trailing `/` is dropped, because a launcher may
+  hand a click handler the link in either shape. `taskmgr://` with no id is refused as an
+  invalid id: read as the empty id, `update --parent` would clear the parent.
+- `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
+  (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -1085,7 +1106,7 @@ the tombstone.
 | `taskmgr types` | The valid issue types, in display order. |
 | `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). |
 | `taskmgr commands [name...]` | Machine-readable catalog of every command: name, purpose, flags and a usage example, derived from the live command tree, and the shape of its `--json` output (§5.2). With names, only those entries (§5.2). YAML by default; `--json` for JSON. |
-| `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list and the package overview fragments, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
+| `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list, the package overview fragments and the issue link form, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
 
 ### 5.1 Guide topics
 
@@ -1098,13 +1119,20 @@ guesses wrong, a second fetch to correct the guess.
 **With no argument it prints the job list**: which job maps to which command, the
 topics this store's packages own, and where the rest of the surface is. The list
 itself carries no built-in section text, and the tool describes itself in one opening
-line; the bare output also prints the packages' overview fragments. A package topic's line
+line; the bare output also prints the packages' overview fragments, and the rule for
+the [issue link form](#issue-links): an issue named to the user in a reply is written
+`taskmgr://<id>`, and the bare id everywhere else. The rule sits in the overview and in no
+job because a caller names issues to its user after any job. A package topic's line
 carries the `summary` its manifest declared (HOOK-SPEC.md §3.7), and names the
 package when it declared none — the list is what a caller routes on, so each line
 has to say what the topic is for. This is the one part every
 caller receives on every run whatever it came to do, and it is spent on routing
 because routing is the expensive part — the guide's own prose is a small fraction
 of a caller's context beside what it spends working out which parts it needs.
+The link-form rule is the one rule that teaches instead of routing. It is built in, not
+a package `overview:` fragment, because the link form is the tool's own and the same in
+every store, and a fragment would have to be added to each store separately; every
+caller pays for its three lines, also where no terminal handles the link.
 
 The job list is **generated** from the sections the binary carries and the
 fragments this store's packages contribute, so a job cannot be added without being
@@ -1124,7 +1152,7 @@ tool.
 
 | Topic | Selects |
 |---|---|
-| *(none)* | The job list, and the packages' overview fragments. |
+| *(none)* | The job list, the packages' overview fragments, and the issue link form. |
 | a job id | One built-in section, then every package fragment placed into it. |
 | `pkg:<package>:<id>` | One package's fragment, its `overview` one included. |
 | `packages` | Every package fragment at once, and nothing built in. |

@@ -1,7 +1,8 @@
 # Agents
 
 `taskmgr` is built to be driven by a coding agent as much as by a person. This page is what
-to tell one, and the conventions it can rely on.
+to tell one, the conventions it can rely on, and how to make the issue links it writes
+clickable in your terminal.
 
 ## Point an agent at it in one line
 
@@ -76,6 +77,25 @@ taskmgr guide --list             # every topic as data (--json for JSON)
 - **A misuse prints help.** A wrong argument or an unknown flag prints the command's usage
   and an example rather than a bare error, and an unknown command suggests the closest
   match.
+
+## Link to an issue
+
+`taskmgr://<id>` is the official link form of an issue: `taskmgr://abc-y9gcem`. Use it
+wherever a person reads and clicks the id. Everywhere else write the bare id: commits,
+branches, PR bodies, issue text, files, and command arguments.
+
+The bare `taskmgr guide` tells an agent to write each issue it names to you in this form.
+A named job alone does not carry the rule: where you want links, inject the bare guide too.
+
+Every command that takes an issue id, and the `--parent`, `--blocked-by` and `--related`
+flags, also accept the link form, so a link pasted from a reply works as it is. Input files
+and `-q` expressions take the bare id only.
+
+To open a link with a click, register the `taskmgr` scheme in your terminal. Have its
+handler run `taskmgr show <link>` in the project's directory, because `taskmgr` finds the
+store from the directory it runs in. In kitty, add `taskmgr` to
+`url_prefixes`, and add a `protocol taskmgr` entry to `open-actions.conf` that launches the
+handler in the window's current directory.
 
 ## Who filed what
 

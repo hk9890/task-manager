@@ -256,6 +256,7 @@ var treeCmd = &cobra.Command{
 		}
 		var rootID *string
 		if len(args) == 1 {
+			bareIDs(args)
 			rootID = &args[0]
 		}
 		roots, err := buildTree(s, rootID)

@@ -121,6 +121,8 @@ var createCmd = &cobra.Command{
 			return err
 		}
 
+		bareIDs(createFlags.blockedBy)
+		bareIDs(createFlags.related)
 		in := tasks.CreateInput{
 			Title:       createFlags.title,
 			Description: desc,
@@ -130,7 +132,7 @@ var createCmd = &cobra.Command{
 			Agent:       by.Agent,
 			Session:     by.Session,
 			Labels:      createFlags.labels,
-			Parent:      createFlags.parent,
+			Parent:      bareID(createFlags.parent),
 			BlockedBy:   createFlags.blockedBy,
 			Related:     createFlags.related,
 		}
