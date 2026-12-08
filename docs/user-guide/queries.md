@@ -88,5 +88,5 @@ taskmgr list -q 'ready' --sort priority --limit 10
 taskmgr list --sort created --reverse
 ```
 
-The default order is work order: priority, then oldest. Every sort breaks ties on the ID,
+The default order is work order (`--sort work`): priority, then oldest. Every sort breaks ties on the ID,
 so the order is stable between runs. `taskmgr list --help` lists the other sort keys.

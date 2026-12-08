@@ -64,8 +64,8 @@ rg -n '^func \(s \*Store\)' sdk/tasks/                   # every operation the e
 rg -n '^\tErr\w+' sdk/tasks/*.go                         # the error sentinels callers match with errors.Is
 rg -n '^\t"\w+":\s+\{' sdk/tasks/internal/query/parse.go  # every query field and the operators it allows
 rg -n 'map\[string\]bool\{|^\t\t"\w+\.go":' sdk/tasks/importboundary_test.go  # the four shell exemption lists
-rg -n '\("\w+", "' sdk/tasks/validate.go                 # every field constraint enforced before a write
-rg -n '^\t\w+ += \d+$' sdk/tasks/overflow.go             # the body-overflow watermarks
+rg -n '\badd\(' sdk/tasks/validate.go                    # every field constraint enforced before a write
+rg -n '^\t\w+ += \d+$' sdk/tasks/overflow.go             # the body size constants
 rg -n '<field-name>' sdk/tasks/frontmatter.go            # how a stored field is read and written
 ```
 

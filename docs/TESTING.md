@@ -1,6 +1,6 @@
 # Testing
 
-`mise` is the canonical surface; `make` covers only fmt/vet and L1/L2. One-screen
+`mise` is the canonical surface; `make` covers only fmt/vet and the untagged tests. One-screen
 map of the layers: [implementation/TESTING-STRATEGY.md](implementation/TESTING-STRATEGY.md);
 the rules are below.
 

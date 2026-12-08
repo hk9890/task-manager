@@ -94,7 +94,7 @@ govulncheck ./...
 # are gated behind the `integration` build tag. See docs/implementation/TESTING-STRATEGY.md.
 
 [tasks.test]
-description = "L1 pure + L2 store-on-Mem — fast, both modules"
+description = "Untagged tests (L1, L2, in-process L4) — fast, both modules"
 run = """
 gotestsum --format pkgname-and-test-fails -- -race ./...
 (cd sdk && gotestsum --format pkgname-and-test-fails -- -race ./...)
@@ -204,7 +204,7 @@ GOWORK=off go build ./... || {
 """
 
 [tasks.quality]
-description = "Fast pre-commit gate: fmt + vet + lint + docs + L1/L2 tests + build all modules + fuzz seeds"
+description = "Fast pre-commit gate: fmt + vet + lint + docs + untagged tests + build all modules + fuzz seeds"
 depends = ["fmt:check", "vet", "build:all", "lint", "check:docs", "test", "test:fuzz"]
 
 [tasks."quality:full"]

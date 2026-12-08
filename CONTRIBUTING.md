@@ -34,8 +34,9 @@ Read [docs/CODING.md](docs/CODING.md) before you touch code.
 
 ## Keep the docs in sync
 
-[docs/REVIEWING.md](docs/REVIEWING.md#blocking) names the specs and user-guide pages a
-change must update in the same change.
+[docs/REVIEWING.md § Blocking](docs/REVIEWING.md#blocking) names the specs, and
+[§ Also check](docs/REVIEWING.md#also-check) the user-guide pages, a change must update
+in the same change.
 
 `mise run check:docs` is the gate over the doc set; it runs inside `quality`.
 Conventions: [docs/DOCUMENTING.md](docs/DOCUMENTING.md).

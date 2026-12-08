@@ -16,6 +16,9 @@ at the bare guide:
 
 > Track work with `taskmgr`. Run `taskmgr guide` first.
 
+Rules that the store's packages set for the whole store print only in the bare
+`taskmgr guide`, so in a store with packages, keep that line too.
+
 `taskmgr guide` prints the job list: which job maps to which command, and nothing else.
 What a job prints is meant to be enough on its own, this project's own rules for that job
 included. `taskmgr commands` prints a

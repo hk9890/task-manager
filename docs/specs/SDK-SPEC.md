@@ -310,11 +310,13 @@ Both reject a `Prefix` that is empty or differs from the store's — the prefix 
 every filename and every stored reference, so it is immutable — and both check a `use:`
 entry the write **introduces**: one that could never resolve would fail every later
 mutation ([HOOK-SPEC](HOOK-SPEC.md) §3.4), so it is refused at the call that caused it.
-Neither re-checks one already on disk, which is what leaves a bad entry removable. A
+A `hook_timeout` the write changes must parse. Neither re-checks a `use:` entry or a
+`hook_timeout` already on disk, which is what leaves a bad value removable. A
 config file declares hooks only through `use:` entries
 ([decision 0011](../decisions/0011-a-configuration-takes-hooks-only-from-packages.md)).
 On success the store's compiled hook set is invalidated, so a long-lived handle runs
 the hooks it just wrote rather than the ones it opened with.
+
 ---
 
 ## 2. Core types

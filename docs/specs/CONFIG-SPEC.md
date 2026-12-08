@@ -241,7 +241,8 @@ caller-provided resolution origin — for the CLI, `--dir`/`-C` if given, else t
 (SDK: `ResolveOptions.WorkDir`) — and the **same** `W` drives every step below:
 
 0. **Withdrawn overrides** — `TASKMGR_DIR` is **rejected**: if it is set to anything
-   non-empty, resolution fails naming it. The variable is rejected, not ignored, because
+   non-empty, resolution fails naming it. The withdrawn `--store-path` flag fails as an
+   unknown flag. The variable is rejected, not ignored, because
    an exported variable has no unknown-flag error: a job that exports it would keep
    exiting 0 while writes land in whatever store walk-up finds.
 1. **Explicit override** — `--store-name` opens `<central_root>/stores/<name>` via the
