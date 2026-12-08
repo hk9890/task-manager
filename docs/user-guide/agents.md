@@ -1,7 +1,8 @@
 # Agents
 
 `taskmgr` is built to be driven by a coding agent as much as by a person. This page is what
-to tell one, and the conventions it can rely on.
+to tell one, the conventions it can rely on, and how to make the issue links it writes
+clickable in your terminal.
 
 ## Point an agent at it in one line
 

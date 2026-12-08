@@ -25,8 +25,19 @@ import "strings"
 const issueLinkScheme = "taskmgr://"
 
 // bareID returns the bare id of an issue link, and any other value unchanged.
+// The scheme matches in any case and one trailing slash is dropped, because a
+// launcher may hand a click handler the link in either shape. A link with no id
+// stays as it is, so it is refused as an invalid id rather than read as "",
+// which `update --parent` takes as "clear the parent".
 func bareID(id string) string {
-	return strings.TrimPrefix(id, issueLinkScheme)
+	n := len(issueLinkScheme)
+	if len(id) <= n || !strings.EqualFold(id[:n], issueLinkScheme) {
+		return id
+	}
+	if rest := strings.TrimSuffix(id[n:], "/"); rest != "" {
+		return rest
+	}
+	return id
 }
 
 // bareIDs replaces each issue link in ids with its bare id, in place, so that

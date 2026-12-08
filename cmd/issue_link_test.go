@@ -92,6 +92,9 @@ func TestIssueLink_EdgeFlagsStoreTheBareID(t *testing.T) {
 	if len(got.BlockedBy) != 1 || got.BlockedBy[0] != blocker {
 		t.Errorf("blocked_by = %v, want [%s]", got.BlockedBy, blocker)
 	}
+	if len(got.Related) != 1 || got.Related[0] != blocker {
+		t.Errorf("related = %v, want [%s]", got.Related, blocker)
+	}
 
 	other := createIssue(t, root, "--type", "epic")
 	if _, errOut, code := run(t, "--dir", root, "update", created, "--parent", link(other)); code != 0 {
@@ -107,7 +110,37 @@ func TestIssueLink_SingleColonFormIsNotFound(t *testing.T) {
 	root := newStore(t)
 	a := createIssue(t, root)
 
-	if _, _, code := run(t, "--dir", root, "show", "taskmgr:"+a); code != 1 {
-		t.Errorf("show taskmgr:%s: exit %d, want 1", a, code)
+	_, errOut, code := run(t, "--dir", root, "show", "taskmgr:"+a)
+	if code != 1 || !strings.Contains(errOut, "issue not found") {
+		t.Errorf("show taskmgr:%s: exit %d, stderr %q; want 1 and issue not found", a, code, errOut)
+	}
+}
+
+// A launcher may upper-case the scheme or add a trailing slash to the link it
+// hands to a click handler.
+func TestIssueLink_NormalisedLinkIsAccepted(t *testing.T) {
+	root := newStore(t)
+	a := createIssue(t, root)
+
+	for _, arg := range []string{"TASKMGR://" + a, link(a) + "/"} {
+		if _, errOut, code := run(t, "--dir", root, "show", arg); code != 0 {
+			t.Errorf("show %s: exit %d, stderr %q", arg, code, errOut)
+		}
+	}
+}
+
+// A link with no id is an invalid id, as it was before links were accepted: read
+// as "", it would clear the parent that update --parent "" clears.
+func TestIssueLink_EmptyLinkIsRefused(t *testing.T) {
+	root := newStore(t)
+	parent := createIssue(t, root, "--type", "epic")
+	child := createIssue(t, root, "--parent", parent)
+
+	_, errOut, code := run(t, "--dir", root, "update", child, "--parent", "taskmgr://")
+	if code != 1 || !strings.Contains(errOut, "not a valid issue ID") {
+		t.Errorf("update --parent taskmgr://: exit %d, stderr %q; want 1 and not a valid issue ID", code, errOut)
+	}
+	if got := showIssue(t, root, child).Parent; got != parent {
+		t.Errorf("parent = %q, want %q kept", got, parent)
 	}
 }

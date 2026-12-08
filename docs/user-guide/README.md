@@ -20,5 +20,5 @@ explains one command, and `taskmgr commands` prints the whole catalog for a scri
 | Keep the tracker out of the repository, move it, or change a setting | [Where your tasks live](stores.md) |
 | Publish my central stores to a private GitHub repository | [Publishing your stores](publishing.md) |
 | Enforce a rule at close, or react to one | [Hooks](hooks.md) |
-| Point a coding agent at my tracker | [Agents](agents.md) |
+| Point a coding agent at my tracker, or click the issue links it writes | [Agents](agents.md) |
 | Work out why a command refused | [Troubleshooting](troubleshooting.md) |

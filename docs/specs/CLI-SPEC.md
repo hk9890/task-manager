@@ -92,6 +92,9 @@ as a command does ([Store resolution](#store-resolution)).
   SDK call, so the output and the store carry the bare id. A comment id, an input file
   (`create --from`, `import`) and a `-q` expression take the bare id only: the link form
   never reaches the SDK or the store.
+- The scheme matches in any case, and one trailing `/` is dropped, because a launcher may
+  hand a click handler the link in either shape. `taskmgr://` with no id is refused as an
+  invalid id: read as the empty id, `update --parent` would clear the parent.
 - `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
   (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
 
@@ -1126,7 +1129,7 @@ has to say what the topic is for. This is the one part every
 caller receives on every run whatever it came to do, and it is spent on routing
 because routing is the expensive part — the guide's own prose is a small fraction
 of a caller's context beside what it spends working out which parts it needs.
-The link-form rule is the one line that teaches instead of routing. It is built in, not
+The link-form rule is the one rule that teaches instead of routing. It is built in, not
 a package `overview:` fragment, because the link form is the tool's own and the same in
 every store, and a fragment would have to be added to each store separately; every
 caller pays for its three lines, also where no terminal handles the link.
