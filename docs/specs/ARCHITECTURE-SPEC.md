@@ -268,7 +268,7 @@ Reads take a fresh snapshot of the directory and never hold the lock.
 ## 9. Non-goals
 
 Deliberately out of scope. Where a decision record holds the reason, the item links it;
-the rest are unused weight:
+where an item gives no reason, it is unused weight:
 
 - a **knowledge base**: no retrieval layer, no indexing, no embedding, no
   "prime"-style context assembly. `type: doc` stores a document *as an issue* —
