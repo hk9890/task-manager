@@ -17,6 +17,7 @@
 package tasks_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
@@ -60,7 +61,7 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 			return err
 		}
 		if use.withoutTag && use.onlyWithTag {
-			t.Errorf("%s builds without the integration tag on some platforms and only with it on others; make its build constraint need the tag always or never (%s)", repoPath(path), rule)
+			t.Errorf("%s builds without the integration tag for some settings of its other build tags and only with it for others; make its build constraint need the tag always or never (%s)", repoPath(path), rule)
 			return nil
 		}
 		if use.onlyWithTag {
@@ -104,6 +105,10 @@ type integrationTagUse struct {
 	onlyWithTag bool // some setting builds it with the tag and not without
 }
 
+// maxOtherTags bounds the tags integrationTagUseOf tries: it tries 2^n
+// settings of n tags.
+const maxOtherTags = 16
+
 // integrationTagUseOf tries every setting of the other tags in the file's
 // //go:build line, with the integration tag and without. A file with no line
 // builds without the tag.
@@ -115,6 +120,9 @@ func integrationTagUseOf(path string) (integrationTagUse, error) {
 	tagSet := map[string]bool{}
 	collectTags(expr, tagSet)
 	delete(tagSet, "integration")
+	if len(tagSet) > maxOtherTags {
+		return integrationTagUse{}, fmt.Errorf("%s: its //go:build line names %d tags besides integration, more than the %d this check tries", path, len(tagSet), maxOtherTags)
+	}
 	var tags []string
 	for tag := range tagSet {
 		tags = append(tags, tag)
@@ -149,7 +157,11 @@ func goBuildConstraint(path string) (constraint.Expr, error) {
 			return nil, nil
 		}
 		if constraint.IsGoBuild(line) {
-			return constraint.Parse(line)
+			expr, err := constraint.Parse(line)
+			if err != nil {
+				return nil, fmt.Errorf("%s: parsing //go:build line: %w", path, err)
+			}
+			return expr, nil
 		}
 	}
 	return nil, nil
