@@ -1,9 +1,5 @@
 # 0003: `taskmgr sync` publishes the central stores of a machine as a read-only mirror, on a git branch that only this machine pushes
 
-A central store is a store kept under the per-user central root and found through the registry,
-not inside a project
-([CONFIG-SPEC §3](../specs/CONFIG-SPEC.md#3-central-root--registry--mappingyaml)).
-
 One writer per branch makes every push a fast-forward, so nothing is merged. The cost: a mirror
 cannot be edited where it is read.
 
