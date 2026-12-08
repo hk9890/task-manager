@@ -531,7 +531,8 @@ companion to "taskmgr commands" (the machine catalog) and is emitted by the
 binary, so it travels with the CLI.
 
 With no arguments it prints the job list — which job maps to which command —
-plus the topics and the store-wide rules of this store's packages. Name a job to
+plus the topics and the store-wide rules of this store's packages, and the form
+in which an agent names an issue to its user. Name a job to
 print it: one job is one command, and what it prints is meant to be sufficient,
 so the rules this store's packages add to that job print with it. --list gives
 every topic, the package ones included, and the topic "packages" selects every

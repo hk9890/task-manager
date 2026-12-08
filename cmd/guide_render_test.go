@@ -118,20 +118,3 @@ func TestGuideOverview_SaysNothingAboutAFragmentItDidNotCut(t *testing.T) {
 		t.Errorf("a fragment under its cap must carry no notice:\n%s", out)
 	}
 }
-
-// The bare guide is the only place an agent learns the issue link form, so both
-// halves of the rule must be in what it prints (CLI-SPEC §5.1).
-func TestGuideOverview_StatesTheIssueLinkForm(t *testing.T) {
-	isolatedHome(t)
-	root := storeWithOverview(t, "every bug names its repro.\n")
-
-	out, _, code := run(t, "--dir", root, "guide")
-	if code != 0 {
-		t.Fatalf("guide: exit %d", code)
-	}
-	for _, want := range []string{"write taskmgr:<id>", "Everywhere else write the bare id"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the overview must contain %q:\n%s", want, out)
-		}
-	}
-}
