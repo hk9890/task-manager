@@ -43,10 +43,16 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		t.Fatal("found no test file in cmd/: the check checked nothing")
 	}
 	for _, name := range files {
-		integrationOnly, err := buildsOnlyWithIntegrationTag(name)
+		inWithout, inWith, err := buildsWithAndWithoutIntegrationTag(name)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !inWithout && !inWith {
+			// No suite on this platform builds the file; the platform it builds
+			// on checks it.
+			continue
+		}
+		integrationOnly := !inWithout
 		forkName := strings.HasSuffix(name, "_cli_test.go") || name == "spec_cli_conformance_test.go"
 		if !integrationOnly && strings.HasSuffix(name, "_cli_test.go") {
 			t.Errorf("cmd/%s is named *_cli_test.go but builds without the integration tag (%s)", name, rule)
@@ -64,19 +70,19 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	}
 }
 
-// buildsOnlyWithIntegrationTag reports whether the file is in the build with
-// the integration tag and out of it without, on this platform.
-func buildsOnlyWithIntegrationTag(path string) (bool, error) {
+// buildsWithAndWithoutIntegrationTag reports whether the file is in the build
+// without the integration tag and with it, on this platform.
+func buildsWithAndWithoutIntegrationTag(path string) (inWithout, inWith bool, err error) {
 	without, with := build.Default, build.Default
 	without.BuildTags = nil
 	with.BuildTags = []string{"integration"}
 	dir, name := filepath.Split(path)
-	inWithout, err := without.MatchFile(dir, name)
+	inWithout, err = without.MatchFile(dir, name)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	inWith, err := with.MatchFile(dir, name)
-	return inWith && !inWithout, err
+	inWith, err = with.MatchFile(dir, name)
+	return inWithout, inWith, err
 }
 
 // testFuncRE matches the names go test runs: Test, Benchmark, Fuzz or Example,

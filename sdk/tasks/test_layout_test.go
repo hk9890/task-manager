@@ -51,11 +51,16 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 		}
 		slashPath := filepath.ToSlash(path)
 		checked++
-		integrationOnly, err := buildsOnlyWithIntegrationTag(path)
+		inWithout, inWith, err := buildsWithAndWithoutIntegrationTag(path)
 		if err != nil {
 			return err
 		}
-		if integrationOnly {
+		if !inWithout && !inWith {
+			// No suite on this platform builds the file; the platform it builds
+			// on checks it.
+			return nil
+		}
+		if !inWithout {
 			inSeam := false
 			for _, seam := range seamPackages {
 				inSeam = inSeam || filepath.ToSlash(filepath.Dir(path)) == seam
@@ -87,19 +92,19 @@ func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))
 }
 
-// buildsOnlyWithIntegrationTag reports whether the file is in the build with
-// the integration tag and out of it without, on this platform.
-func buildsOnlyWithIntegrationTag(path string) (bool, error) {
+// buildsWithAndWithoutIntegrationTag reports whether the file is in the build
+// without the integration tag and with it, on this platform.
+func buildsWithAndWithoutIntegrationTag(path string) (inWithout, inWith bool, err error) {
 	without, with := build.Default, build.Default
 	without.BuildTags = nil
 	with.BuildTags = []string{"integration"}
 	dir, name := filepath.Split(path)
-	inWithout, err := without.MatchFile(dir, name)
+	inWithout, err = without.MatchFile(dir, name)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	inWith, err := with.MatchFile(dir, name)
-	return inWith && !inWithout, err
+	inWith, err = with.MatchFile(dir, name)
+	return inWithout, inWith, err
 }
 
 // createsTempDir reports whether the file calls TempDir (testing's or
