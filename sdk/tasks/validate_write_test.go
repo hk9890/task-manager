@@ -161,7 +161,7 @@ func TestUpdate_RefusesAViolationThisWriteIntroduces(t *testing.T) {
 	}
 }
 
-// MONITORING.md defines io_error as a failed store *write*. A validation refusal
+// logIOError defines io_error as a failed store *write*. A validation refusal
 // touches no file, so recording it there fired the alert on rejected input.
 func TestLogIOError_ValidationRefusalIsNotAnIOError(t *testing.T) {
 	var buf bytes.Buffer

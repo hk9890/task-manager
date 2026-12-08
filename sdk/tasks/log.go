@@ -137,7 +137,11 @@ func hookLogOutcome(event string, dec hookDecision) (slog.Level, string) {
 // logHook records one hook invocation with its wall-clock duration — the main
 // signal for the in-lock cost of pre-hooks (HOOK-SPEC §4/§8, MONITORING.md).
 // Post-hooks run outside the lock, so `event` is what separates lock cost from
-// the rest.
+// the rest. Every invocation logs one record, whatever its outcome: only the
+// level and `decision` differ. `decision=error` is the hook itself misbehaving
+// — missing, timed out, killed by a signal — in either phase; for a pre-hook it
+// also blocks the write. hookID is the effective id pkg:<package>:<hook>
+// (HOOK-SPEC §3.2), so two packages' hooks of one name stay apart.
 func (s *Store) logHook(event, hookID, issueID string, dec hookDecision, res exec.Result) {
 	level, decision := hookLogOutcome(event, dec)
 	s.logger.LogAttrs(context.Background(), level, "hook",
@@ -163,7 +167,8 @@ const (
 	opRelRemove     = "rel_remove"
 )
 
-// logWrite records a committed write (MONITORING.md "Write committed", debug).
+// logWrite records a committed lifecycle transition at debug: `op` is create,
+// update, close or reopen, and an import logs as a create.
 func (s *Store) logWrite(trans transition, issueID string) {
 	s.logger.LogAttrs(context.Background(), slog.LevelDebug, "write",
 		slog.String("op", string(trans)),
@@ -171,12 +176,15 @@ func (s *Store) logWrite(trans transition, issueID string) {
 	)
 }
 
-// logIOError records a failed write through the store (MONITORING.md
-// "Store / IO error", error). op is a transition name for a gated mutation and
-// one of the op* constants above for the writes that are not transitions.
+// logIOError records a failed write through the store at error. op is a
+// transition name for a gated mutation and one of the op* constants above for
+// the writes that are not transitions. op names the operation, never the file:
+// a failed write of the content sidecar during a dependency edit logs dep_add.
+// The mutation did not land, and the issue's previous body stays readable
+// (TASK-STORAGE-SPEC §4.6 rule 4).
 //
-// A *ValidationError is dropped rather than recorded. MONITORING.md defines
-// io_error as a failed store *write*, and validation refuses the issue before
+// A *ValidationError is dropped rather than recorded. io_error means a failed
+// store *write*, and validation refuses the issue before
 // any file is touched — recording it here made an alert built on that metric
 // fire on rejected input, which is a user error and not a store fault. The
 // caller still receives the error either way.

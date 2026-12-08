@@ -5,21 +5,17 @@ request. **No direct commits to `main`.**
 
 ## Branch + worktree per feature
 
-- **Start** every feature in a worktree: use the `EnterWorktree` tool, never
-  `git worktree add`.
-- **Finish** with the `ExitWorktree` tool once the PR has landed: `action: "remove"`,
-  or `action: "keep"` to come back.
+Start every feature in a worktree with the `EnterWorktree` tool, never
+`git worktree add`. The merge step removes it.
 
 ## Change loop
 
 1. Make the change on the feature branch.
-2. Before you commit:
-   - Run the gate [TESTING.md](TESTING.md) names for a green change.
-   - **Behaviour change** → update the matching spec in `docs/specs/` in the same
-     change (see [REVIEWING.md](REVIEWING.md#blocking)).
-   - **Change a user would notice** → update the page covering it in
-     `docs/user-guide/` in the same change (see [REVIEWING.md](REVIEWING.md#also-check)).
-3. Commit on the branch.
+2. Update the docs that [REVIEWING.md § Blocking](REVIEWING.md#blocking) and
+   [§ Also check](REVIEWING.md#also-check) require, in the same change.
+3. Run `mise run quality`, then commit on the branch.
+4. Run the green gate, `mise run quality:full`, before `git push`.
+   [TESTING.md](TESTING.md) owns both gates.
 
 ## Land via pull request
 
@@ -30,7 +26,6 @@ gh pr create --fill
 
 - Review the PR against [REVIEWING.md](REVIEWING.md) before the merge: call the Skill
   tool with `worktree-flow:worktree-review` and the argument `<pr>`.
-- Merge the PR into `main`.
-- Update tracker state with `taskmgr`: close finished issues and file follow-ups.
-- **Not done** until the branch is pushed, the PR is open or merged, and the
-  tracker state is synced.
+- List resolved issue ids in the PR body; close none. File follow-ups with `taskmgr`.
+- Stop at the reviewed PR. The user runs `/worktree-flow:worktree-merge <pr>`: it
+  squash-merges into `main`, removes the worktree and closes the issues the PR resolves.

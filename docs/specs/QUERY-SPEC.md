@@ -66,7 +66,7 @@ operator a field does not support is a parse error (§4).
 | `creator` | string | `==` `!=` `~` | quoted or bareword |
 | `agent` | string | `==` `!=` `~` | quoted or bareword |
 | `session` | string | `==` `!=` `~` | quoted or bareword |
-| `parent` | issue ID | `==` `!=` | an issue ID, e.g. `"proj-0007"`; `==` may be `""` (no parent) |
+| `parent` | issue ID | `==` `!=` | an issue ID, e.g. `"proj-a81kzd"`; `==` may be `""` (no parent) |
 | `label` | string set | `==` `!=` `~` | quoted or bareword |
 | `text` | virtual string | `~` | quoted or bareword |
 | `created` | date | `==` `!=` `<` `<=` `>` `>=` | ISO date or timestamp (§3) |
@@ -191,7 +191,7 @@ text ~ "drill" && !blocked
 assignee == "hans" && (type == bug || type == chore)
 creator == "ada" && status == "open"
 closed > "2026-01-01"
-parent == "proj-0007"
+parent == "proj-a81kzd"
 ```
 
 ---

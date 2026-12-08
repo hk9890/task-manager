@@ -45,8 +45,9 @@ ordinary store — which is what makes relocating one a plain folder move.
 │   └── proj-w1e7hd.yml          #   a closed issue keeps its sidecar here
 ├── content/                     # body sidecars for issues whose body overflowed
 │   └── proj-8mq04b              #   (§4.6; no extension; never read by the hot scan)
-└── closed/                      # closed task files (cold, immutable)
-    └── proj-w1e7hd.md
+├── closed/                      # closed task files (cold, immutable)
+│   └── proj-w1e7hd.md
+└── packages/                    # optional: hook packages committed with the store (§4.1)
 ```
 
 Rules:
@@ -147,7 +148,7 @@ use:                      # optional; the hook packages this store takes its gat
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `prefix` | string | yes | `^[a-z][a-z0-9]*$`, max length 32. The ID prefix for every issue in the store. |
-| `hook_timeout` | duration | no | Store-wide per-hook wall-clock limit (Go duration; default `2s`, `0` disables). See [HOOK-SPEC.md](HOOK-SPEC.md) §3.1. |
+| `hook_timeout` | duration | no | Store-wide per-hook wall-clock limit (Go duration; unset means the per-user `hook_timeout`, else `2s`; `0` disables). See [HOOK-SPEC.md](HOOK-SPEC.md) §3.1. |
 | `use` | list | no | The hook packages this store uses; entry schema in [HOOK-SPEC.md](HOOK-SPEC.md) §3.5, package format in §3.6. |
 
 Unknown keys must be ignored by readers, never rejected. The `use` list and
@@ -490,8 +491,6 @@ An issue is **active** while its file lives in the store's hot directory and
   `closed/` first, then edits it in the hot directory (see below).
 - **Reopening** moves the file back to the hot directory, clears `closed` /
   `close_reason`, sets `status: open`, bumps `updated`, and re-enables writes.
-- Closed history may later be compacted. Only old entries in `closed/` are candidates:
-  compression gives up per-file diffing and grep (§1).
 
 > **Why partition at all**, and why on open against closed only, is
 > [decision 0004](../decisions/0004-a-store-partitions-issues-into-open-and-closed-only.md).

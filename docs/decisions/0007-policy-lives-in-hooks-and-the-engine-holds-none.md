@@ -1,4 +1,4 @@
-# 0007: Policy lives in hooks, and the engine holds none
+# 0007: Any behaviour that can be a hook is a hook, not engine code
 
 A behaviour that can be a hook, a script the engine runs at an issue state transition, is a hook
 and not engine code. That split lets the engine stay small and still support complex,

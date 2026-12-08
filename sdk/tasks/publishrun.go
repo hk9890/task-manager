@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // publishrun.go — publishing the central stores to a git remote, the
-// imperative shell (SDK-SPEC §1).
+// imperative shell (SDK-SPEC §8).
 //
 // The git work tree is <central_root>/stores itself, on the branch
 // machine/<machine-id>. Only this machine ever pushes that branch, so a push is
@@ -65,7 +65,7 @@ const publishLockWaitWarn = 5 * time.Second
 const publishLockWaitMax = 2 * time.Minute
 
 // InitPublish makes <central_root>/stores a git work tree on the branch
-// machine/<machine-id> that publishes to remote as "origin" (SDK-SPEC §1). A
+// machine/<machine-id> that publishes to remote as "origin" (SDK-SPEC §8). A
 // relative local path is resolved against the working directory. The returned
 // PublishInfo.Remote is the URL without its user and password. Running it
 // again with the same remote changes nothing; a different one is refused. It
@@ -155,7 +155,7 @@ func (p *publisher) initPublish(remote string) (PublishInfo, error) {
 }
 
 // Publish commits what changed under <central_root>/stores and pushes it to
-// machine/<machine-id> (SDK-SPEC §1). The add is taken under the central-root
+// machine/<machine-id> (SDK-SPEC §8). The add is taken under the central-root
 // lock and the write lock of every registered central store, so the commit is
 // of a settled state; the commit and the push run with those released, and the
 // push ends after publishPushTimeout.
@@ -178,7 +178,8 @@ func publishWith(fs vfs.FS, e env.Environment, runner exec.Runner, opts ...Optio
 }
 
 // publish runs one loaded publish and logs its outcome: the summary record on
-// success, publish_error on a failure.
+// success, publish_error on a failure. The summary's retries and lock_wait_ms
+// carry the whole wait on busy store locks.
 func (p *publisher) publish() (PublishResult, error) {
 	start := p.now()
 	res, err := p.commitAndPush()
@@ -344,7 +345,7 @@ func (p *publisher) recordInit(remote string, created bool) error {
 }
 
 // PublishStatus reports this machine's sync state without running a sync
-// (SDK-SPEC §1): whether sync init has run, the machine and its branch, what
+// (SDK-SPEC §8): whether sync init has run, the machine and its branch, what
 // the last successful publish recorded, and whether a publish runs now. It
 // runs no git and takes no lock while the publish lock file is empty, which it
 // is whenever no publish runs.
@@ -485,7 +486,8 @@ func (p *publisher) enter(stage string) {
 // busy publish lock is info, not error: a timer that fires while a manual sync
 // runs expects it, and the next tick publishes. A failure after this run
 // committed, or in the push, also says whether this run committed and which
-// commit stays unpushed.
+// commit stays unpushed; head is empty when the failure came before HEAD was
+// read.
 func (p *publisher) logFailure(err error) {
 	level := slog.LevelError
 	if errors.Is(err, ErrPublishBusy) {
@@ -613,10 +615,11 @@ func (p *publisher) gitWithin(timeout time.Duration, args ...string) (string, er
 	}
 }
 
-// logGit records one git run. A success, and an answer (gitAnswer), are
-// debug; any other exit, and git that did not exit on its own — not started,
-// timed out, killed — are warn with git's stderr, and exit -1 for the last
-// three.
+// logGit records one git run: cmd is the git subcommand, and duration_ms the
+// process's own wall-clock time. A success, and an answer (gitAnswer), are
+// debug; any other exit, a push the remote rejects included, and git that did
+// not exit on its own — not started, timed out, killed — are warn with git's
+// stderr, and exit -1 for the last three.
 func (p *publisher) logGit(args []string, res exec.Result, answer bool) {
 	exit := res.ExitCode
 	if res.Category != exec.Completed {

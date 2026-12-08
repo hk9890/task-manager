@@ -101,11 +101,12 @@ func defaultNow() time.Time {
 
 // Config is the persisted per-project configuration.
 type Config struct {
-	// Prefix is prepended to allocated issue IDs, e.g. "agt" -> "agt-0001".
+	// Prefix is prepended to allocated issue IDs, e.g. "agt" -> "agt-3k9f2x".
 	Prefix string `yaml:"prefix"`
 
-	// HookTimeout is the global per-hook wall-clock limit as a Go duration
-	// string ("2s", "5m"); empty means the 2s default, "0" disables it. It is
+	// HookTimeout is the store's per-hook wall-clock limit as a Go duration
+	// string ("2s", "5m"); empty means the per-user hook_timeout, else 2s;
+	// "0" disables it. It is
 	// parsed and validated lazily on the first write (HOOK-SPEC §3.1/§3.4), not
 	// on read, so a malformed value never breaks queries.
 	HookTimeout string `yaml:"hook_timeout,omitempty"`
@@ -939,8 +940,9 @@ func (s *Store) withLock(fn func() error) error {
 // Without a lock timeout it waits as long as a holder holds either. With one,
 // a goroutine waits for both exactly as an unbounded writer does, so it keeps
 // its place among the other waiters, and lock gives up with ErrStoreBusy when
-// the timeout runs out first. The goroutine then goes on waiting, and releases
-// both locks as soon as it holds them: a flock wait cannot be cancelled.
+// the timeout runs out first, and logs store_busy: the write wrote nothing.
+// The goroutine then goes on waiting, and releases both locks as soon as it
+// holds them: a flock wait cannot be cancelled.
 func (s *Store) lock() (release func(), err error) {
 	if s.lockTimeout <= 0 {
 		return s.lockWait()

@@ -88,6 +88,5 @@ taskmgr list -q 'ready' --sort priority --limit 10
 taskmgr list --sort created --reverse
 ```
 
-`--sort` takes `work` (the default: priority, then oldest), `id`, `priority`, `created`,
-`updated` or `closed`. Every sort breaks ties on the ID, so the order is stable between
-runs.
+The default order is work order (`--sort work`): priority, then oldest. Every sort breaks ties on the ID,
+so the order is stable between runs. `taskmgr list --help` lists the other sort keys.

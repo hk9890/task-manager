@@ -179,7 +179,7 @@ func TestLogHook_ErrorDecisionIsPhaseIndependent(t *testing.T) {
 
 // The writes that are not lifecycle transitions emit no `write` record, but a
 // failure must still surface as io_error — otherwise a failed comment or dep
-// write is invisible at every log level (MONITORING.md).
+// write is invisible at every log level (logIOError).
 func TestLogIOError_NonTransitionWrites(t *testing.T) {
 	// The faulted vfs call differs by write shape: comments append to the
 	// sidecar, dep/rel edits rewrite the issue file.

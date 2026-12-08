@@ -63,9 +63,14 @@ func (e *memDirEntry) Info() (os.FileInfo, error) { return &e.fi, nil }
 
 // Mem is an in-memory implementation of FS. It is safe for concurrent use.
 //
-// WriteAtomic and Append are plain map writes (fsync is a no-op). Lock is an
-// in-process mutex — it does not prove cross-process flock behaviour (that is
-// L3's job). ReadDir sees all prior writes within the same Mem.
+// WriteAtomic and Append are plain map writes (fsync is a no-op), so Mem
+// cannot model a crash before the parent-directory fsync or a torn append:
+// durability is proven on a real disk at L3. Lock is an in-process mutex — it
+// does not prove cross-process flock behaviour; cmd/lock_cli_test.go does, from
+// separate processes. ReadDir sees all prior writes within the same Mem.
+//
+// A write, rename, move or lock whose parent directory is missing fails with
+// an os.ErrNotExist-wrapped error, as osFS does.
 //
 // Use FailOn to inject errors: the first fault whose op+pathGlob matches a
 // call returns the registered error and is consumed (fires exactly once). Call
@@ -311,11 +316,9 @@ func (m *Mem) Append(name string, data []byte, perm os.FileMode) error {
 // the oldpath matches, the error is returned and no files are modified.
 //
 // Mem.Rename supports files only. Renaming a directory is not implemented
-// (it would silently leave child-path keys orphaned). Callers that need to
-// move a directory should use a sequence of file-level Rename calls after
-// re-creating the target directory with MkdirAll. In production code the only
-// Rename calls go through closeMove and openWithFS, which always rename a
-// single task .md file between two directories that already exist.
+// (it would silently leave child-path keys orphaned); move a directory with
+// MoveTree. Production code renames only single files: an issue .md between
+// partitions, and a staged content sidecar.
 //
 // The destination parent directory must already exist; if it does not, Rename
 // returns an os.ErrNotExist-wrapped error, matching real osFS behaviour.
@@ -473,7 +476,7 @@ func (m *Mem) RemoveAll(path string) error {
 
 // Lock acquires an in-process exclusive lock on path. Multiple sequential
 // callers within the same process are serialized. The lock does not interact
-// with the real filesystem — cross-process locking is an L3 concern.
+// with the real filesystem — see Mem for where cross-process locking is proven.
 //
 // Like every other method it honours FailOn("Lock", …), so the lock-acquisition
 // failure path — reachable in production on a read-only filesystem, on a mount

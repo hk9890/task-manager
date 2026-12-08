@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // publish_log_test.go — L2 for the records a publish and an init log
-// (MONITORING.md "Publishing"), on the publishrun_test.go fixture: the
+// (the calls in publishrun.go), on the publishrun_test.go fixture: the
 // stages, one record per git run and the level it is at, the summary, the
 // failure, the wait on a busy store, and a remote's credentials kept out.
 package tasks

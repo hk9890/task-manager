@@ -24,7 +24,7 @@ github.com/hk9890/task-manager     root module — the taskmgr CLI (cobra)
 └── docs/
     ├── decisions/                one record per design decision in force
     ├── specs/                    the normative contract — the table below
-    ├── implementation/           orientation maps that own nothing; the specs are normative
+    ├── implementation/           the package map; owns nothing, the specs are normative
     └── user-guide/               the pages for someone who installed taskmgr (DOCUMENTING.md)
 ```
 
@@ -52,9 +52,8 @@ The specs are **normative**. Which one owns a subject:
 | [QUERY-SPEC](specs/QUERY-SPEC.md) | The filter-expression language: grammar, fields, operators, evaluation scope |
 | [HOOK-SPEC](specs/HOOK-SPEC.md) | Lifecycle-gate hooks: the eight events, the payload, the decision contract |
 
-Two documents under [implementation/](implementation/) orient without owning anything:
-[PACKAGE-OVERVIEW](implementation/PACKAGE-OVERVIEW.md) maps the packages,
-[TESTING-STRATEGY](implementation/TESTING-STRATEGY.md) the four test layers.
+[implementation/PACKAGE-OVERVIEW](implementation/PACKAGE-OVERVIEW.md) maps the packages
+without owning anything.
 
 ## Finding things
 
@@ -62,10 +61,10 @@ Two documents under [implementation/](implementation/) orient without owning any
 rg -n 'Use:\s+"' cmd/                                    # every command the CLI serves
 rg -n '^func \(s \*Store\)' sdk/tasks/                   # every operation the engine offers
 rg -n '^\tErr\w+' sdk/tasks/*.go                         # the error sentinels callers match with errors.Is
-rg -n 'kind: field' sdk/tasks/internal/query/parse.go    # every query field and the operators it allows
-rg -n 'mayImport\w+ :=|mayDeclareStoreMethods :=|^\t\t"\w+\.go":' sdk/tasks/importboundary_test.go  # the four shell exemption lists
-rg -n 'add\("' sdk/tasks/validate.go                    # every field constraint enforced before a write
-rg -n 'MaxInlineBody|joinInlineBody' sdk/tasks/overflow.go      # the body-overflow watermarks
+rg -n '^\t"\w+":\s+\{' sdk/tasks/internal/query/parse.go  # every query field and the operators it allows
+rg -n 'map\[string\]bool\{|^\t\t"\w+\.go":' sdk/tasks/importboundary_test.go  # the four shell exemption lists
+rg -n '\badd\(' sdk/tasks/validate.go                    # every field constraint enforced before a write
+rg -n '^\t\w+ += \d+$' sdk/tasks/overflow.go             # the body size constants
 rg -n '<field-name>' sdk/tasks/frontmatter.go            # how a stored field is read and written
 ```
 
