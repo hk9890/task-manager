@@ -89,8 +89,8 @@ type hookSet struct {
 	hooks   []compiledHook
 }
 
-// forEvent returns the hooks registered for event, preserving config order
-// (HOOK-SPEC §4: hooks run in config order).
+// forEvent returns the hooks registered for event, preserving merged-chain
+// order (HOOK-SPEC §3.5, §4).
 func (hs *hookSet) forEvent(event string) []compiledHook {
 	var out []compiledHook
 	for _, h := range hs.hooks {

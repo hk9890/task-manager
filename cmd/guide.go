@@ -305,7 +305,7 @@ const guideOverviewTail = `
 
 // renderGuideOverview builds what an unqualified `taskmgr guide` prints: the job
 // list, the topics this store's packages own, and the overview fragments of the
-// installed packages.
+// packages this store uses.
 //
 // It is a **router**, not a summary. Measurement is what decided that: the
 // guide's own prose is about 2% of a session's tokens, while an agent that has

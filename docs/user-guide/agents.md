@@ -34,7 +34,8 @@ the binary needs no files and no network.
 The guide is written to be **injected**, not read. Most agent frameworks can run a command
 and paste its output into a prompt before the model sees it.
 
-Inject the named job when you know it, as above. Otherwise inject the bare `taskmgr guide`
+Inject the named job when you know it, as above, and in a store with packages the bare
+`taskmgr guide` as well. Otherwise inject the bare `taskmgr guide`
 — it costs the same whatever the agent does next, so the agent fetches the job it needs
 and never pays for one it does not.
 

@@ -104,8 +104,9 @@ type Config struct {
 	// Prefix is prepended to allocated issue IDs, e.g. "agt" -> "agt-0001".
 	Prefix string `yaml:"prefix"`
 
-	// HookTimeout is the global per-hook wall-clock limit as a Go duration
-	// string ("2s", "5m"); empty means the 2s default, "0" disables it. It is
+	// HookTimeout is the store's per-hook wall-clock limit as a Go duration
+	// string ("2s", "5m"); empty means the per-user hook_timeout, else 2s;
+	// "0" disables it. It is
 	// parsed and validated lazily on the first write (HOOK-SPEC §3.1/§3.4), not
 	// on read, so a malformed value never breaks queries.
 	HookTimeout string `yaml:"hook_timeout,omitempty"`

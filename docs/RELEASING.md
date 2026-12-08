@@ -90,8 +90,8 @@ on a clean, up-to-date tree.
    Do not skip it. **A pushed tag cannot be taken back**: the Go module proxy
    caches `vX.Y.Z` against that commit the moment the tag lands, so a release that
    dies partway through burns the version and the next one has to be `vX.Y.Z+1`.
-   It is the only run on the commit you are about to tag that signs before the tag
-   exists ([below](#validating-the-config-locally)).
+   It is the run you start on purpose to sign the commit you are about to tag
+   ([below](#validating-the-config-locally)).
 
 6. Tag the CLI on the commit that pins the SDK and push it — this starts the
    Release workflow (it filters to `v[0-9]*`, so only this tag triggers it):
