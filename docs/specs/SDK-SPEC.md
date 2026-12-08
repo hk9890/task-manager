@@ -1532,10 +1532,16 @@ Of the options it reads only `WithClock`.
 
 - **Before `sync init`** — no `.git` in `stores/`, or no remote recorded — it returns the
   zero `PublishCheck` and writes nothing. So does a config with both `sync_interval` and
-  `sync_warn_after` at `0`.
+  `sync_warn_after` at `0`, a home that cannot be located, and a per-user config that
+  cannot be read: as on any read (CONFIG-SPEC §1), where sync is not set up nothing here
+  may fail, and where it is, every write and `Publish` report the config. The durations
+  are parsed only once sync is set up.
 - **`LastSync`** is the publish state file's, on the terms of `PublishStatus`.
-- **`Stale`** is `sync_warn_after` above zero and either no `LastSync` or one more than
-  `sync_warn_after` before now.
+- **`Stale`** is `sync_warn_after` above zero and either no `LastSync`, one more than
+  `sync_warn_after` before now, or one after now.
+- **A time after now** — a `LastSync` or an attempt recorded before the clock was set
+  back — counts as long ago, for `Start` as for `Stale`. Waiting for the clock to pass it
+  would pause the schedule, and hide the warning, for as long as the clock was wrong.
 - **`Start`** is a publish that is due: `sync_interval` above zero, and at least
   `sync_interval` since the later of `LastSync` and the attempt `.publish.attempt` records
   (CONFIG-SPEC §3). A due check tries the lock on that file without waiting, reads it
@@ -1548,7 +1554,9 @@ Of the options it reads only `WithClock`.
   `.publish.attempt`, stats `stores/.git`, and reads the hostname when no `machine_id` is set. It takes no
   lock.
 - **Errors.** A damaged state file, an invalid machine ID or an invalid duration is an
-  error, as in `PublishStatus`. Damaged content in `.publish.attempt` is no attempt.
+  error, as in `PublishStatus`. Damaged content in `.publish.attempt` is no attempt. A
+  claim that fails — the lock or the write of `.publish.attempt` — returns the error with
+  `Stale` and `LastSync` filled in, so a caller still warns.
 
 **What the locks cover, and why the commit and the push are outside them.** The
 `git add --all` of step 3 runs under the central-root lock (CONFIG-SPEC §3), then the

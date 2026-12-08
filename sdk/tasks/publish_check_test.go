@@ -224,6 +224,51 @@ func TestCheckPublish_AfterInitBeforeAnySync_StaleAndStarts(t *testing.T) {
 	}
 }
 
+// Where sync is not set up, nothing a check reads may fail a command: a home
+// that cannot be located, a config that cannot be read, a duration that is
+// none.
+func TestCheckPublish_NotSetUp_NoErrorWhateverTheConfig(t *testing.T) {
+	t.Run("no home", func(t *testing.T) {
+		if check, err := checkPublishWith(vfs.NewMem(), env.Fake{}, clockAt(synced)); err != nil || check != (PublishCheck{}) {
+			t.Errorf("check, err = %+v, %v, want the zero check and no error", check, err)
+		}
+	})
+	for _, config := range []string{"version: [1\n", "version: 1\nsync_interval: often\n"} {
+		t.Run(config, func(t *testing.T) {
+			fs, e, _, _ := publishFixture(t, false)
+			writeGlobalConfig(t, fs, config)
+			if check, err := checkPublishWith(fs, e, clockAt(synced)); err != nil || check != (PublishCheck{}) {
+				t.Errorf("check, err = %+v, %v, want the zero check and no error", check, err)
+			}
+		})
+	}
+}
+
+// A claim that fails still says the mirror is stale.
+func TestCheckPublish_ClaimFails_StillReportsStale(t *testing.T) {
+	fs, e := syncedFixture(t)
+	fs.FailOn("TryLock", publishAttemptPath, errors.New("read-only file system"))
+
+	check, err := checkPublishWith(fs, e, clockAt(synced.Add(25*time.Hour)))
+	if err == nil || check.Start || !check.Stale || !check.LastSync.Equal(synced) {
+		t.Errorf("check, err = %+v, %v, want an error, no start, stale with LastSync %s", check, err, synced)
+	}
+}
+
+// After the clock was set back, a recorded time after now must not pause the
+// schedule or hide the warning.
+func TestCheckPublish_TimesAfterNow_DueAndStale(t *testing.T) {
+	fs, e := syncedFixture(t)
+	if !checkAt(t, fs, e, synced.Add(time.Hour*24*365)).Start {
+		t.Fatal("first check did not start")
+	}
+
+	check := checkAt(t, fs, e, synced.Add(-time.Hour))
+	if !check.Start || !check.Stale {
+		t.Errorf("check an hour before the recorded sync = %+v, want a start and stale", check)
+	}
+}
+
 func TestCheckPublish_InvalidConfiguredDuration_NamesTheKey(t *testing.T) {
 	fs, e := syncedFixture(t)
 	writeGlobalConfig(t, fs, "version: 1\nsync_warn_after: soon\n")

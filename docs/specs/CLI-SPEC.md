@@ -612,26 +612,36 @@ What is due, and which of several commands at once starts it, is the SDK's
 per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
 
 - **Which commands check:** all but `sync` and `sync init`, which publish or set up, and
-  `help`, `--help`, `completion`, `version` and the bare `taskmgr`, which touch no data. A
+  `help`, `--help`, a command group or the bare `taskmgr` run without a subcommand,
+  `completion`, the shell-completion requests and `version`, which touch no data. A
   command that fails checks too.
+- **Inside a hook nothing checks.** A command run with `TASKMGR_HOOK_EVENT` set (HOOK-SPEC
+  §5.1) neither warns nor starts: the hook's stderr is its message (HOOK-SPEC §6.1), and a
+  pre-hook runs under the store lock.
 - **The start.** A due check starts the running `taskmgr` binary as `taskmgr sync`, in a
   session of its own, with no terminal and its output discarded, and the command exits
-  without waiting for it. A failed sync is seen only through the warning below;
+  without waiting for it. The child runs with `SSH_ASKPASS_REQUIRE=never` and
+  `GCM_INTERACTIVE=never` added to the environment, so ssh and the Git Credential Manager
+  open no dialog nobody asked for: a push that needs a passphrase fails, and `taskmgr
+  sync` at a terminal shows what it needs. A failed sync is seen only through the warning below;
   `taskmgr sync` by hand shows its reason.
 - **The warning.** While the mirror is stale, each checking command prints one line on
   stderr, after its own output and error:
 
   ```
   taskmgr: warning: the last sync of the central stores was 3 days ago, more than sync_warn_after 24h; run 'taskmgr sync' to see why
-  taskmgr: warning: no sync of the central stores has succeeded on this machine yet; run 'taskmgr sync' to see why
+  taskmgr: warning: no successful sync of the central stores is recorded for this machine ID; run 'taskmgr sync' to see why
+  taskmgr: warning: the last sync of the central stores is recorded after the current time; run 'taskmgr sync' to see why
   ```
 
-  The age is whole days from two days on, hours and minutes from a minute on, else
-  seconds.
+  When the same check started a sync, the line ends `; a sync has started in the
+  background` instead, since a `taskmgr sync` by hand would be refused while it runs. The
+  age is whole days from two days on, hours and minutes from a minute on, else seconds.
 - **Nothing here fails the command.** A check that fails — a damaged state file, an
-  invalid `machine_id` or duration — prints `taskmgr: warning: background sync: <error>`;
-  a start that fails prints `taskmgr: warning: background sync did not start: <error>`.
-  The exit code and stdout are the command's own.
+  invalid `machine_id` or duration, an attempt file it cannot lock or write — prints
+  `taskmgr: warning: background sync: <error>`, after the stale warning when the check got
+  that far; a start that fails prints `taskmgr: warning: background sync did not start:
+  <error>`. The exit code and stdout are the command's own.
 
 ---
 

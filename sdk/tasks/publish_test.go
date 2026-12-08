@@ -374,6 +374,8 @@ func TestPublishDue_FromTheLastTimeAndOffAtZero(t *testing.T) {
 		{"never attempted", last, time.Time{}, 2 * time.Hour, true},
 		{"interval 0", last.Add(1000 * time.Hour), last, 0, false},
 		{"never attempted, interval 0", last, time.Time{}, 0, false},
+		{"recorded after now", last.Add(-time.Hour), last, 2 * time.Hour, true},
+		{"recorded after now, interval 0", last.Add(-time.Hour), last, 0, false},
 	} {
 		if got := publishDue(tc.now, tc.last, tc.interval); got != tc.want {
 			t.Errorf("%s: publishDue = %v, want %v", tc.name, got, tc.want)
@@ -395,6 +397,7 @@ func TestPublishStale_AfterWarnAfterOrNeverAndOffAtZero(t *testing.T) {
 		{"never synced", synced, time.Time{}, 24 * time.Hour, true},
 		{"warn_after 0", synced.Add(1000 * time.Hour), synced, 0, false},
 		{"never synced, warn_after 0", synced, time.Time{}, 0, false},
+		{"recorded after now", synced.Add(-time.Hour), synced, 24 * time.Hour, true},
 	} {
 		if got := publishStale(tc.now, tc.lastSync, tc.warnAfter); got != tc.want {
 			t.Errorf("%s: publishStale = %v, want %v", tc.name, got, tc.want)

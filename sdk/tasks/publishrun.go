@@ -393,7 +393,9 @@ func publishStatusWith(fs vfs.FS, e env.Environment) (PublishState, error) {
 // record is written under a lock that is tried, never waited for, so of
 // callers that check at once one gets Start and the others go on, and a
 // failing publish is asked for once per interval, not on every call. When no
-// publish is due it reads four small files and takes no lock. Of the options,
+// publish is due it reads three small files, stats one, and takes no lock.
+// A time recorded later than now, after the clock was set back, counts as
+// long ago, so a wrong clock cannot pause the schedule. Of the options,
 // only WithClock is read.
 func CheckPublish(opts ...Option) (PublishCheck, error) {
 	return checkPublishWith(vfs.NewOS(), env.NewOS(), opts...)
@@ -401,10 +403,32 @@ func CheckPublish(opts ...Option) (PublishCheck, error) {
 
 // checkPublishWith has no process runner: a check that ran git would panic in
 // its L2 test, which is how that test proves it runs none.
+//
+// A home that cannot be located, or a per-user config that cannot be read,
+// is the zero check with no error, as for a read (CONFIG-SPEC §1): where sync
+// is not set up nothing here may fail, and where it is, every write and
+// `taskmgr sync` report the config. A claim that fails returns the check
+// filled in with the error, so a caller can still warn that the mirror is
+// stale.
 func checkPublishWith(fs vfs.FS, e env.Environment, opts ...Option) (PublishCheck, error) {
 	p := newPublisher(fs, e, nil, opts)
-	_, cfg, croot, err := centralConfig(fs, e)
+	home, err := taskmgrHome(e)
 	if err != nil {
+		return PublishCheck{}, nil
+	}
+	cfg, err := loadGlobalConfig(fs, home)
+	if err != nil {
+		return PublishCheck{}, nil
+	}
+	p.croot = centralRoot(cfg, home)
+	p.dir = filepath.Join(p.croot, storesSubdir)
+	if _, err := fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {
+		return PublishCheck{}, nil
+	} else if err != nil {
+		return PublishCheck{}, err
+	}
+	rec, err := p.readRecord()
+	if err != nil || rec.Remote == "" {
 		return PublishCheck{}, err
 	}
 	interval, err := parseSyncDuration("sync_interval", cfg.SyncInterval, defaultSyncInterval)
@@ -417,16 +441,6 @@ func checkPublishWith(fs vfs.FS, e env.Environment, opts ...Option) (PublishChec
 	}
 	if interval == 0 && warnAfter == 0 {
 		return PublishCheck{}, nil
-	}
-	p.croot, p.dir = croot, filepath.Join(croot, storesSubdir)
-	if _, err := fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {
-		return PublishCheck{}, nil
-	} else if err != nil {
-		return PublishCheck{}, err
-	}
-	rec, err := p.readRecord()
-	if err != nil || rec.Remote == "" {
-		return PublishCheck{}, err
 	}
 	if p.id, err = machineIDOf(cfg.MachineID, e.Hostname); err != nil {
 		return PublishCheck{}, err

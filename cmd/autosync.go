@@ -37,19 +37,24 @@ import (
 // replaces it to count the starts instead of spawning.
 var startSync = startSyncProcess
 
+// clock is the time the check runs at, given to tasks.CheckPublish and used
+// for the age the warning states. A test pins it.
+var clock = time.Now
+
 // autoSync runs the check after the command ran. Nothing it finds fails the
-// command: a check or a start that fails is one warning line on stderr.
+// command: a check or a start that fails is one warning line on stderr. A
+// check that fails after it found the mirror stale still says so.
 func autoSync(ran *cobra.Command) {
 	if !autoSyncs(ran) {
 		return
 	}
-	check, err := tasks.CheckPublish()
+	now := clock()
+	check, err := tasks.CheckPublish(tasks.WithClock(func() time.Time { return now }))
+	if check.Stale {
+		_, _ = fmt.Fprintln(stderr, staleWarning(check, now))
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "taskmgr: warning: background sync: %v\n", err)
-		return
-	}
-	if check.Stale {
-		_, _ = fmt.Fprintln(stderr, staleWarning(check, time.Now()))
 	}
 	if check.Start {
 		if err := startSync(); err != nil {
@@ -59,11 +64,15 @@ func autoSync(ran *cobra.Command) {
 }
 
 // autoSyncs reports whether the command that ran checks for a sync: every one
-// but sync and sync init themselves, which publish or set up, and help,
-// completion and version, which touch no data. A nil command is a failure
-// before cobra found one.
+// but sync and sync init themselves, which publish or set up, and help, a
+// command group or the bare taskmgr, which only print help (a group's run is
+// installUsageErrors' dispatcher), completion and version, which touch no
+// data. A command
+// a hook runs does not check either: the hook's stderr is its message, and a
+// pre-hook runs under the store lock. A nil command is a failure before cobra
+// found one.
 func autoSyncs(ran *cobra.Command) bool {
-	if ran == nil || ran == rootCmd {
+	if ran == nil || ran.HasAvailableSubCommands() || os.Getenv("TASKMGR_HOOK_EVENT") != "" {
 		return false
 	}
 	if f := ran.Flags().Lookup("help"); f != nil && f.Changed {
@@ -81,26 +90,35 @@ func autoSyncs(ran *cobra.Command) bool {
 	return true
 }
 
-// staleWarning is the line printed while the mirror is stale.
+// staleWarning is the line printed while the mirror is stale. When this check
+// has just started a sync, a `taskmgr sync` by hand would be refused while it
+// runs, so the line says it started instead.
 func staleWarning(check tasks.PublishCheck, now time.Time) string {
-	const advice = "; run 'taskmgr sync' to see why"
-	if check.LastSync.IsZero() {
-		return "taskmgr: warning: no sync of the central stores has succeeded on this machine yet" + advice
+	advice := "; run 'taskmgr sync' to see why"
+	if check.Start {
+		advice = "; a sync has started in the background"
+	}
+	switch {
+	case check.LastSync.IsZero():
+		return "taskmgr: warning: no successful sync of the central stores is recorded for this machine ID" + advice
+	case check.LastSync.After(now):
+		return "taskmgr: warning: the last sync of the central stores is recorded after the current time" + advice
 	}
 	return fmt.Sprintf("taskmgr: warning: the last sync of the central stores was %s ago, more than sync_warn_after %s%s",
 		age(now.Sub(check.LastSync)), shortDuration(check.WarnAfter), advice)
 }
 
-// age words how long ago something was: whole days from two days on, hours
-// and minutes from a minute on, else seconds.
+// age words how long ago something was, to the second: whole days from two
+// days on, hours and minutes from a minute on, else seconds.
 func age(d time.Duration) string {
+	d = d.Round(time.Second)
 	switch {
 	case d >= 48*time.Hour:
 		return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
 	case d >= time.Minute:
 		return shortDuration(d.Round(time.Minute))
 	default:
-		return d.Round(time.Second).String()
+		return d.String()
 	}
 }
 
@@ -118,14 +136,17 @@ func shortDuration(d time.Duration) string {
 
 // startSyncProcess starts this binary as `taskmgr sync` in a session of its
 // own, with no terminal and its output discarded, and lets it run on after
-// this process exits. A failure is not seen here: the stale warning reports
-// it, and a `taskmgr sync` by hand shows the reason.
+// this process exits. ssh and the Git Credential Manager are told not to open
+// a dialog nobody asked for: a push that needs a passphrase fails instead, the
+// stale warning reports it, and a `taskmgr sync` by hand, at a terminal, shows
+// what it needs.
 func startSyncProcess() error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	c := exec.Command(self, "sync")
+	c.Env = append(os.Environ(), "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
 	detach(c)
 	if err := c.Start(); err != nil {
 		return err

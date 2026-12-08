@@ -73,6 +73,11 @@ taskmgr: warning: the last sync of the central stores was 3 days ago, more than 
 ```
 
 Run `taskmgr sync` to see the reason, then fix it with [When sync refuses](#when-sync-refuses).
+When the line ends `a sync has started in the background` instead, that command has just
+started one: wait for it, as a `taskmgr sync` run meanwhile is refused.
+
+A background sync never opens a passphrase dialog. A push that needs one fails, and the
+warning appears; run `taskmgr sync` at a terminal to see what it needs.
 stdout and the exit code are unchanged, so a script that reads `--json` is not affected.
 
 Change the two limits, or turn either off with `0`, in the per-user config:

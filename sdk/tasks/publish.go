@@ -220,16 +220,20 @@ func parseSyncDuration(key, raw string, def time.Duration) (time.Duration, error
 
 // publishDue reports whether a publish is due at now: interval has passed
 // since last, the later of the last attempt and the last successful publish.
-// A zero last is long ago. A zero interval turns the schedule off.
+// A zero last is long ago, and so is one after now: the clock was set back
+// since it was recorded, and waiting for the clock to pass it could pause the
+// schedule for as long as the clock was wrong. A zero interval turns the
+// schedule off.
 func publishDue(now, last time.Time, interval time.Duration) bool {
-	return interval > 0 && now.Sub(last) >= interval
+	return interval > 0 && (last.After(now) || now.Sub(last) >= interval)
 }
 
 // publishStale reports whether the mirror is out of date enough to warn: no
-// successful publish is recorded, or the last one ended more than warnAfter
-// before now. A zero warnAfter turns the warning off.
+// successful publish is recorded, the last one ended more than warnAfter
+// before now, or it is recorded after now, for the reason publishDue gives. A
+// zero warnAfter turns the warning off.
 func publishStale(now, lastSync time.Time, warnAfter time.Duration) bool {
-	return warnAfter > 0 && (lastSync.IsZero() || now.Sub(lastSync) > warnAfter)
+	return warnAfter > 0 && (lastSync.IsZero() || lastSync.After(now) || now.Sub(lastSync) > warnAfter)
 }
 
 // encodePublishAttempt is the content of the attempt file: the attempt's time,

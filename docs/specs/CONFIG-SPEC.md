@@ -24,7 +24,10 @@ home — `mapping.yaml` and the `stores/` directory of central stores (§3).
 
 The engine ships **built-in defaults** for everything in §2, so a missing home or
 `config.yaml` is not an error — the defaults apply. The read path never writes; only a
-write command creates the home or `config.yaml`. This keeps reads side-effect-free
+write command creates the home or `config.yaml`. The one exception is the publish
+schedule: on a machine set up with `taskmgr sync init`, `CheckPublish` writes
+`.publish.attempt` (§3) after any command, a read included, and `taskmgr` then starts a
+sync ([CLI-SPEC](CLI-SPEC.md) §2.5). This keeps reads side-effect-free
 (ARCHITECTURE-SPEC §6, TASK-STORAGE-SPEC §7) and avoids two first-runs racing to create the home.
 
 ---
