@@ -84,11 +84,15 @@ wherever a person reads and clicks the id. Everywhere else write the bare id: co
 branches, PR bodies, issue text, files, and command arguments.
 
 The bare `taskmgr guide` tells an agent to write each issue it names to you in this form.
-A named job alone does not carry the rule, so inject the bare guide too.
+A named job alone does not carry the rule: where you want links, inject the bare guide too.
+
+Every command that takes an issue id, and the `--parent`, `--blocked-by` and `--related`
+flags, also accept the link form, so a link pasted from a reply works as it is. Input files
+and `-q` expressions take the bare id only.
 
 To open a link with a click, register the `taskmgr` scheme in your terminal. Have its
-handler remove `taskmgr://` and run `taskmgr show <id>` in the project's directory, because
-`taskmgr` finds the store from the directory it runs in. In kitty, add `taskmgr` to
+handler run `taskmgr show <link>` in the project's directory, because `taskmgr` finds the
+store from the directory it runs in. In kitty, add `taskmgr` to
 `url_prefixes`, and add a `protocol taskmgr` entry to `open-actions.conf` that launches the
 handler in the window's current directory.
 

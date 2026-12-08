@@ -59,6 +59,11 @@ the sentinel and the refs git leaves behind, never git's text.
 - Give it an `id` and a one-line `summary`. The summary is its line in the job list that
   every bare `taskmgr guide` prints, so write it with care.
 - Change the text of an existing section only to keep it true.
+- The fixed text of the bare overview, before and after the job list in `cmd/guide.go`,
+  routes.
+  Add a line that teaches only for a rule every caller needs after any job, in every
+  store, and state in [CLI-SPEC §5.1](specs/CLI-SPEC.md#51-guide-topics) why a package
+  `overview:` fragment cannot carry it.
 
 ## How to test
 

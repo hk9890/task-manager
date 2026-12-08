@@ -36,6 +36,7 @@ var showCmd = &cobra.Command{
 	Short: "Show full detail for one or more issues",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		bareIDs(args)
 		selected, err := selectedDetailFields(cmd)
 		if err != nil {
 			return err

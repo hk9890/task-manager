@@ -86,6 +86,12 @@ as a command does ([Store resolution](#store-resolution)).
 
 - The link form is for text a person reads and clicks: an agent's reply to its user.
   Commits, branches, PR bodies, issue text, files and command arguments carry the bare id.
+- Every issue-id argument (`show`, `update`, `close`, `reopen`, `dep`, `rel`, `comment`,
+  `tree`) and the `--parent`, `--blocked-by` and `--related` flags also accept the link
+  form, because a person pastes it from a reply. The CLI removes `taskmgr://` before the
+  SDK call, so the output and the store carry the bare id. A comment id, an input file
+  (`create --from`, `import`) and a `-q` expression take the bare id only: the link form
+  never reaches the SDK or the store.
 - `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
   (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
 
