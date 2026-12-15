@@ -34,7 +34,9 @@ the backlog with it. A local store has no registry name, so its issues have no l
 
 In order:
 
-1. `--store-name <name>` — an explicit override, naming a registered central store.
+1. `--store-name <name>` — an explicit override, naming a registered central store. An
+   issue link in an argument or flag names its store the same way, and wins over `--dir`
+   and the directory you are standing in ([Links](links.md)).
 2. **A local `.tasks/` found by walking up.** A local store always wins.
 3. **The registry** — the entry whose project path is the closest ancestor of where you
    are standing.

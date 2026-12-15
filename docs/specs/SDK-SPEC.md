@@ -1265,6 +1265,7 @@ var (
     ErrStoreExists        // a store already exists at the create/move target
     ErrImmutable          // attempted in-place write to a closed issue (closed/ partition)
     ErrStoreNotRegistered // a store name has no registry entry (CONFIG-SPEC §4)
+    ErrInvalidStoreName   // InitCentral, MoveToCentral, RenameCentral: a name outside the store-name grammar (CONFIG-SPEC §3)
     ErrInvalidLink        // ParseLink: not a link this version reads (CLI-SPEC "Links")
     ErrPackageMissing     // a use: entry resolves to a directory that is not there
     ErrPackageAmbiguous   // a name: entry that two installed repositories provide

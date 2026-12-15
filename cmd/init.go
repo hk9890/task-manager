@@ -17,6 +17,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -92,11 +93,19 @@ has no registry name, so its issues have no links.`,
 			return nil
 		}
 
+		// A local store at or above the project wins resolution, so a central
+		// store registered beside it would never answer.
+		if s, err := tasks.Open(root); err == nil {
+			return fmt.Errorf("a local store at %s already serves this project: promote it with 'taskmgr store move --central'", s.Dir())
+		}
 		name := flagStoreName
 		if name == "" {
 			name = filepath.Base(root)
 		}
 		s, err := tasks.InitCentral(root, name, prefix)
+		if flagStoreName == "" && (errors.Is(err, tasks.ErrInvalidStoreName) || errors.Is(err, tasks.ErrStoreExists)) {
+			return fmt.Errorf("%w — the name comes from the project directory: choose one with --store-name <name>, or create a local store with --local", err)
+		}
 		if err != nil {
 			return err
 		}

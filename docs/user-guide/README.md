@@ -4,7 +4,7 @@ Start at [Getting started](getting-started.md); the table sends you to the page 
 
 `taskmgr` is a task tracker made of files. Every issue is one Markdown file in a store:
 by default a central store under your taskmgr home, or a `.tasks/` directory you keep next
-to your code, so your tasks branch, diff, review and merge the way the rest of the
+to your code, where your tasks branch, diff, review and merge the way the rest of the
 repository does. There is no database, no server, and nothing to sign in to.
 
 From the terminal: `taskmgr guide` prints the everyday how-to, `taskmgr <command> --help`

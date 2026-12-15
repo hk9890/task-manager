@@ -233,6 +233,10 @@ Create a new store for the current project — centrally by default, or locally 
   must match the store-name grammar (CONFIG-SPEC §3). Fails if that subfolder or a
   registry entry for this path already exists. Central is the default because only a
   registered store has a name, and only a named store has [links](#links).
+  It is refused where a local store resolves from the project: that store wins
+  resolution, so the central one would never answer, and the error names
+  `store move --central` instead. Where the name was derived from the directory and is
+  invalid or taken, the error names `--store-name` and `--local`.
 - **Local (`--local`):** creates the `.tasks/` store directory and its `config.yaml`
   in the current project. Fails if a local store already exists. A local store has no
   registry name, so `--store-name` is refused rather than dropped.

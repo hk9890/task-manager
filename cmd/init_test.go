@@ -76,3 +76,45 @@ func TestInit_LocalRefusesAStoreName(t *testing.T) {
 		t.Errorf("init --local --store-name: exit %d, stderr %q; want 1 naming --store-name", code, errOut)
 	}
 }
+
+// A local store wins resolution, so a central store registered beside it would
+// never answer: init refuses and names the promote instead.
+func TestInit_RefusesWhereALocalStoreServes(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	root := t.TempDir()
+	if _, errOut, code := run(t, "--dir", root, "init", "--local"); code != 0 {
+		t.Fatalf("init --local: exit %d, stderr %q", code, errOut)
+	}
+
+	_, errOut, code := run(t, "--dir", root, "init")
+	if code != 1 || !strings.Contains(errOut, "store move --central") {
+		t.Errorf("init over a local store: exit %d, stderr %q; want 1 naming store move --central", code, errOut)
+	}
+	if out, _, _ := run(t, "store", "list"); strings.Contains(out, filepath.Base(root)) {
+		t.Errorf("init registered a shadowed central store:\n%s", out)
+	}
+}
+
+// The default name is the directory name, which may be no valid store name or
+// may be taken: the error says how to choose another.
+func TestInit_DerivedNameErrorNamesTheWayOut(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	invalid := filepath.Join(t.TempDir(), "My Project")
+	taken := filepath.Join(t.TempDir(), "api")
+	first := filepath.Join(t.TempDir(), "api")
+	for _, d := range []string{invalid, taken, first} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+	}
+	if _, errOut, code := run(t, "--dir", first, "init"); code != 0 {
+		t.Fatalf("init %s: exit %d, stderr %q", first, code, errOut)
+	}
+
+	for _, d := range []string{invalid, taken} {
+		_, errOut, code := run(t, "--dir", d, "init")
+		if code != 1 || !strings.Contains(errOut, "--store-name") || !strings.Contains(errOut, "--local") {
+			t.Errorf("init in %s: exit %d, stderr %q; want 1 naming --store-name and --local", d, code, errOut)
+		}
+	}
+}

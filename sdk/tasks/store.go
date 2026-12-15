@@ -61,6 +61,9 @@ var (
 	// by Resolve for an explicit StoreName override (CONFIG-SPEC §4), and by
 	// RenameCentral / RelinkCentral for the store they were asked to edit.
 	ErrStoreNotRegistered = errors.New("no central store registered under that name")
+	// ErrInvalidStoreName is returned when a store name to create, promote or
+	// rename to does not match the store-name grammar (CONFIG-SPEC §3).
+	ErrInvalidStoreName = errors.New("invalid store name")
 	// ErrImmutable is returned when a caller attempts an in-place write to a
 	// closed issue (which lives in closed/ and is immutable per TASK-STORAGE-SPEC §5).
 	// Reopen is the only permitted mutation for a closed issue; comment appends

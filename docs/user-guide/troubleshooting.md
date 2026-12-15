@@ -127,7 +127,7 @@ missing from it if:
 
 ## An issue vanished from `list`
 
-Closing moves the file into `.tasks/closed/`, and `list` and `search` read only active work
+Closing moves the file into the store's `closed/` directory, and `list` and `search` read only active work
 by default. Add `--all`, or ask for it: `taskmgr list -q 'status == "closed"'`.
 `taskmgr show <id>` finds it either way, and `taskmgr reopen <id>` brings it back.
 

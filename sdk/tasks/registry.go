@@ -455,7 +455,7 @@ func InitCentral(projectPath, name, prefix string, opts ...Option) (*Store, erro
 
 func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environment, opts []Option) (*Store, error) {
 	if !validStoreName(name) {
-		return nil, fmt.Errorf("invalid store name %q: must match the store-name grammar (CONFIG-SPEC §3)", name)
+		return nil, fmt.Errorf("%w %q: must match the store-name grammar (CONFIG-SPEC §3)", ErrInvalidStoreName, name)
 	}
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {
@@ -547,7 +547,7 @@ func MoveToCentral(projectPath, name string, opts ...Option) (*Store, error) {
 
 func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, opts []Option) (*Store, error) {
 	if !validStoreName(name) {
-		return nil, fmt.Errorf("invalid store name %q: must match the store-name grammar (CONFIG-SPEC §3)", name)
+		return nil, fmt.Errorf("%w %q: must match the store-name grammar (CONFIG-SPEC §3)", ErrInvalidStoreName, name)
 	}
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {
@@ -619,7 +619,7 @@ func RenameCentral(oldName, newName string) (string, error) {
 
 func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (string, error) {
 	if !validStoreName(newName) {
-		return "", fmt.Errorf("invalid store name %q: must match the store-name grammar (CONFIG-SPEC §3)", newName)
+		return "", fmt.Errorf("%w %q: must match the store-name grammar (CONFIG-SPEC §3)", ErrInvalidStoreName, newName)
 	}
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {

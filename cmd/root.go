@@ -80,9 +80,9 @@ var rootCmd = &cobra.Command{
 	Use:   "taskmgr",
 	Short: "Task Manager — a file-based task tracker",
 	Long: `taskmgr is a lean, file-based task tracker. Each issue is a Markdown file
-with YAML frontmatter under a project's .tasks directory. taskmgr is the only
-thing that should write those files — it validates everything and serializes
-concurrent writers.
+with YAML frontmatter in a project's store: a central store, or a .tasks
+directory in the project. taskmgr is the only thing that should write those
+files — it validates everything and serializes concurrent writers.
 
 Agents: run 'taskmgr guide' for a how-to, 'taskmgr commands' for the full catalog.`,
 	SilenceUsage:  true,
