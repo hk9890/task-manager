@@ -39,7 +39,7 @@ type storeMoveJSON struct {
 // seedLocal creates a local store in proj with one issue and returns its ID.
 func seedLocal(t *testing.T, proj, home string) string {
 	t.Helper()
-	if _, errOut, code := taskmgrCentral(t, proj, home, "init", "--prefix", "prj"); code != 0 {
+	if _, errOut, code := taskmgrCentral(t, proj, home, "init", "--local", "--prefix", "prj"); code != 0 {
 		t.Fatalf("init: %s", errOut)
 	}
 	out, errOut, code := taskmgrCentral(t, proj, home, "--json", "create", "--title", "before the move")
@@ -108,7 +108,7 @@ func TestL4_StoreMove_Central(t *testing.T) {
 }
 
 // TestL4_StoreMove_CentralDefaultName checks that --to defaults to the project
-// directory name, matching `init --central`.
+// directory name, matching `init`.
 func TestL4_StoreMove_CentralDefaultName(t *testing.T) {
 	home := t.TempDir()
 	proj := t.TempDir()
@@ -470,7 +470,7 @@ func TestL4_StorePathFlagRemoved(t *testing.T) {
 	// TASKMGR_DIR pointing elsewhere must fail loudly rather than divert — or,
 	// worse, be ignored while the command reports success.
 	other := t.TempDir()
-	if _, errOut, code := taskmgrCentral(t, other, home, "init", "--prefix", "oth"); code != 0 {
+	if _, errOut, code := taskmgrCentral(t, other, home, "init", "--local", "--prefix", "oth"); code != 0 {
 		t.Fatalf("init other: %s", errOut)
 	}
 	env := []string{"TASKMGR_DIR=" + filepath.Join(other, ".tasks")}

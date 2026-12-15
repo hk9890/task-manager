@@ -47,8 +47,14 @@ var updateCmd = &cobra.Command{
 	Short: "Update fields on an issue",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		if err := refs.bareFlag(&updateFlags.parent); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -114,8 +120,7 @@ var updateCmd = &cobra.Command{
 			in.Assignee = &updateFlags.assignee
 		}
 		if f.Changed("parent") {
-			parent := bareID(updateFlags.parent)
-			in.Parent = &parent
+			in.Parent = &updateFlags.parent
 		}
 
 		res, err := s.Update(args[0], in)
@@ -135,8 +140,11 @@ var closeCmd = &cobra.Command{
 	Short: "Close an issue: stamp close time, move to cold partition",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -156,8 +164,11 @@ close_reason, set status to open, and move the file from closed/ back to the
 hot directory.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -179,8 +190,11 @@ var depAddCmd = &cobra.Command{
 	Short: "Record that <dependent> is blocked by <blocker>",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -200,8 +214,11 @@ var depRmCmd = &cobra.Command{
 	Short: "Remove a dependency",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -226,8 +243,11 @@ var relAddCmd = &cobra.Command{
 	Short: "Relate <a> to <b> (symmetric: the link shows on both)",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -247,8 +267,11 @@ var relRmCmd = &cobra.Command{
 	Short: "Remove the related link between <a> and <b> (both sides)",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -330,8 +353,11 @@ var commentAddCmd = &cobra.Command{
 	Short: "Append a comment to an issue",
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -367,8 +393,11 @@ var commentEditCmd = &cobra.Command{
 	Short: "Append a revision to an existing comment",
 	Args:  cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -404,8 +433,11 @@ var commentRmCmd = &cobra.Command{
 	Short: "Delete a comment (append a tombstone; idempotent)",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}

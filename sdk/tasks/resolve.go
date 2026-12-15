@@ -133,7 +133,7 @@ var nonAlnumRe = regexp.MustCompile(`[^a-z0-9]`)
 // allocates and cannot be corrected retroactively, so every front end has to
 // derive it identically. The CLI carried a byte-identical private copy; a
 // divergence between the two would have made `taskmgr init` and
-// `taskmgr init --central` disagree, silently and unrecoverably.
+// `taskmgr init --local` disagree, silently and unrecoverably.
 func DerivePrefix(path string) string {
 	base := strings.ToLower(filepath.Base(path))
 	base = nonAlnumRe.ReplaceAllString(base, "")

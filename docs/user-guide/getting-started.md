@@ -20,16 +20,16 @@ cd your-project
 taskmgr init --prefix proj
 ```
 
-That creates `.tasks/` in the current directory and gives every issue in it the ID prefix
-`proj`. Without `--prefix`, the prefix is derived from the directory name.
+That creates a central store named after the project directory, under
+`~/.taskmgr/stores/`, and gives every issue in it the ID prefix `proj`. Without
+`--prefix`, the prefix is derived from the directory name. The store's name is what an
+issue link names, so a link to one of its issues opens from anywhere. If you would rather
+keep the tracker in the repository, run `taskmgr init --local`, which creates `.tasks/` in
+the project for you to commit: see [Where your tasks live](stores.md).
 
-**Commit `.tasks/`** — it is your tracker, and keeping it in the repository is the whole
-point: tasks branch and merge with the code. If you would rather keep it out of the
-repository, see [Where your tasks live](stores.md).
-
-Every command from here on finds that store by walking up from the directory you are
-standing in, so you can run `taskmgr` from anywhere inside the project. `taskmgr where`
-tells you which store answered, and why.
+Every command from here on finds that store from the directory you are standing in, so you
+can run `taskmgr` from anywhere inside the project. `taskmgr where` tells you which store
+answered, and why.
 
 ## File a task
 

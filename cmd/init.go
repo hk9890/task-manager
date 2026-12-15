@@ -27,8 +27,8 @@ import (
 )
 
 var initFlags struct {
-	prefix  string
-	central bool
+	prefix string
+	local  bool
 }
 
 // initDTO is the --json shape of `init`. Store is the registry name of a
@@ -41,14 +41,15 @@ type initDTO struct {
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Create a store for the current project (local, or central with --central)",
-	Long: `Initialize a new task-manager store: create a .tasks directory with a config
-file. The --prefix sets the ID prefix for this project (e.g. "agt" -> agt-0001).
-If omitted, it is derived from the directory name.
+	Short: "Create a store for the current project (central, or local with --local)",
+	Long: `Initialize a new task-manager store under the per-user central root and
+register it for this project path. --store-name sets its registry name (default:
+the project directory name); the name is what an issue link names. The --prefix
+sets the ID prefix for this project (e.g. "agt" -> agt-0001). If omitted, it is
+derived from the directory name.
 
-With --central the store is created under the per-user central root and registered
-for this project path instead of a local .tasks directory; --store-name sets its
-registry name (default: the project directory name). See CONFIG-SPEC.`,
+With --local the store is a .tasks directory in the project instead. A local store
+has no registry name, so its issues have no links.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root := flagDir
@@ -71,35 +72,38 @@ registry name (default: the project directory name). See CONFIG-SPEC.`,
 		prefix := initFlags.prefix
 		if prefix == "" {
 			// The engine owns this rule (CONFIG-SPEC §5) — the CLI must not
-			// re-implement it, or `init` and `init --central` could drift apart.
+			// re-implement it, or `init` and `init --local` could drift apart.
 			prefix = tasks.DerivePrefix(root)
 		}
 
-		if initFlags.central {
-			name := flagStoreName
-			if name == "" {
-				name = filepath.Base(root)
+		if initFlags.local {
+			if flagStoreName != "" {
+				return fmt.Errorf("--store-name names a central store; a --local store has no registry name")
 			}
-			s, err := tasks.InitCentral(root, name, prefix)
+			s, err := tasks.Init(root, prefix)
 			if err != nil {
 				return err
 			}
 			if flagJSON {
-				return printJSON(initDTO{Dir: s.Dir(), Prefix: s.Prefix(), Store: name})
+				return printJSON(initDTO{Dir: s.Dir(), Prefix: s.Prefix()})
 			}
-			_, _ = fmt.Fprintf(stdout, "Initialized central store %q at %s (prefix %q)\n", name, s.Dir(), s.Prefix())
+			_, _ = fmt.Fprintf(stdout, "Initialized task-manager store at %s (prefix %q)\n", s.Dir(), s.Prefix())
 			_, _ = fmt.Fprintln(stderr, "next: run 'taskmgr guide' to learn the workflow")
 			return nil
 		}
 
-		s, err := tasks.Init(root, prefix)
+		name := flagStoreName
+		if name == "" {
+			name = filepath.Base(root)
+		}
+		s, err := tasks.InitCentral(root, name, prefix)
 		if err != nil {
 			return err
 		}
 		if flagJSON {
-			return printJSON(initDTO{Dir: s.Dir(), Prefix: s.Prefix()})
+			return printJSON(initDTO{Dir: s.Dir(), Prefix: s.Prefix(), Store: name})
 		}
-		_, _ = fmt.Fprintf(stdout, "Initialized task-manager store at %s (prefix %q)\n", s.Dir(), s.Prefix())
+		_, _ = fmt.Fprintf(stdout, "Initialized central store %q at %s (prefix %q)\n", name, s.Dir(), s.Prefix())
 		_, _ = fmt.Fprintln(stderr, "next: run 'taskmgr guide' to learn the workflow")
 		return nil
 	},
@@ -107,6 +111,6 @@ registry name (default: the project directory name). See CONFIG-SPEC.`,
 
 func init() {
 	initCmd.Flags().StringVar(&initFlags.prefix, "prefix", "", "ID prefix for this project (default: derived from directory name)")
-	initCmd.Flags().BoolVar(&initFlags.central, "central", false, "create the store under the central root and register it (instead of a local .tasks)")
+	initCmd.Flags().BoolVar(&initFlags.local, "local", false, "create a local .tasks store in the project instead of a central one")
 	rootCmd.AddCommand(initCmd)
 }

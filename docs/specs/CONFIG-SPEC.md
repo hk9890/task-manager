@@ -262,7 +262,10 @@ caller-provided resolution origin — for the CLI, `--dir`/`-C` if given, else t
 1. **Explicit override** — `--store-name` opens `<central_root>/stores/<name>` via the
    registry (error if it has no entry). There is no path-based override: every store is
    reached through walk-up or the registry, so the project a store tracks is always
-   known.
+   known. A link names its store the same way (SDK: `ResolveLink`), with one difference:
+   a name that matches no entry exactly takes the one entry whose name differs from it
+   only in case, because a launcher may lower-case the part of a link after `://`
+   (CLI-SPEC "Links"). It is an error when two entries do.
 2. **Local walk-up** — from `W` upward, the first `.tasks/` found wins and
    resolution stops. This is why a local store always beats a central one.
 3. **Central fallback** — no local store: canonicalize `W` and pick the registry entry
@@ -282,9 +285,11 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
 
 ## 5. Creation & relocation
 
-- **Create local** — a `.tasks/` store in the project tree; no registry.
 - **Create central** — create `<central_root>/stores/<store>` as an ordinary store
-  **and** add its registry entry in one step (the `init --central` command, CLI-SPEC §2).
+  **and** add its registry entry in one step (the `init` command, CLI-SPEC §2). This is
+  the default: only a registered store has a name, and a link names its store by it.
+- **Create local** — a `.tasks/` store in the project tree; no registry
+  (`init --local`).
 - **Promote local → central** — move an existing `<project>/.tasks` to
   `<central_root>/stores/<store>` and register it (`store move --central`, CLI-SPEC §2.1).
   The store moves whole, `config.yaml` included, so its prefix and `use:` list survive

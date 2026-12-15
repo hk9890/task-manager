@@ -95,7 +95,17 @@ var createCmd = &cobra.Command{
 		return nil
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bareFlag(&createFlags.parent); err != nil {
+			return err
+		}
+		if err := refs.bare(createFlags.blockedBy); err != nil {
+			return err
+		}
+		if err := refs.bare(createFlags.related); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -121,8 +131,6 @@ var createCmd = &cobra.Command{
 			return err
 		}
 
-		bareIDs(createFlags.blockedBy)
-		bareIDs(createFlags.related)
 		in := tasks.CreateInput{
 			Title:       createFlags.title,
 			Description: desc,
@@ -132,7 +140,7 @@ var createCmd = &cobra.Command{
 			Agent:       by.Agent,
 			Session:     by.Session,
 			Labels:      createFlags.labels,
-			Parent:      bareID(createFlags.parent),
+			Parent:      createFlags.parent,
 			BlockedBy:   createFlags.blockedBy,
 			Related:     createFlags.related,
 		}

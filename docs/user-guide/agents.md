@@ -80,22 +80,23 @@ taskmgr guide --list             # every topic as data (--json for JSON)
 
 ## Link to an issue
 
-`taskmgr://<id>` is the official link form of an issue: `taskmgr://abc-y9gcem`. Use it
-wherever a person reads and clicks the id. Everywhere else write the bare id: commits,
-branches, PR bodies, issue text, files, and command arguments.
+`taskmgr://<store>/issue/<id>` is the official link form of an issue:
+`taskmgr://task-manager/issue/taskmana-4x2kd4`. Use it wherever a person reads and clicks
+the id. Everywhere else write the bare id: commits, branches, PR bodies, issue text,
+files, and command arguments.
 
-The bare `taskmgr guide` tells an agent to write each issue it names to you in this form.
-A named job alone does not carry the rule: where you want links, inject the bare guide too.
+The bare `taskmgr guide` tells an agent to write each issue it names to you in this form,
+with the store's name filled in. A named job alone does not carry the rule: where you want
+links, inject the bare guide too. A local `.tasks/` store has no name, so its issues have
+no links.
 
 Every command that takes an issue id, and the `--parent`, `--blocked-by` and `--related`
-flags, also accept the link form, so a link pasted from a reply works as it is. Input files
-and `-q` expressions take the bare id only.
+flags, also accept the link form, so a link pasted from a reply works as it is, from any
+directory: the link chooses the store. Input files and `-q` expressions take the bare id
+only.
 
-To open a link with a click, register the `taskmgr` scheme in your terminal. Have its
-handler run `taskmgr show <link>` in the project's directory, because `taskmgr` finds the
-store from the directory it runs in. In kitty, add `taskmgr` to
-`url_prefixes`, and add a `protocol taskmgr` entry to `open-actions.conf` that launches the
-handler in the window's current directory.
+To open a link with a click, register a handler for the `taskmgr` scheme:
+[Links](links.md).
 
 ## Who filed what
 

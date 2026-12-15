@@ -40,7 +40,7 @@ func syncFixture(t *testing.T) (project, stores, remote string) {
 	t.Setenv("TASKMGR_HOME", home)
 	mustRun(t, "config", "set", "machine_id", "laptop", "--global")
 	project = t.TempDir()
-	mustRun(t, "--dir", project, "init", "--central", "--store-name", "demo")
+	mustRun(t, "--dir", project, "init", "--store-name", "demo")
 	remote = filepath.Join(t.TempDir(), "remote.git")
 	git(t, "", "init", "--quiet", "--bare", remote)
 	return project, filepath.Join(home, "stores"), remote

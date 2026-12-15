@@ -1,30 +1,34 @@
 # Where your tasks live
 
-By default a store sits in the project it tracks. It does not have to. This page covers
-both arrangements, how `taskmgr` decides which one answers, and how to move between them.
+By default a store is central: it sits under your taskmgr home and is registered by name
+for the project it tracks. It can also sit in the project itself. This page covers both
+arrangements, how `taskmgr` decides which one answers, and how to move between them.
 
-## The default: a store in the project
-
-`taskmgr init` creates `.tasks/` in the current directory and you commit it. Every command
-walks **up** from where you are standing until it finds a `.tasks/`, so any directory in
-the project works.
-
-This is the arrangement to want. The tracker branches with the code, a pull request shows
-the task changes beside the diff, and a clone brings the backlog with it.
-
-## The alternative: a central store
-
-Sometimes the tracker should not be in the repository — you are tracking work on a
-repository you do not own, or on something that is not a repository at all, or you simply
-do not want `.tasks/` in the diff.
+## The default: a central store
 
 ```bash
-taskmgr init --central --store-name my-project
+taskmgr init --store-name my-project
 ```
 
 That creates the store under `~/.taskmgr/stores/my-project/` and records, in a registry,
-that this project directory is tracked by it. Afterwards `taskmgr` works exactly as before
-from inside the project — the store is just somewhere else.
+that this project directory is tracked by it. Without `--store-name`, the name is the
+project directory's name. Every command run inside the project finds the store, so any
+directory in the project works.
+
+The name is what makes this the default: an issue link names its store,
+`taskmgr://my-project/issue/<id>`, so a link opens from anywhere
+([Links](links.md)), and `--store-name` reaches the store from any directory.
+
+## The alternative: a store in the project
+
+```bash
+taskmgr init --local
+```
+
+That creates `.tasks/` in the current directory, and you commit it. Every command walks
+**up** from where you are standing until it finds a `.tasks/`. The tracker then branches
+with the code, a pull request shows the task changes beside the diff, and a clone brings
+the backlog with it. A local store has no registry name, so its issues have no links.
 
 ## How a directory picks its store
 

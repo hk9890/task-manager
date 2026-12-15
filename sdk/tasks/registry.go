@@ -271,6 +271,30 @@ func Resolve(opts ResolveOptions, sopts ...Option) (*Store, ResolveInfo, error) 
 	return resolveWith(opts, vfs.NewOS(), env.NewOS(), sopts)
 }
 
+// ResolveLink opens the central store a link names (SDK-SPEC §1), by its registry
+// name and not by any working directory, so a click handler needs none. A name
+// that matches no store exactly matches the one store whose name differs only in
+// case. Returns ErrStoreNotRegistered when no store matches.
+func ResolveLink(l Link, sopts ...Option) (*Store, ResolveInfo, error) {
+	return resolveLinkWith(l, vfs.NewOS(), env.NewOS(), sopts)
+}
+
+func resolveLinkWith(l Link, fs vfs.FS, e env.Environment, sopts []Option) (*Store, ResolveInfo, error) {
+	_, _, entries, err := loadCentral(fs, e)
+	if err != nil {
+		return nil, ResolveInfo{}, err
+	}
+	names := make([]string, len(entries))
+	for i, en := range entries {
+		names[i] = en.Store
+	}
+	name, err := matchLinkStore(l.Store, names)
+	if err != nil {
+		return nil, ResolveInfo{}, err
+	}
+	return resolveWith(ResolveOptions{StoreName: name}, fs, e, sopts)
+}
+
 // resolveWith is Resolve with injectable seams, for hermetic tests.
 func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Option) (*Store, ResolveInfo, error) {
 	// 0. TASKMGR_DIR used to point resolution at a store directory outright. The

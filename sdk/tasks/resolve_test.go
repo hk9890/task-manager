@@ -516,3 +516,40 @@ func TestResolve_StoreInheritsTheResolutionEnvironment(t *testing.T) {
 		t.Fatalf("pre-create hooks = %+v, want the one inherited from the injected home", got)
 	}
 }
+
+func TestResolveLink_OpensTheNamedStoreFromAnywhere(t *testing.T) {
+	m := vfs.NewMem()
+	storeDir := filepath.Join(testCentral, storesSubdir, "Proj")
+	makeStore(t, m, "/proj", storeDir, "prj")
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/proj", Store: "Proj"})
+
+	// A launcher may lower-case the part after the scheme, as it would a host.
+	for _, name := range []string{"Proj", "proj"} {
+		s, info, err := resolveLinkWith(Link{Store: name, Kind: LinkIssue, ID: "prj-abc123"}, m, fakeEnv(nil), nil)
+		if err != nil {
+			t.Fatalf("resolve link to %q: %v", name, err)
+		}
+		if s.Name() != "Proj" || info.StorePath != storeDir {
+			t.Errorf("link to %q opened %q at %q", name, s.Name(), info.StorePath)
+		}
+	}
+
+	if _, _, err := resolveLinkWith(Link{Store: "nope", Kind: LinkIssue, ID: "prj-abc123"}, m, fakeEnv(nil), nil); !errors.Is(err, ErrStoreNotRegistered) {
+		t.Errorf("unknown store err = %v, want ErrStoreNotRegistered", err)
+	}
+}
+
+func TestResolveLink_RefusesACaseOnlyMatchOfTwoStores(t *testing.T) {
+	m := vfs.NewMem()
+	makeStore(t, m, "/a", filepath.Join(testCentral, storesSubdir, "Proj"), "pa")
+	makeStore(t, m, "/b", filepath.Join(testCentral, storesSubdir, "PROJ"), "pb")
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/a", Store: "Proj"}, registryEntry{Path: "/b", Store: "PROJ"})
+
+	if _, _, err := resolveLinkWith(Link{Store: "proj", Kind: LinkIssue, ID: "pa-abc123"}, m, fakeEnv(nil), nil); err == nil {
+		t.Fatal("a name two stores match only by case resolved")
+	}
+	s, _, err := resolveLinkWith(Link{Store: "PROJ", Kind: LinkIssue, ID: "pb-abc123"}, m, fakeEnv(nil), nil)
+	if err != nil || s.Name() != "PROJ" {
+		t.Errorf("exact name: store %v, err %v; want PROJ", s, err)
+	}
+}
