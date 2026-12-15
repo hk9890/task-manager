@@ -511,13 +511,27 @@ func projectKeys(rawProject, project, home, croot string) map[string]bool {
 	}
 }
 
+// nameTaken refuses a new store name that a registered one already holds, also
+// in another case: a launcher may lower-case a link's store name, and a link
+// opens the exact name first, so two names that differ only in case would let a
+// link open the wrong store (CONFIG-SPEC §3).
+func nameTaken(registered, name string) error {
+	if registered == name {
+		return fmt.Errorf("%w: central store %q", ErrStoreExists, name)
+	}
+	if strings.EqualFold(registered, name) {
+		return fmt.Errorf("%w: central store %q differs from %q only in case", ErrStoreExists, registered, name)
+	}
+	return nil
+}
+
 // checkFree reports whether a new entry (name, project) can be added: both the
 // store name and the project path must be unused (CONFIG-SPEC §3).
 func checkFree(entries []registryEntry, name, rawProject, project, home, croot string) error {
 	keys := projectKeys(rawProject, project, home, croot)
 	for _, en := range entries {
-		if en.Store == name {
-			return fmt.Errorf("%w: central store %q", ErrStoreExists, name)
+		if err := nameTaken(en.Store, name); err != nil {
+			return err
 		}
 		if keys[lexCanon(en.Path, home, croot)] {
 			return fmt.Errorf("a central store is already registered for %q", project)
@@ -638,8 +652,9 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 	}
 	idx := -1
 	for i, en := range entries {
-		if en.Store == newName {
-			return "", fmt.Errorf("%w: central store %q", ErrStoreExists, newName)
+		// A store may change the case of its own name, never take its own name again.
+		if err := nameTaken(en.Store, newName); err != nil && (en.Store != oldName || en.Store == newName) {
+			return "", err
 		}
 		if en.Store == oldName {
 			idx = i

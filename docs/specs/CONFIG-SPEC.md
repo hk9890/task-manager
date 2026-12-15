@@ -189,6 +189,11 @@ stores:
 - Both keys are **unique** across entries: a duplicate canonical `path` is an error (a
   path can map to only one store), and a duplicate `store` name is an error (so
   `--store-name` selects exactly one entry).
+- Creating, promoting or renaming a store **refuses a name that differs from a
+  registered one only in case**. A launcher may lower-case a link's store name, and a
+  link opens the exact name first (§4 step 1), so `Proj` beside `proj` would let a link
+  to one open the other. A registry that already holds such a pair still loads: the rule
+  guards new names, and renaming one of the pair clears it.
 - A **missing** `mapping.yaml` means "no central stores" (not an error); a **corrupt**
   one is a hard error.
 

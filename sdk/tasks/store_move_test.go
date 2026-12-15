@@ -578,3 +578,30 @@ func TestRelinkCentral_RefusesAnUnfinishedStore(t *testing.T) {
 		t.Errorf("err = %v, want it to say the store is unfinished", err)
 	}
 }
+
+// A launcher may lower-case a link's store name, so a new name that differs from
+// a registered one only in case is refused wherever a name is chosen.
+func TestNewStoreName_RefusesACaseOnlyTwin(t *testing.T) {
+	m := vfs.NewMem()
+	if _, err := initCentralWith("/dev/a", "Proj", "", m, fakeEnv(nil), nil); err != nil {
+		t.Fatalf("init Proj: %v", err)
+	}
+	if _, err := initCentralWith("/dev/b", "proj", "", m, fakeEnv(nil), nil); !errors.Is(err, ErrStoreExists) {
+		t.Errorf("init proj beside Proj: err = %v, want ErrStoreExists", err)
+	}
+
+	makeStore(t, m, "/dev/c", "/dev/c/.tasks", "ccc")
+	if _, err := moveToCentralWith("/dev/c", "PROJ", m, fakeEnv(nil), nil); !errors.Is(err, ErrStoreExists) {
+		t.Errorf("promote to PROJ beside Proj: err = %v, want ErrStoreExists", err)
+	}
+	if _, err := moveToCentralWith("/dev/c", "other", m, fakeEnv(nil), nil); err != nil {
+		t.Fatalf("promote other: %v", err)
+	}
+	if _, err := renameCentralWith("other", "pROJ", m, fakeEnv(nil)); !errors.Is(err, ErrStoreExists) {
+		t.Errorf("rename to pROJ beside Proj: err = %v, want ErrStoreExists", err)
+	}
+	// A store may change the case of its own name.
+	if _, err := renameCentralWith("Proj", "proj", m, fakeEnv(nil)); err != nil {
+		t.Errorf("rename Proj to proj: %v", err)
+	}
+}
