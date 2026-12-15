@@ -1,7 +1,8 @@
 # Links
 
-What a `taskmgr://` link is, and how a terminal, a desktop launcher or another program
-opens one. Read it to register a link handler or to build one.
+What a `taskmgr://` link is, how a terminal, a desktop launcher or another program opens
+one, why `taskmgr`'s own ids are clickable at a terminal, and how to turn that off. Read it
+to register a link handler or to build one.
 
 ## The link form
 

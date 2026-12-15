@@ -62,7 +62,7 @@ func notAtTerminal(t *testing.T) {
 	t.Cleanup(func() { isTerminal = prev })
 }
 
-func TestHyperlinksWanted(t *testing.T) {
+func TestHyperlinksWanted_DecidesFromTerminalPlatformAndEnv(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		terminal bool
