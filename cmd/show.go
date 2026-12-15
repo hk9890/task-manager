@@ -58,7 +58,7 @@ var showCmd = &cobra.Command{
 				if i > 0 {
 					_, _ = fmt.Fprintln(stdout)
 				}
-				printDetail(d, selected)
+				printDetail(s.Name(), d, selected)
 			}
 			return nil
 		}

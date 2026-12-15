@@ -122,15 +122,16 @@ func buildTree(s *tasks.Store, rootID *string) ([]*treeNode, error) {
 }
 
 // treeMark is the derived state of a node: "ready", "blocked by <ids>",
-// "blocked" when no blocker resolves, or "" when the graph says neither.
-func treeMark(n *treeNode) string {
+// "blocked" when no blocker resolves, or "" when the graph says neither. The
+// ids are links to issues of store; an empty store writes them bare.
+func treeMark(n *treeNode, store string) string {
 	switch {
 	case n.ready:
 		return "ready"
 	case n.blocked && len(n.blockedBy) > 0:
 		ids := make([]string, len(n.blockedBy))
 		for i, b := range n.blockedBy {
-			ids[i] = b.issue.ID
+			ids[i] = issueLink(store, b.issue.ID)
 		}
 		return "blocked by " + strings.Join(ids, ", ")
 	case n.blocked:
@@ -139,15 +140,15 @@ func treeMark(n *treeNode) string {
 	return ""
 }
 
-func printTreeText(nodes []*treeNode, depth int) {
+func printTreeText(store string, nodes []*treeNode, depth int) {
 	for _, n := range nodes {
 		i := n.issue
-		line := fmt.Sprintf("%s%s  %s  P%d  %s  %s", strings.Repeat("  ", depth), i.ID, i.Status, i.Priority, i.Type, i.Title)
-		if mark := treeMark(n); mark != "" {
+		line := fmt.Sprintf("%s%s  %s  P%d  %s  %s", strings.Repeat("  ", depth), issueLink(store, i.ID), i.Status, i.Priority, i.Type, i.Title)
+		if mark := treeMark(n, store); mark != "" {
 			line += "  [" + mark + "]"
 		}
 		_, _ = fmt.Fprintln(stdout, line)
-		printTreeText(n.children, depth+1)
+		printTreeText(store, n.children, depth+1)
 	}
 }
 
@@ -162,10 +163,11 @@ func mermaidID(id string) string {
 	return strings.Replace(id, "-", "_", 1)
 }
 
+// mermaidNode declares one node. Mermaid parses the ids, so they stay bare.
 func mermaidNode(n *treeNode) string {
 	i := n.issue
 	facts := []string{string(i.Type), string(i.Status)}
-	if mark := treeMark(n); mark != "" {
+	if mark := treeMark(n, ""); mark != "" {
 		facts = append(facts, mark)
 	}
 	return fmt.Sprintf("  %s[\"%s: %s (%s)\"]", mermaidID(i.ID), i.ID, mermaidEscaper.Replace(i.Title), strings.Join(facts, ", "))
@@ -274,7 +276,7 @@ var treeCmd = &cobra.Command{
 		case len(roots) == 0:
 			_, _ = fmt.Fprintln(stdout, "(none)")
 		default:
-			printTreeText(roots, 0)
+			printTreeText(s.Name(), roots, 0)
 		}
 		return nil
 	},

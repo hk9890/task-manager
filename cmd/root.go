@@ -180,13 +180,15 @@ func Run(args []string, stdoutW, stderrW io.Writer) int {
 // the first time it is needed.
 var installUsageErrorsOnce = sync.OnceFunc(func() { installUsageErrors(rootCmd) })
 
-// setOutput points the package's writers at w/e for one invocation and returns
-// the function that puts them back. Restoring matters for the in-process case:
-// a test's buffer must not stay installed after its Run returns.
+// setOutput points the package's writers at w/e for one invocation, decides
+// whether w takes hyperlinks, and returns the function that puts all three back.
+// Restoring matters for the in-process case: a test's buffer must not stay
+// installed after its Run returns.
 func setOutput(w, e io.Writer) func() {
-	prevOut, prevErr := stdout, stderr
+	prevOut, prevErr, prevLinks := stdout, stderr, hyperlinks
 	stdout, stderr = w, e
-	return func() { stdout, stderr = prevOut, prevErr }
+	decideHyperlinks(w)
+	return func() { stdout, stderr, hyperlinks = prevOut, prevErr, prevLinks }
 }
 
 // resetFlags returns every flag in the tree to its default and clears its

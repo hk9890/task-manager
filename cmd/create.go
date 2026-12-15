@@ -156,7 +156,7 @@ var createCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(createResultDTO{ID: res.Issue.ID, Store: s.Name(), Hints: res.Hints, Warnings: res.Warnings})
 		}
-		_, _ = fmt.Fprintf(stdout, "Created %s\n", res.Issue.ID)
+		_, _ = fmt.Fprintf(stdout, "Created %s\n", issueLink(s.Name(), res.Issue.ID))
 		printNotes(res.Hints, res.Warnings)
 		return nil
 	},
@@ -205,7 +205,7 @@ func createFrom(cmd *cobra.Command, s *tasks.Store) error {
 		return printJSON(dtos)
 	}
 	for i, res := range results {
-		_, _ = fmt.Fprintf(stdout, "Created %s", res.Issue.ID)
+		_, _ = fmt.Fprintf(stdout, "Created %s", issueLink(s.Name(), res.Issue.ID))
 		if file[i].Ref != "" {
 			_, _ = fmt.Fprintf(stdout, "  (%s)", file[i].Ref)
 		}

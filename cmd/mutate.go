@@ -19,7 +19,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -204,7 +203,7 @@ var depAddCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opDepAdd, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s now blocked by %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s now blocked by %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -228,7 +227,7 @@ var depRmCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opDepRemove, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s no longer blocked by %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s no longer blocked by %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -257,7 +256,7 @@ var relAddCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opRelAdd, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s related to %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s related to %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -281,7 +280,7 @@ var relRmCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opRelRemove, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s no longer related to %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s no longer related to %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -318,7 +317,7 @@ var (
 // defaultUser returns s, or $USER when s is empty.
 func defaultUser(s string) string {
 	if s == "" {
-		return os.Getenv("USER")
+		return getenv("USER")
 	}
 	return s
 }
@@ -383,7 +382,7 @@ var commentAddCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(toCommentDTO(*c))
 		}
-		_, _ = fmt.Fprintf(stdout, "Commented on %s (comment %s)\n", args[0], c.ID)
+		_, _ = fmt.Fprintf(stdout, "Commented on %s (comment %s)\n", issueLink(s.Name(), args[0]), c.ID)
 		return nil
 	},
 }
@@ -423,7 +422,7 @@ var commentEditCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(toCommentDTO(*c))
 		}
-		_, _ = fmt.Fprintf(stdout, "Edited comment %s on %s (new revision %s)\n", args[1], args[0], c.ID)
+		_, _ = fmt.Fprintf(stdout, "Edited comment %s on %s (new revision %s)\n", args[1], issueLink(s.Name(), args[0]), c.ID)
 		return nil
 	},
 }
@@ -451,7 +450,7 @@ var commentRmCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(commentDeleteDTO{Op: opCommentDelete, Issue: args[0], CommentID: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "Deleted comment %s from %s\n", args[1], args[0])
+		_, _ = fmt.Fprintf(stdout, "Deleted comment %s from %s\n", args[1], issueLink(s.Name(), args[0]))
 		return nil
 	},
 }
@@ -467,7 +466,7 @@ func reportResult(store string, res *tasks.MutationResult, verb string) error {
 			Warnings: res.Warnings,
 		})
 	}
-	_, _ = fmt.Fprintf(stdout, "%s %s\n", verb, res.Issue.ID)
+	_, _ = fmt.Fprintf(stdout, "%s %s\n", verb, issueLink(store, res.Issue.ID))
 	printNotes(res.Hints, res.Warnings)
 	return nil
 }
