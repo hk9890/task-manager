@@ -6,8 +6,8 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 A lean, file-based task tracker — issues, dependencies, and ready-work. No database,
-no server: every task is a Markdown file with YAML frontmatter under a `.tasks/`
-directory, versioned alongside your code. You work with it through **`taskmgr`**, the
+no server: every task is a Markdown file with YAML frontmatter in a store — a named
+central store by default, or a `.tasks/` directory versioned alongside your code. You work with it through **`taskmgr`**, the
 command-line tool, or embed the storage engine directly via the **`sdk/tasks`** Go module.
 
 - **Plain files** — every issue is one Markdown file you can read, grep, and diff.
@@ -34,7 +34,7 @@ Building from a checkout is covered in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 cd your-project
-taskmgr init --prefix proj                 # create .tasks/
+taskmgr init --prefix proj                 # create a central store for this project
 
 # IDs are opaque random tokens (proj-3k9f2x), never sequential — capture, don't guess.
 id=$(taskmgr create --title "First task" --type task --priority 1 --json | jq -r .id)

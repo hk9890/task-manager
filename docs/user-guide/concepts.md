@@ -115,8 +115,11 @@ visible to `list`, `search` and every filter.
 
 ## What is on disk
 
+A store directory — `~/.taskmgr/stores/<name>/` for a central store, `.tasks/` for a local
+one — holds:
+
 ```
-.tasks/
+<store>/
 ├── config.yaml         the ID prefix, hook_timeout, and this project's hook packages
 ├── proj-3k9f2x.md      one active issue: YAML frontmatter, then the Markdown body
 ├── comments/           one append-only comment log per issue

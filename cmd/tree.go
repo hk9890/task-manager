@@ -250,13 +250,16 @@ var treeCmd = &cobra.Command{
 		if flagJSON && treeFlags.format != "text" {
 			return fmt.Errorf("--format %s cannot be combined with --json", treeFlags.format)
 		}
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
 		var rootID *string
 		if len(args) == 1 {
-			bareIDs(args)
 			rootID = &args[0]
 		}
 		roots, err := buildTree(s, rootID)

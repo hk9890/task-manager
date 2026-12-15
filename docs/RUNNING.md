@@ -39,7 +39,7 @@ So isolate both halves before running anything that writes:
 ```bash
 export TASKMGR_HOME=$(mktemp -d)        # a throwaway registry; the real ~/.taskmgr is untouched
 scratch=$(mktemp -d)
-./bin/taskmgr -C "$scratch" init --prefix demo
+./bin/taskmgr -C "$scratch" init --local --prefix demo   # .tasks/ in $scratch, which the hook recipe below writes into
 ./bin/taskmgr -C "$scratch" create --title "First task" --type feature --priority 1 --json
 ./bin/taskmgr -C "$scratch" where       # prints kind/store/project — confirm before you write
 ```

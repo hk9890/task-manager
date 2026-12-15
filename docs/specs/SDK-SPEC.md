@@ -17,6 +17,8 @@ The package is its own Go module ([ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §4)
 
 ```go
 func Resolve(opts ResolveOptions, sopts ...Option) (*Store, ResolveInfo, error) // the front-end entry point
+func ResolveLink(l Link, sopts ...Option) (*Store, ResolveInfo, error) // open the central store a link names
+func ParseLink(s string) (Link, error)                          // read a taskmgr:// link
 func Open(start string, opts ...Option) (*Store, error)          // low-level: local walk-up only
 func Init(root, prefix string, opts ...Option) (*Store, error)   // create a local store
 func InitCentral(projectPath, name, prefix string, opts ...Option) (*Store, error) // create + register
@@ -34,6 +36,20 @@ type Option func(*Store)
 func WithLogger(l *slog.Logger) Option   // structured observability sink (MONITORING.md)
 func WithLockTimeout(d time.Duration) Option // bound a write's wait for the write lock (§7)
 func WithClock(now func() time.Time) Option  // stamps issue and comment times; nil leaves the clock unchanged
+```
+
+The link types (CLI-SPEC "Links"):
+
+```go
+const LinkScheme = "taskmgr://"
+type LinkKind string
+const LinkIssue LinkKind = "issue"
+type Link struct {
+    Store string   // the registry name of a central store
+    Kind  LinkKind // LinkIssue
+    ID    string   // the issue ID of a LinkIssue link
+}
+func (l Link) String() string // taskmgr://<store>/<kind>/<id>
 ```
 
 Package-level constants naming the on-disk layout (TASK-STORAGE-SPEC §2), so a
@@ -57,6 +73,15 @@ const FileExt        = ".md"         // the per-issue file extension
   up from `start` (or the current working directory if `start == ""`) for a `.tasks/`
   and loads its config. It consults **no** central registry or global config. Returns
   `ErrNoStore` if none is found. Consumers that want central fallback call `Resolve`.
+- **`ParseLink`** reads a link in the grammar of CLI-SPEC "Links": the scheme in any
+  case, one trailing `/` dropped, a valid store name, the `issue` kind and a valid issue
+  ID. Anything else — an unknown kind included, so a kind added later is refused rather
+  than misread — returns an error wrapping `ErrInvalidLink`. It is pure: a link handler
+  parses with it and so reads the grammar the CLI reads.
+- **`ResolveLink`** opens the central store `l.Store` names, by registry name and from
+  no working directory: the exact name, else the one entry whose name differs only in
+  case (CONFIG-SPEC §4, step 1). Returns `ErrStoreNotRegistered` when no entry matches.
+  The caller then reads `l.ID` from the store it returns.
 - **`Init`** creates a new **local** project store under `root` with the given ID
   `prefix` and returns it open. Fails if a store already exists (`ErrStoreExists`) or
   the prefix is invalid.
@@ -1240,6 +1265,8 @@ var (
     ErrStoreExists        // a store already exists at the create/move target
     ErrImmutable          // attempted in-place write to a closed issue (closed/ partition)
     ErrStoreNotRegistered // a store name has no registry entry (CONFIG-SPEC §4)
+    ErrInvalidStoreName   // InitCentral, MoveToCentral, RenameCentral: a name outside the store-name grammar (CONFIG-SPEC §3)
+    ErrInvalidLink        // ParseLink: not a link this version reads (CLI-SPEC "Links")
     ErrPackageMissing     // a use: entry resolves to a directory that is not there
     ErrPackageAmbiguous   // a name: entry that two installed repositories provide
     ErrNotPublishing      // stores/ has no .git, or no remote origin: run sync init

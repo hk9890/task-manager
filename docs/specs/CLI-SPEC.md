@@ -77,24 +77,43 @@ own start-up environment onto writes it makes months later
 - **JSON (`--json`):** stable, `snake_case` shapes (§6). Pretty-printed, HTML
   escaping disabled.
 
-### Issue links
+### Links
 
-`taskmgr://<id>` is the official link form of an issue id: `taskmgr://abc-y9gcem`. A
-terminal or another tool that opens taskmgr issues registers the `taskmgr` scheme and
-reads the id after `taskmgr://`. The link carries no store, so a handler finds the store
-as a command does ([Store resolution](#store-resolution)).
+A taskmgr link names a store, a kind and what the kind points at:
+`taskmgr://<store>/<kind>/<rest>`. The one kind is `issue`, the official link form of an
+issue id: `taskmgr://task-manager/issue/taskmana-4x2kd4`. A terminal, a desktop launcher or
+another tool that opens taskmgr issues registers the `taskmgr` scheme and reads the link
+with the SDK's `ParseLink` ([SDK-SPEC §1](SDK-SPEC.md#1-opening-a-store)), so every reader
+parses one grammar.
 
+- `<store>` is the registry name of a central store
+  ([CONFIG-SPEC §3](CONFIG-SPEC.md#3-central-root--registry--mappingyaml)). The link names
+  it because a handler started by a click has no project directory to resolve from, and an
+  id prefix names no store: prefixes are per store and nothing keeps them apart across
+  stores. A local store has no registry name, so its issues have no link.
+- A link opens its store by name, not by directory: the exact name, else the one
+  registered name that differs from it only in case, because a launcher may lower-case the
+  part after `://` as it would a URL host. Two names that both differ only in case are
+  refused.
+- `<kind>` is matched exactly, and a kind the reader does not know is refused rather than
+  read as an issue. That is what lets a later kind — a saved query,
+  `taskmgr://<store>/query?q=<percent-encoded expression>` — be added without changing the
+  issue form: an older reader rejects the new link instead of misreading it. Only a kind
+  that takes parameters takes a `?` query; the `issue` kind takes none.
 - The link form is for text a person reads and clicks: an agent's reply to its user.
   Commits, branches, PR bodies, issue text, files and command arguments carry the bare id.
 - Every issue-id argument (`show`, `update`, `close`, `reopen`, `dep`, `rel`, `comment`,
-  `tree`) and the `--parent`, `--blocked-by` and `--related` flags also accept the link
-  form, because a person pastes it from a reply. The CLI removes `taskmgr://` before the
-  SDK call, so the output and the store carry the bare id. A comment id, an input file
-  (`create --from`, `import`) and a `-q` expression take the bare id only: the link form
-  never reaches the SDK or the store.
+  `tree`) and the `--parent`, `--blocked-by` and `--related` flags also accept an issue
+  link, because a person pastes it from a reply. **The link chooses the store** the command
+  runs against, whatever `--dir` and the working directory resolve. All the links of one
+  command must name one store, and a `--store-name` that names another store is refused.
+  The CLI passes the bare id to the SDK, so the output and the store carry the bare id. A
+  comment id, an input file (`create --from`, `import`) and a `-q` expression take the
+  bare id only: the link form never reaches the SDK or the store.
 - The scheme matches in any case, and one trailing `/` is dropped, because a launcher may
-  hand a click handler the link in either shape. `taskmgr://` with no id is refused as an
-  invalid id: read as the empty id, `update --parent` would clear the parent.
+  hand a click handler the link in either shape. A value that starts with `taskmgr://` and
+  is no valid link — no store, no id, an unknown kind — is refused as an invalid link before
+  any store is opened: read as the empty id, `update --parent` would clear the parent.
 - `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
   (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
 
@@ -179,7 +198,8 @@ The store a command operates on is resolved by the engine (the same logic every
 front end uses), in this order — full algorithm in [CONFIG-SPEC.md](CONFIG-SPEC.md)
 §4:
 
-1. an explicit **override** — `--store-name`;
+1. an explicit **override** — `--store-name`, or the store an issue link in an argument
+   or edge flag names ([Links](#links));
 2. otherwise **local walk-up** from `--dir` (or cwd) for a `.tasks` directory (a
    local store always wins);
 3. otherwise the **central registry** — if a central store is mapped to the current
@@ -187,7 +207,7 @@ front end uses), in this order — full algorithm in [CONFIG-SPEC.md](CONFIG-SPE
 
 The **resolution origin** is `--dir`/`-C` if given, else the cwd. It feeds *every*
 step alike: the local walk-up start, the path matched against the registry, and the
-project path recorded by `init --central` (CONFIG-SPEC §4, `W`).
+project path recorded by `init` (CONFIG-SPEC §4, `W`).
 
 Most commands fail with a "no store" error if none of these resolves; `init` and
 `where` are the exceptions. The error is actionable rather than a dead end — `taskmgr:
@@ -199,29 +219,35 @@ no .tasks directory found — run 'taskmgr init' to create one`.
 
 ### `taskmgr init`
 
-Create a new store for the current project — locally by default, or centrally with
-`--central`.
+Create a new store for the current project — centrally by default, or locally with
+`--local`.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--prefix <p>` | derived from directory name | ID prefix for the store (`^[a-z][a-z0-9]*$`). |
-| `--central` | off | Create the store under the central root and register it (instead of a local `.tasks/`). See [CONFIG-SPEC.md](CONFIG-SPEC.md) §5. |
-| `--store-name <n>` | project basename | With `--central`, the store's subfolder name under the central root. |
+| `--local` | off | Create a local `.tasks/` in the project instead of a central store. See [CONFIG-SPEC.md](CONFIG-SPEC.md) §5. |
+| `--store-name <n>` | project basename | The central store's registry name and its subfolder name under the central root. Refused with `--local`. |
 
-- **Local (default):** creates the `.tasks/` store directory and its `config.yaml`
-  in the current project. Fails if a local store already exists.
-- **Central (`--central`):** creates `<central_root>/stores/<name>/` as an ordinary
+- **Central (default):** creates `<central_root>/stores/<name>/` as an ordinary
   store and adds a registry entry mapping the current project path to it. `--store-name`
   must match the store-name grammar (CONFIG-SPEC §3). Fails if that subfolder or a
-  registry entry for this path already exists.
+  registry entry for this path already exists. Central is the default because only a
+  registered store has a name, and only a named store has [links](#links).
+  It is refused where a local store resolves from the project: that store wins
+  resolution, so the central one would never answer, and the error names
+  `store move --central` instead. Where the name was derived from the directory and is
+  invalid or taken, the error names `--store-name` and `--local`.
+- **Local (`--local`):** creates the `.tasks/` store directory and its `config.yaml`
+  in the current project. Fails if a local store already exists. A local store has no
+  registry name, so `--store-name` is refused rather than dropped.
 - If `--prefix` is omitted it is derived from the project directory name, for local and
   central stores alike (CONFIG-SPEC §5).
 - `--dir`/`-C` is made absolute against the working directory **before** the prefix and
   the store name are derived from its last element. `-C .` would otherwise derive from
   `"."` and take the `task` fallback — into a prefix that is then immutable — and `-C ..`
   a name the store-name grammar rejects.
-- **Output:** the store path and chosen prefix (`{"dir","prefix"}` in JSON; with
-  `--central`, also `store`, the registry name).
+- **Output:** the store path and chosen prefix (`{"dir","prefix"}` in JSON; for a
+  central store, also `store`, the registry name).
 
 ### 2.1 Store inspection and relocation
 
@@ -1120,8 +1146,9 @@ guesses wrong, a second fetch to correct the guess.
 topics this store's packages own, and where the rest of the surface is. The list
 itself carries no built-in section text, and the tool describes itself in one opening
 line; the bare output also prints the packages' overview fragments, and the rule for
-the [issue link form](#issue-links): an issue named to the user in a reply is written
-`taskmgr://<id>`, and the bare id everywhere else. The rule sits in the overview and in no
+the [issue link form](#links): an issue named to the user in a reply is written
+`taskmgr://<store>/issue/<id>`, with the name of the store that resolved filled in, and the
+bare id everywhere else. The rule sits in the overview and in no
 job because a caller names issues to its user after any job. A package topic's line
 carries the `summary` its manifest declared (HOOK-SPEC.md §3.7), and names the
 package when it declared none — the list is what a caller routes on, so each line
@@ -1130,9 +1157,10 @@ caller receives on every run whatever it came to do, and it is spent on routing
 because routing is the expensive part — the guide's own prose is a small fraction
 of a caller's context beside what it spends working out which parts it needs.
 The link-form rule is the one rule that teaches instead of routing. It is built in, not
-a package `overview:` fragment, because the link form is the tool's own and the same in
-every store, and a fragment would have to be added to each store separately; every
-caller pays for its three lines, also where no terminal handles the link.
+a package `overview:` fragment, because the link form is the tool's own: the overview
+fills in the name of the store that resolved, and states the local-store case where none
+has a name, which a fragment would have to repeat and keep correct in each store
+separately. Every caller pays for its few lines, also where no handler opens the link.
 
 The job list is **generated** from the sections the binary carries and the
 fragments this store's packages contribute, so a job cannot be added without being

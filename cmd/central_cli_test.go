@@ -17,7 +17,7 @@
 //go:build integration
 
 // L4 CLI tests for central/global store management (CONFIG-SPEC, CLI-SPEC §1–§2):
-// init --central, where, store list, and that ordinary commands resolve to a
+// init, where, store list, and that ordinary commands resolve to a
 // central store via the registry.
 package cmd_test
 
@@ -95,8 +95,8 @@ func centralStoresBetaUnreadable(t *testing.T) (home string, projects map[string
 	home = t.TempDir()
 	projects = map[string]string{"alpha": t.TempDir(), "beta": t.TempDir()}
 	for name, project := range projects {
-		if _, errOut, code := taskmgrCentral(t, project, home, "init", "--central", "--store-name", name); code != 0 {
-			t.Fatalf("init --central %s: code=%d stderr=%q", name, code, errOut)
+		if _, errOut, code := taskmgrCentral(t, project, home, "init", "--store-name", name); code != 0 {
+			t.Fatalf("init %s: code=%d stderr=%q", name, code, errOut)
 		}
 	}
 	beta := filepath.Join(home, "stores", "beta")
@@ -174,10 +174,10 @@ func TestL4_Central_InitWhereListCreate(t *testing.T) {
 	name := filepath.Base(proj)
 	wantStoreDir := filepath.Join(home, "stores", name)
 
-	// init --central
-	out, errOut, code := taskmgrCentral(t, proj, home, "--json", "init", "--central")
+	// init
+	out, errOut, code := taskmgrCentral(t, proj, home, "--json", "init")
 	if code != 0 {
-		t.Fatalf("init --central: code=%d stderr=%q", code, errOut)
+		t.Fatalf("init: code=%d stderr=%q", code, errOut)
 	}
 	var initRes struct {
 		Dir    string `json:"dir"`
@@ -309,8 +309,8 @@ func TestL4_Central_InitWhereListCreate(t *testing.T) {
 func TestL4_LocalStore_OmitsStoreName(t *testing.T) {
 	home := t.TempDir()
 	proj := t.TempDir()
-	if _, errOut, code := taskmgrCentral(t, proj, home, "init"); code != 0 {
-		t.Fatalf("init: %s", errOut)
+	if _, errOut, code := taskmgrCentral(t, proj, home, "init", "--local"); code != 0 {
+		t.Fatalf("init --local: %s", errOut)
 	}
 	out, errOut, code := taskmgrCentral(t, proj, home, "--json", "create", "--title", "local task")
 	if code != 0 {
@@ -344,11 +344,11 @@ func TestL4_Central_LocalWinsAndNoStore(t *testing.T) {
 	proj := t.TempDir()
 
 	// Register a central store for proj, then also create a local .tasks in proj.
-	if _, errOut, code := taskmgrCentral(t, proj, home, "init", "--central"); code != 0 {
-		t.Fatalf("init --central: %s", errOut)
-	}
 	if _, errOut, code := taskmgrCentral(t, proj, home, "init"); code != 0 {
-		t.Fatalf("init (local): %s", errOut)
+		t.Fatalf("init: %s", errOut)
+	}
+	if _, errOut, code := taskmgrCentral(t, proj, home, "init", "--local"); code != 0 {
+		t.Fatalf("init --local: %s", errOut)
 	}
 	out, _, code := taskmgrCentral(t, proj, home, "--json", "where")
 	if code != 0 {
