@@ -202,8 +202,8 @@ func storeComplete(fs vfs.FS, dir string) (bool, error) {
 // errPartialStore is the shared diagnostic for a registry entry whose folder is
 // present but unusable. It names the folder and what is missing, so the fix is
 // obvious; the alternative — reporting no store at all — sends the user to
-// `taskmgr init`, which creates a second, empty store and splits the project's
-// issues across the two.
+// `taskmgr init --local`, which creates a second, empty store and splits the
+// project's issues across the two.
 func errPartialStore(name, dir string) error {
 	return fmt.Errorf("central store %q is not a finished store at %s (no %s) — a move may have failed part-way",
 		name, dir, ConfigFileName)

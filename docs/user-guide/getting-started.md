@@ -99,7 +99,7 @@ taskmgr close "$id" --reason "shipped in a1b2c3d"
 taskmgr ready     # the task it was blocking is now ready
 ```
 
-Closing moves the file into `.tasks/closed/`, which keeps everyday commands fast as
+Closing moves the file into the store's `closed/` directory, which keeps everyday commands fast as
 history grows. Nothing is deleted, and `taskmgr reopen <id>` brings it back.
 
 ## Where to go next

@@ -201,7 +201,8 @@ stores:
   store. Resolution **reports** it, naming the folder and what is missing. Skipping it
   would treat a store whose config went missing as if the project had no store at all,
   while every issue file is still sitting there: the command fails with "no store", and
-  the advice that comes with that — run `taskmgr init` — creates a second, empty store
+  the advice that comes with that — run `taskmgr init` — leads to `taskmgr init --local`,
+  which creates a second, empty store
   beside the real one and splits the project's issues across the two.
 
 A missing project `path` is neither: an entry whose project directory was deleted or

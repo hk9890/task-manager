@@ -22,10 +22,11 @@ If you expected a central store, run `taskmgr store list` and read two columns:
   ([Where your tasks live](stores.md#how-a-directory-picks-its-store) has the health
   values).
 
-**When the row says `dangling`, do not run `taskmgr init`.** The entry still claims this
-project, so a new local `.tasks/` sits in front of it: `taskmgr where` reports `local`, and
-if the store directory ever comes back its issues stay invisible behind the empty one you
-just made. Repair the entry instead
+**When the row says `dangling`, do not create a new store.** The entry still claims this
+project, so `taskmgr init` refuses. `taskmgr init --local` would succeed, and its new
+`.tasks/` would sit in front of the entry: `taskmgr where` reports `local`, and if the
+store directory ever comes back its issues stay invisible behind the empty one you just
+made. Repair the entry instead
 ([below](#central-store-name-is-registered-but-its-directory-is-gone)).
 
 ## `central store "<name>" is registered but its directory is gone`

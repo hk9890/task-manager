@@ -1153,9 +1153,10 @@ caller receives on every run whatever it came to do, and it is spent on routing
 because routing is the expensive part — the guide's own prose is a small fraction
 of a caller's context beside what it spends working out which parts it needs.
 The link-form rule is the one rule that teaches instead of routing. It is built in, not
-a package `overview:` fragment, because the link form is the tool's own and the same in
-every store, and a fragment would have to be added to each store separately; every
-caller pays for its three lines, also where no terminal handles the link.
+a package `overview:` fragment, because the link form is the tool's own: the overview
+fills in the name of the store that resolved, and states the local-store case where none
+has a name, which a fragment would have to repeat and keep correct in each store
+separately. Every caller pays for its few lines, also where no handler opens the link.
 
 The job list is **generated** from the sections the binary carries and the
 fragments this store's packages contribute, so a job cannot be added without being
