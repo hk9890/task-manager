@@ -144,10 +144,12 @@ has the default of the `list` flag of the same meaning:
   ignored: an older reader shows the same issues, perhaps in another order, and never
   more.
 - **Strict otherwise.** A parameter with no name or no `=`, a known parameter given twice,
-  a value outside the table, a control character, `;`, a bad `%` escape or a `#` is
-  refused as an invalid link, and so is a `q` that does not parse. An unescaped `&&` in a
-  hand-written `q` leaves a parameter with no name, so it fails instead of cutting the
-  expression short. `+` and `%20` both read as a space.
+  a value outside the table, a control character other than a tab or a line break,
+  invalid UTF-8, `;`, a bad `%` escape or a `#` is refused as an invalid link, and so is
+  a `q` that does not parse. A viewer prints `q` back, so a control character could drive
+  its terminal. An unescaped `&&` in a hand-written `q` leaves a parameter with no name,
+  so it fails instead of cutting the expression short. `+` and `%20` both read as a
+  space.
 - **One written form.** The SDK writes the parameters in key order, leaves out each one
   at its default, and keeps `q` as given: `taskmgr list -q ready --sort id --link` prints
   `taskmgr://task-manager/query?q=ready&sort=id`.

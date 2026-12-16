@@ -118,18 +118,21 @@ func TestParseLink_IgnoresAnUnknownQueryParameter(t *testing.T) {
 
 func TestParseLink_RefusesWhatIsNotAQueryLink(t *testing.T) {
 	for _, s := range []string{
-		"taskmgr://ts/query/extra",                    // a segment too many
-		"taskmgr://ts/Query",                          // kinds match exactly
-		"taskmgr://-ts/query",                         // an invalid store name
-		"taskmgr://ts/query?q=ready && priority<=1",   // an unescaped && leaves a parameter with no name
-		"taskmgr://ts/query?q=a&&b=1",                 // an empty parameter
-		"taskmgr://ts/query?q",                        // a parameter with no value
-		"taskmgr://ts/query?=x",                       // a value with no name
-		"taskmgr://ts/query?q=ready;all=true",         // ; is no separator
-		"taskmgr://ts/query?q=ready#top",              // no fragment
-		"taskmgr://ts/query?q=%zz",                    // a bad escape
-		"taskmgr://ts/query?q=ready&q=blocked",        // a known parameter twice
-		"taskmgr://ts/query?q=title+~+%22%1B%5B2J%22", // a control character
+		"taskmgr://ts/query/extra",                   // a segment too many
+		"taskmgr://ts/Query",                         // kinds match exactly
+		"taskmgr://-ts/query",                        // an invalid store name
+		"taskmgr://ts/query?q=ready && priority<=1",  // an unescaped && leaves a parameter with no name
+		"taskmgr://ts/query?q=a&&b=1",                // an empty parameter
+		"taskmgr://ts/query?q",                       // a parameter with no value
+		"taskmgr://ts/query?=x",                      // a value with no name
+		"taskmgr://ts/query?q=ready;all=true",        // ; is no separator
+		"taskmgr://ts/query?q=ready#top",             // no fragment
+		"taskmgr://ts/query?q=%zz",                   // a bad escape
+		"taskmgr://ts/query?q=ready&q=blocked",       // a known parameter twice
+		"taskmgr://ts/query?q=text+~+%22%1B%5B2J%22", // a C0 control: ESC
+		"taskmgr://ts/query?q=text+~+%22%C2%9B2J%22", // a C1 control: CSI
+		"taskmgr://ts/query?q=text+~+%22%9B2J%22",    // invalid UTF-8
+		"taskmgr://ts/query?view=a&q=%7F",            // DEL
 		"taskmgr://ts/query?all=1",
 		"taskmgr://ts/query?all=false",
 		"taskmgr://ts/query?reverse=yes",

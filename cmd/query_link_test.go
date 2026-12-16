@@ -86,6 +86,7 @@ func TestQueryLink_ListOfTheLinkListsWhatTheFlagsList(t *testing.T) {
 		{"list"},
 		{"list", "-q", `type == "bug"`, "--all", "--sort", "id", "--reverse", "--limit", "3"},
 		{"search", "provenance", "-q", `type == "task"`},
+		{"list", "-q", "type == \"bug\"\n\t&& priority <= 2"}, // the language reads a line break as white space
 	} {
 		want := listIDs(t, append([]string{"--dir", root}, flags...)...)
 		l := queryLink(t, append([]string{"--dir", root}, flags...)...)

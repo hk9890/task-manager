@@ -22,6 +22,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/hk9890/task-manager/sdk/tasks/internal/query"
 )
@@ -62,7 +64,9 @@ type Link struct {
 }
 
 // QueryLink is the query link of store that selects and orders what f does.
-// A link has no offset: it names a result, not a page of it.
+// A link has no offset: it names a result, not a page of it. ParseLink refuses
+// the String of a link whose Expr holds a control character other than a tab
+// or a line break.
 func QueryLink(store string, f Filter) Link {
 	return Link{Store: store, Kind: LinkQuery, Expr: f.Expr, IncludeClosed: f.IncludeClosed,
 		Sort: f.Sort, Reverse: f.Reverse, Limit: f.Limit}
@@ -152,8 +156,8 @@ func ParseLink(s string) (Link, error) {
 // readQuery reads the parameters of a query link into l. A parameter without
 // "=" or with an empty key is refused, so an unescaped "&&" in a hand-written q
 // fails instead of cutting the expression short. A known parameter may appear
-// once, and a value with a control character is refused, because a viewer prints
-// the expression back.
+// once, and a value with a control character or invalid UTF-8 is refused, because
+// a viewer prints the expression back.
 func (l *Link) readQuery(raw string) error {
 	if strings.Contains(raw, "#") {
 		return errors.New(`a query link has no fragment: write "#" in q as %23`)
@@ -176,8 +180,8 @@ func (l *Link) readQuery(raw string) error {
 		if len(values) > 1 {
 			return fmt.Errorf("parameter %s is given %d times", key, len(values))
 		}
-		if strings.ContainsFunc(values[0], func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			return fmt.Errorf("parameter %s holds a control character", key)
+		if !utf8.ValidString(values[0]) || strings.ContainsFunc(values[0], printsAsControl) {
+			return fmt.Errorf("parameter %s holds a control character or invalid UTF-8", key)
 		}
 	}
 	l.Expr = v.Get("q")
@@ -201,6 +205,13 @@ func (l *Link) readQuery(raw string) error {
 		l.Limit = n
 	}
 	return nil
+}
+
+// printsAsControl reports a control character other than the tab and the line
+// breaks the query language reads as white space (QUERY-SPEC): a C0 or C1 control,
+// such as ESC or CSI, would drive the terminal of a viewer that prints q back.
+func printsAsControl(r rune) bool {
+	return unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r'
 }
 
 // trueFlag reads a parameter that is either absent or "true".
