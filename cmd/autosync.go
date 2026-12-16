@@ -72,7 +72,7 @@ func autoSync(ran *cobra.Command) {
 // pre-hook runs under the store lock. A nil command is a failure before cobra
 // found one.
 func autoSyncs(ran *cobra.Command) bool {
-	if ran == nil || ran.HasAvailableSubCommands() || os.Getenv("TASKMGR_HOOK_EVENT") != "" {
+	if ran == nil || ran.HasAvailableSubCommands() || getenv("TASKMGR_HOOK_EVENT") != "" {
 		return false
 	}
 	if f := ran.Flags().Lookup("help"); f != nil && f.Changed {
@@ -146,7 +146,7 @@ func startSyncProcess() error {
 		return err
 	}
 	c := exec.Command(self, "sync")
-	c.Env = append(os.Environ(), "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
+	c.Env = append(environ(), "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
 	detach(c)
 	if err := c.Start(); err != nil {
 		return err

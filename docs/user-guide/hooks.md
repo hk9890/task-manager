@@ -10,10 +10,11 @@ made the change.
 Put a hook in a **package**: a directory that holds a manifest and the scripts its hooks
 run. A configuration then lists the packages it uses.
 
-Make the directory inside the store's `.tasks/` and write the manifest:
+Make the directory inside the store directory (`.tasks/` for a local store; `taskmgr where`
+prints the path) and write the manifest:
 
 ```
-.tasks/packages/doc-policy/
+<store>/packages/doc-policy/
 ├── taskmgr-package.yaml
 └── hooks/doc-path.sh
 ```
@@ -62,7 +63,7 @@ taskmgr package repo rm task-manager-packages   # delete the clone
   when two repositories would land on the same one.
 - If two installed repositories provide a package with the same name, `package add <name>`
   refuses it and tells you which two. Remove one of them, or keep the copy you want inside
-  `.tasks/` and name it by path (below).
+  the store directory and name it by path (below).
 
 ## A package can teach as well as refuse
 
@@ -169,7 +170,7 @@ A package can live inside the store, where it travels with the repository:
 taskmgr package add --path packages/repo-policy
 ```
 
-The path is relative to `.tasks/`, and has to stay inside it — an absolute path is
+The path is relative to the store directory, and has to stay inside it — an absolute path is
 refused, because it names a place only your machine has and would resolve to nothing in
 every clone. A package that comes from a package repository is named with
 `taskmgr package add <name>` instead.

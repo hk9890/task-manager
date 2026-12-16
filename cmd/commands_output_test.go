@@ -217,9 +217,9 @@ func TestCommands_Output_EveryCommandPrintsItsDeclaredType(t *testing.T) {
 	invoke("guide", "--list")
 	invoke("config", "keys")
 
-	invoke("--dir", t.TempDir(), "init")
+	invoke("--dir", t.TempDir(), "init", "--local")
 	central := t.TempDir()
-	invoke("--dir", central, "init", "--central", "--store-name", "central")
+	invoke("--dir", central, "init", "--store-name", "central")
 	invoke("store", "list")
 	invoke("--dir", central, "store", "move", "--rename", "--to", "renamed")
 

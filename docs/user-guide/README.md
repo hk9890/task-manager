@@ -2,10 +2,10 @@
 
 Start at [Getting started](getting-started.md); the table sends you to the page for a task.
 
-`taskmgr` is a task tracker made of files. Every issue is one Markdown file under a
-`.tasks/` directory you keep next to your code, so your tasks branch, diff, review and
-merge the way the rest of the repository does. There is no database, no server, and
-nothing to sign in to.
+`taskmgr` is a task tracker made of files. Every issue is one Markdown file in a store:
+by default a central store under your taskmgr home, or a `.tasks/` directory you keep next
+to your code, where your tasks branch, diff, review and merge the way the rest of the
+repository does. There is no database, no server, and nothing to sign in to.
 
 From the terminal: `taskmgr guide` prints the everyday how-to, `taskmgr <command> --help`
 explains one command, and `taskmgr commands` prints the whole catalog for a script to read.
@@ -21,4 +21,5 @@ explains one command, and `taskmgr commands` prints the whole catalog for a scri
 | Publish my central stores to a private GitHub repository | [Publishing your stores](publishing.md) |
 | Enforce a rule at close, or react to one | [Hooks](hooks.md) |
 | Point a coding agent at my tracker, or click the issue links it writes | [Agents](agents.md) |
+| Open a `taskmgr://` link from a terminal or another program | [Links](links.md) |
 | Work out why a command refused | [Troubleshooting](troubleshooting.md) |

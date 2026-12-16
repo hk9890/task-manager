@@ -36,12 +36,15 @@ var showCmd = &cobra.Command{
 	Short: "Show full detail for one or more issues",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args)
+		var refs issueRefs
+		if err := refs.bare(args); err != nil {
+			return err
+		}
 		selected, err := selectedDetailFields(cmd)
 		if err != nil {
 			return err
 		}
-		s, err := openStore()
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -55,7 +58,7 @@ var showCmd = &cobra.Command{
 				if i > 0 {
 					_, _ = fmt.Fprintln(stdout)
 				}
-				printDetail(d, selected)
+				printDetail(s.Name(), d, selected)
 			}
 			return nil
 		}

@@ -405,6 +405,7 @@ func TestInit_RelativeDirIsResolvedBeforeThePrefixIsDerived(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 	t.Chdir(dir)
+	t.Setenv("TASKMGR_HOME", t.TempDir())
 
 	out, errOut, code := run(t, "-C", ".", "init")
 	if code != 0 {

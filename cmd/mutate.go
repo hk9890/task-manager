@@ -19,7 +19,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -47,8 +46,14 @@ var updateCmd = &cobra.Command{
 	Short: "Update fields on an issue",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		if err := refs.bareFlag(&updateFlags.parent); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -114,8 +119,7 @@ var updateCmd = &cobra.Command{
 			in.Assignee = &updateFlags.assignee
 		}
 		if f.Changed("parent") {
-			parent := bareID(updateFlags.parent)
-			in.Parent = &parent
+			in.Parent = &updateFlags.parent
 		}
 
 		res, err := s.Update(args[0], in)
@@ -135,8 +139,11 @@ var closeCmd = &cobra.Command{
 	Short: "Close an issue: stamp close time, move to cold partition",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -156,8 +163,11 @@ close_reason, set status to open, and move the file from closed/ back to the
 hot directory.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -179,8 +189,11 @@ var depAddCmd = &cobra.Command{
 	Short: "Record that <dependent> is blocked by <blocker>",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -190,7 +203,7 @@ var depAddCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opDepAdd, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s now blocked by %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s now blocked by %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -200,8 +213,11 @@ var depRmCmd = &cobra.Command{
 	Short: "Remove a dependency",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -211,7 +227,7 @@ var depRmCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opDepRemove, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s no longer blocked by %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s no longer blocked by %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -226,8 +242,11 @@ var relAddCmd = &cobra.Command{
 	Short: "Relate <a> to <b> (symmetric: the link shows on both)",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -237,7 +256,7 @@ var relAddCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opRelAdd, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s related to %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s related to %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -247,8 +266,11 @@ var relRmCmd = &cobra.Command{
 	Short: "Remove the related link between <a> and <b> (both sides)",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:2])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:2]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -258,7 +280,7 @@ var relRmCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(edgeResultDTO{Op: opRelRemove, From: args[0], To: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "%s no longer related to %s\n", args[0], args[1])
+		_, _ = fmt.Fprintf(stdout, "%s no longer related to %s\n", issueLink(s.Name(), args[0]), issueLink(s.Name(), args[1]))
 		return nil
 	},
 }
@@ -295,7 +317,7 @@ var (
 // defaultUser returns s, or $USER when s is empty.
 func defaultUser(s string) string {
 	if s == "" {
-		return os.Getenv("USER")
+		return getenv("USER")
 	}
 	return s
 }
@@ -330,8 +352,11 @@ var commentAddCmd = &cobra.Command{
 	Short: "Append a comment to an issue",
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -357,7 +382,7 @@ var commentAddCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(toCommentDTO(*c))
 		}
-		_, _ = fmt.Fprintf(stdout, "Commented on %s (comment %s)\n", args[0], c.ID)
+		_, _ = fmt.Fprintf(stdout, "Commented on %s (comment %s)\n", issueLink(s.Name(), args[0]), c.ID)
 		return nil
 	},
 }
@@ -367,8 +392,11 @@ var commentEditCmd = &cobra.Command{
 	Short: "Append a revision to an existing comment",
 	Args:  cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -394,7 +422,7 @@ var commentEditCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(toCommentDTO(*c))
 		}
-		_, _ = fmt.Fprintf(stdout, "Edited comment %s on %s (new revision %s)\n", args[1], args[0], c.ID)
+		_, _ = fmt.Fprintf(stdout, "Edited comment %s on %s (new revision %s)\n", args[1], issueLink(s.Name(), args[0]), c.ID)
 		return nil
 	},
 }
@@ -404,8 +432,11 @@ var commentRmCmd = &cobra.Command{
 	Short: "Delete a comment (append a tombstone; idempotent)",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		bareIDs(args[:1])
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bare(args[:1]); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -419,7 +450,7 @@ var commentRmCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(commentDeleteDTO{Op: opCommentDelete, Issue: args[0], CommentID: args[1]})
 		}
-		_, _ = fmt.Fprintf(stdout, "Deleted comment %s from %s\n", args[1], args[0])
+		_, _ = fmt.Fprintf(stdout, "Deleted comment %s from %s\n", args[1], issueLink(s.Name(), args[0]))
 		return nil
 	},
 }
@@ -435,7 +466,7 @@ func reportResult(store string, res *tasks.MutationResult, verb string) error {
 			Warnings: res.Warnings,
 		})
 	}
-	_, _ = fmt.Fprintf(stdout, "%s %s\n", verb, res.Issue.ID)
+	_, _ = fmt.Fprintf(stdout, "%s %s\n", verb, issueLink(store, res.Issue.ID))
 	printNotes(res.Hints, res.Warnings)
 	return nil
 }

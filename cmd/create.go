@@ -95,7 +95,17 @@ var createCmd = &cobra.Command{
 		return nil
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
-		s, err := openStore()
+		var refs issueRefs
+		if err := refs.bareFlag(&createFlags.parent); err != nil {
+			return err
+		}
+		if err := refs.bare(createFlags.blockedBy); err != nil {
+			return err
+		}
+		if err := refs.bare(createFlags.related); err != nil {
+			return err
+		}
+		s, err := refs.open()
 		if err != nil {
 			return err
 		}
@@ -121,8 +131,6 @@ var createCmd = &cobra.Command{
 			return err
 		}
 
-		bareIDs(createFlags.blockedBy)
-		bareIDs(createFlags.related)
 		in := tasks.CreateInput{
 			Title:       createFlags.title,
 			Description: desc,
@@ -132,7 +140,7 @@ var createCmd = &cobra.Command{
 			Agent:       by.Agent,
 			Session:     by.Session,
 			Labels:      createFlags.labels,
-			Parent:      bareID(createFlags.parent),
+			Parent:      createFlags.parent,
 			BlockedBy:   createFlags.blockedBy,
 			Related:     createFlags.related,
 		}
@@ -148,7 +156,7 @@ var createCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(createResultDTO{ID: res.Issue.ID, Store: s.Name(), Hints: res.Hints, Warnings: res.Warnings})
 		}
-		_, _ = fmt.Fprintf(stdout, "Created %s\n", res.Issue.ID)
+		_, _ = fmt.Fprintf(stdout, "Created %s\n", issueLink(s.Name(), res.Issue.ID))
 		printNotes(res.Hints, res.Warnings)
 		return nil
 	},
@@ -197,7 +205,7 @@ func createFrom(cmd *cobra.Command, s *tasks.Store) error {
 		return printJSON(dtos)
 	}
 	for i, res := range results {
-		_, _ = fmt.Fprintf(stdout, "Created %s", res.Issue.ID)
+		_, _ = fmt.Fprintf(stdout, "Created %s", issueLink(s.Name(), res.Issue.ID))
 		if file[i].Ref != "" {
 			_, _ = fmt.Fprintf(stdout, "  (%s)", file[i].Ref)
 		}

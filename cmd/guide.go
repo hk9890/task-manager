@@ -195,6 +195,11 @@ pass them. Your own session id is what makes your work this session findable:
 ~ matches a substring, not a whole word: text ~ "rate" also matches "separate".
 Closed issues are excluded unless the expression selects them or you pass --all.
 taskmgr labels / statuses / types list the values actually in use.
+
+To give the user a query in a reply, add --link to the list or search command: it
+prints the query's taskmgr://<store>/query link instead of running it, already
+percent-encoded. taskmgr list <link> runs that query again. A local store has no
+registry name, so its queries have no link: give the -q expression instead.
 `,
 	},
 	{
@@ -298,12 +303,23 @@ Pick the job, run its command, then act.
 
 // guideOverviewTail closes the overview with the issue link form and the
 // surfaces that are not jobs. The link form is here, not in a job, because a
-// caller names issues to its user after every job, and a terminal can open
-// taskmgr://<id> only where the caller wrote it that way.
-const guideOverviewTail = `
-To name an issue to the user in a reply, write taskmgr://<id> (taskmgr://abc-y9gcem):
-a terminal with a taskmgr link handler opens it. Everywhere else write the bare id:
-commits, branches, PR bodies, issue text, files, and command arguments.
+// caller names issues to its user after every job, and a link handler can open
+// an issue only where the caller wrote its link. The link names the store, so
+// the overview prints the name of the store that resolved; a caller with no
+// named store learns the form and that a local store has no links.
+func guideOverviewTail(store string) string {
+	linkRule := "To name an issue to the user in a reply, write taskmgr://<store>/issue/<id>, where\n" +
+		"<store> is the store's registry name: a taskmgr link handler opens it. A local\n" +
+		"store has no registry name, so name its issues by the bare id."
+	if store != "" {
+		linkRule = "To name an issue to the user in a reply, write taskmgr://" + store + "/issue/<id>:\n" +
+			"a taskmgr link handler opens it."
+	}
+	return "\n" + linkRule + guideOverviewRoutes
+}
+
+const guideOverviewRoutes = ` Everywhere else write the bare id: commits, branches,
+PR bodies, issue text, files, and command arguments.
 
   taskmgr commands [name]   every command or the named ones: flags and --json fields
   taskmgr <command> --help  one command
@@ -329,7 +345,7 @@ commits, branches, PR bodies, issue text, files, and command arguments.
 // rules at the moment it is choosing — without paying for the rules themselves,
 // which it is about to fetch anyway. A fragment the package owns outright gets
 // its own line, because a topic no line names is a topic nothing can reach.
-func renderGuideOverview(topics []tasks.GuideTopic) string {
+func renderGuideOverview(topics []tasks.GuideTopic, store string) string {
 	var b strings.Builder
 	b.WriteString(guideOverviewHead)
 
@@ -405,7 +421,7 @@ func renderGuideOverview(topics []tasks.GuideTopic) string {
 		}
 	}
 
-	b.WriteString(guideOverviewTail)
+	b.WriteString(guideOverviewTail(store))
 	return b.String()
 }
 
@@ -551,11 +567,11 @@ Plain text to stdout; pass --json to wrap it as {"guide": "..."}, or with --list
 to get the topics as an array.`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		topics := packageGuideTopics()
+		topics, store := packageGuideTopics()
 		if guideFlags.list {
 			return runGuideList(topics)
 		}
-		text, err := guideOutput(args, topics)
+		text, err := guideOutput(args, topics, store)
 		if err != nil {
 			return err
 		}
@@ -578,9 +594,9 @@ to get the topics as an array.`,
 //
 // With arguments it is exactly the topics named, in the order they were named,
 // so a caller composes the slice it wants rather than taking the order here.
-func guideOutput(args []string, topics []tasks.GuideTopic) (string, error) {
+func guideOutput(args []string, topics []tasks.GuideTopic, store string) (string, error) {
 	if len(args) == 0 {
-		return renderGuideOverview(topics), nil
+		return renderGuideOverview(topics, store), nil
 	}
 
 	byID := make(map[string]tasks.GuideTopic, len(topics))
@@ -741,24 +757,25 @@ func runGuideList(topics []tasks.GuideTopic) error {
 }
 
 // packageGuideTopics reads the guide sections the packages of this machine and
-// this store contribute, and swallows every failure by design.
+// this store contribute, and the registry name of the store, "" when none
+// resolves or it is local. It swallows every failure by design.
 //
 // A store that does not resolve is the ordinary case for this command — an agent
 // runs the guide before it knows where it is standing — and then the per-user
 // config is still worth reading on its own. Neither path returns an error to the
 // caller: see the file comment on why this command may not fail.
-func packageGuideTopics() []tasks.GuideTopic {
+func packageGuideTopics() ([]tasks.GuideTopic, string) {
 	if s, err := openStore(); err == nil {
 		if ts, err := s.GuideTopics(); err == nil {
-			return ts
+			return ts, s.Name()
 		}
-		return nil
+		return nil, s.Name()
 	}
 	ts, err := tasks.GlobalGuideTopics()
 	if err != nil {
-		return nil
+		return nil, ""
 	}
-	return ts
+	return ts, ""
 }
 
 func init() {

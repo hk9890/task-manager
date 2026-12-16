@@ -202,8 +202,8 @@ func storeComplete(fs vfs.FS, dir string) (bool, error) {
 // errPartialStore is the shared diagnostic for a registry entry whose folder is
 // present but unusable. It names the folder and what is missing, so the fix is
 // obvious; the alternative — reporting no store at all — sends the user to
-// `taskmgr init`, which creates a second, empty store and splits the project's
-// issues across the two.
+// `taskmgr init --local`, which creates a second, empty store and splits the
+// project's issues across the two.
 func errPartialStore(name, dir string) error {
 	return fmt.Errorf("central store %q is not a finished store at %s (no %s) — a move may have failed part-way",
 		name, dir, ConfigFileName)
@@ -269,6 +269,30 @@ func moveStoreDir(fs vfs.FS, src, dst string) error {
 // resolves.
 func Resolve(opts ResolveOptions, sopts ...Option) (*Store, ResolveInfo, error) {
 	return resolveWith(opts, vfs.NewOS(), env.NewOS(), sopts)
+}
+
+// ResolveLink opens the central store a link names (SDK-SPEC §1), by its registry
+// name and not by any working directory, so a click handler needs none. A name
+// that matches no store exactly matches the one store whose name differs only in
+// case. Returns ErrStoreNotRegistered when no store matches.
+func ResolveLink(l Link, sopts ...Option) (*Store, ResolveInfo, error) {
+	return resolveLinkWith(l, vfs.NewOS(), env.NewOS(), sopts)
+}
+
+func resolveLinkWith(l Link, fs vfs.FS, e env.Environment, sopts []Option) (*Store, ResolveInfo, error) {
+	_, _, entries, err := loadCentral(fs, e)
+	if err != nil {
+		return nil, ResolveInfo{}, err
+	}
+	names := make([]string, len(entries))
+	for i, en := range entries {
+		names[i] = en.Store
+	}
+	name, err := matchLinkStore(l.Store, names)
+	if err != nil {
+		return nil, ResolveInfo{}, err
+	}
+	return resolveWith(ResolveOptions{StoreName: name}, fs, e, sopts)
 }
 
 // resolveWith is Resolve with injectable seams, for hermetic tests.
@@ -431,7 +455,7 @@ func InitCentral(projectPath, name, prefix string, opts ...Option) (*Store, erro
 
 func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environment, opts []Option) (*Store, error) {
 	if !validStoreName(name) {
-		return nil, fmt.Errorf("invalid store name %q: must match the store-name grammar (CONFIG-SPEC §3)", name)
+		return nil, fmt.Errorf("%w %q: must match the store-name grammar (CONFIG-SPEC §3)", ErrInvalidStoreName, name)
 	}
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {
@@ -487,13 +511,27 @@ func projectKeys(rawProject, project, home, croot string) map[string]bool {
 	}
 }
 
+// nameTaken refuses a new store name that a registered one already holds, also
+// in another case: a launcher may lower-case a link's store name, and a link
+// opens the exact name first, so two names that differ only in case would let a
+// link open the wrong store (CONFIG-SPEC §3).
+func nameTaken(registered, name string) error {
+	if registered == name {
+		return fmt.Errorf("%w: central store %q", ErrStoreExists, name)
+	}
+	if strings.EqualFold(registered, name) {
+		return fmt.Errorf("%w: central store %q differs from %q only in case", ErrStoreExists, registered, name)
+	}
+	return nil
+}
+
 // checkFree reports whether a new entry (name, project) can be added: both the
 // store name and the project path must be unused (CONFIG-SPEC §3).
 func checkFree(entries []registryEntry, name, rawProject, project, home, croot string) error {
 	keys := projectKeys(rawProject, project, home, croot)
 	for _, en := range entries {
-		if en.Store == name {
-			return fmt.Errorf("%w: central store %q", ErrStoreExists, name)
+		if err := nameTaken(en.Store, name); err != nil {
+			return err
 		}
 		if keys[lexCanon(en.Path, home, croot)] {
 			return fmt.Errorf("a central store is already registered for %q", project)
@@ -523,7 +561,7 @@ func MoveToCentral(projectPath, name string, opts ...Option) (*Store, error) {
 
 func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, opts []Option) (*Store, error) {
 	if !validStoreName(name) {
-		return nil, fmt.Errorf("invalid store name %q: must match the store-name grammar (CONFIG-SPEC §3)", name)
+		return nil, fmt.Errorf("%w %q: must match the store-name grammar (CONFIG-SPEC §3)", ErrInvalidStoreName, name)
 	}
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {
@@ -595,7 +633,7 @@ func RenameCentral(oldName, newName string) (string, error) {
 
 func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (string, error) {
 	if !validStoreName(newName) {
-		return "", fmt.Errorf("invalid store name %q: must match the store-name grammar (CONFIG-SPEC §3)", newName)
+		return "", fmt.Errorf("%w %q: must match the store-name grammar (CONFIG-SPEC §3)", ErrInvalidStoreName, newName)
 	}
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {
@@ -614,8 +652,9 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 	}
 	idx := -1
 	for i, en := range entries {
-		if en.Store == newName {
-			return "", fmt.Errorf("%w: central store %q", ErrStoreExists, newName)
+		// A store may change the case of its own name, never take its own name again.
+		if err := nameTaken(en.Store, newName); err != nil && (en.Store != oldName || en.Store == newName) {
+			return "", err
 		}
 		if en.Store == oldName {
 			idx = i

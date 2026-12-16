@@ -80,9 +80,9 @@ var rootCmd = &cobra.Command{
 	Use:   "taskmgr",
 	Short: "Task Manager — a file-based task tracker",
 	Long: `taskmgr is a lean, file-based task tracker. Each issue is a Markdown file
-with YAML frontmatter under a project's .tasks directory. taskmgr is the only
-thing that should write those files — it validates everything and serializes
-concurrent writers.
+with YAML frontmatter in a project's store: a central store, or a .tasks
+directory in the project. taskmgr is the only thing that should write those
+files — it validates everything and serializes concurrent writers.
 
 Agents: run 'taskmgr guide' for a how-to, 'taskmgr commands' for the full catalog.`,
 	SilenceUsage:  true,
@@ -180,13 +180,15 @@ func Run(args []string, stdoutW, stderrW io.Writer) int {
 // the first time it is needed.
 var installUsageErrorsOnce = sync.OnceFunc(func() { installUsageErrors(rootCmd) })
 
-// setOutput points the package's writers at w/e for one invocation and returns
-// the function that puts them back. Restoring matters for the in-process case:
-// a test's buffer must not stay installed after its Run returns.
+// setOutput points the package's writers at w/e for one invocation, decides
+// whether w takes hyperlinks, and returns the function that puts all three back.
+// Restoring matters for the in-process case: a test's buffer must not stay
+// installed after its Run returns.
 func setOutput(w, e io.Writer) func() {
-	prevOut, prevErr := stdout, stderr
+	prevOut, prevErr, prevLinks := stdout, stderr, hyperlinks
 	stdout, stderr = w, e
-	return func() { stdout, stderr = prevOut, prevErr }
+	decideHyperlinks(w)
+	return func() { stdout, stderr, hyperlinks = prevOut, prevErr, prevLinks }
 }
 
 // resetFlags returns every flag in the tree to its default and clears its
@@ -221,7 +223,7 @@ func resetFlags(cmd *cobra.Command) {
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&flagJSON, "json", false, "emit machine-readable JSON")
 	rootCmd.PersistentFlags().StringVarP(&flagDir, "dir", "C", "", "start directory for locating .tasks (default: current directory)")
-	rootCmd.PersistentFlags().StringVar(&flagStoreName, "store-name", "", "operate on the central store with this registry name (also names the store on 'init --central')")
+	rootCmd.PersistentFlags().StringVar(&flagStoreName, "store-name", "", "operate on the central store with this registry name (also names the store on 'init')")
 
 	rootCmd.AddCommand(versionCmd)
 }
