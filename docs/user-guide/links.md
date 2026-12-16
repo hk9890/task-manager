@@ -1,7 +1,8 @@
 # Links
 
-What a `taskmgr://` link is, and how a terminal, a desktop launcher or another program
-opens one. Read it to register a link handler or to build one.
+What a `taskmgr://` link is, how a terminal, a desktop launcher or another program opens
+one, why `taskmgr`'s own ids are clickable at a terminal, and how to turn that off. Read it
+to register a link handler or to build one.
 
 ## The link form
 
@@ -18,6 +19,25 @@ taskmgr://task-manager/issue/taskmana-4x2kd4
 
 The link carries everything needed to open the issue, so a handler needs no project
 directory.
+
+## In terminal output
+
+At a terminal, `taskmgr` writes each issue id of a central store as a hyperlink to its
+link: the text you see is the bare id, and a click opens the link. Your terminal must
+support OSC 8 hyperlinks (kitty, WezTerm, iTerm2, GNOME Terminal, Windows Terminal and
+others do), and the `taskmgr` scheme must be registered (below).
+
+- A copied id is the bare id; "copy link" gives the link. Every command takes both.
+- `--json`, `tree --format mermaid`, piped output and a file carry no hyperlinks.
+- A local store prints bare ids: it has no link.
+- On Windows, `taskmgr` prints no hyperlinks.
+- A terminal or multiplexer that prints the escape sequence as text (GNU screen, tmux
+  before 3.4): set `TASKMGR_NO_LINKS=1` or `NO_COLOR=1` in its environment. tmux 3.4 or
+  later passes hyperlinks on with `set -ga terminal-features "*:hyperlinks"`.
+
+A coding agent gets bare ids, also where it runs `taskmgr` in a pseudo-terminal. It gives
+you links by writing the link form in its reply, as `taskmgr guide` tells it to
+([Agents](agents.md)).
 
 ## Opening a link
 
@@ -82,5 +102,6 @@ xdg-open taskmgr://task-manager/issue/taskmana-4x2kd4   # test it
 
 ### kitty
 
-Add `taskmgr` to `url_prefixes` in `kitty.conf`, so kitty marks the link, and add a
+Add `taskmgr` to `url_prefixes` in `kitty.conf`, so kitty marks a link written as plain
+text, such as in an agent's reply; a hyperlink from `taskmgr` output needs no prefix. Add a
 `protocol taskmgr` entry to `open-actions.conf` that runs the handler with the link.

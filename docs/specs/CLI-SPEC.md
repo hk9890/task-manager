@@ -26,6 +26,8 @@ taskmgr <command> [subcommand] [args] [flags]
 | `TASKMGR_HOME` | The taskmgr home holding the global config and (by default) the central store root. Default `~/.taskmgr`. See [CONFIG-SPEC.md](CONFIG-SPEC.md) §1. |
 | `TASKMGR_LOG` | Log level for observability output: `debug`, `info`, `warn`, `error` (default `warn`; an unknown value falls back to `warn`). Records always go to stderr as text. See [MONITORING.md](../MONITORING.md). |
 | `TASKMGR_NO_AGENT` | Turns coding-agent detection off for one run (§1.1). Any value other than empty, `0` or `false` counts as set. |
+| `TASKMGR_NO_LINKS` | Turns terminal hyperlinks off ("Terminal links" below). Set as `TASKMGR_NO_AGENT` is. |
+| `NO_COLOR` | Any non-empty value turns terminal hyperlinks off, as [no-color.org](https://no-color.org) asks of styled output. |
 | `TASKMGR_DIR` | **Rejected.** Any non-empty value fails the command with an error naming it ([CONFIG-SPEC.md](CONFIG-SPEC.md) §4). |
 
 ### 1.1 Coding-agent detection
@@ -73,7 +75,7 @@ own start-up environment onto writes it makes months later
 ### Output modes
 
 - **Human (default):** compact, aligned tables for lists; a labelled block for a
-  single issue.
+  single issue. At a terminal an issue id is a hyperlink ("Terminal links" below).
 - **JSON (`--json`):** stable, `snake_case` shapes (§6). Pretty-printed, HTML
   escaping disabled.
 
@@ -100,8 +102,9 @@ parses one grammar.
   `taskmgr://<store>/query?q=<percent-encoded expression>` — be added without changing the
   issue form: an older reader rejects the new link instead of misreading it. Only a kind
   that takes parameters takes a `?` query; the `issue` kind takes none.
-- The link form is for text a person reads and clicks: an agent's reply to its user.
-  Commits, branches, PR bodies, issue text, files and command arguments carry the bare id.
+- The link form is for text a person reads and clicks: an agent's reply to its user, and
+  the target of a hyperlink at a terminal. Commits, branches, PR bodies, issue text, files
+  and command arguments carry the bare id.
 - Every issue-id argument (`show`, `update`, `close`, `reopen`, `dep`, `rel`, `comment`,
   `tree`) and the `--parent`, `--blocked-by` and `--related` flags also accept an issue
   link, because a person pastes it from a reply. **The link chooses the store** the command
@@ -116,6 +119,28 @@ parses one grammar.
   any store is opened: read as the empty id, `update --parent` would clear the parent.
 - `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
   (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
+
+### Terminal links
+
+At a terminal, the human output writes each issue id of a central store as an OSC 8
+hyperlink, `ESC ]8;; <link> ESC \ <id> ESC ]8;; ESC \`, whose target is the issue's link and
+whose text is the bare id
+([decision 0014](../decisions/0014-an-issue-id-is-a-terminal-hyperlink-only-at-a-terminal.md)).
+A terminal without OSC 8 support shows the bare id; a copied id is the bare id.
+
+- Stdout takes hyperlinks when it is a terminal (a character device) and none of these
+  holds: `NO_COLOR` is non-empty, `TASKMGR_NO_LINKS` is set, `TERM` is `dumb`, a
+  coding-agent marker of §1.1 is set, or the platform is Windows.
+- A coding agent may run its commands in a pseudo-terminal and would read the escape
+  bytes, so a marker turns hyperlinks off whatever `TASKMGR_NO_AGENT` says. Windows gets
+  none because the Go runtime leaves the console's escape processing off, and a console
+  with it off prints the sequence as text.
+- Every issue id of the human output is a hyperlink: the list, ready and search table,
+  `show`, `blocked`, the text `tree`, and the lines of `create`, `import`, `update`,
+  `close`, `reopen`, `dep`, `rel` and `comment`. A comment id is no issue and stays plain.
+- The table aligns its columns on the bare ids: the escape bytes take no column width.
+- `--json`, `tree --format mermaid`, `import --batch`, stderr, a pipe and a file carry no
+  escape bytes, and neither do the ids of a local store, which has no link.
 
 ### Exit codes
 

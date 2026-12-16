@@ -18,7 +18,6 @@ package cmd
 
 import (
 	"log/slog"
-	"os"
 	"strings"
 
 	"github.com/hk9890/task-manager/sdk/tasks"
@@ -37,7 +36,7 @@ import (
 // could assert on them and an embedder could not capture them.
 func newLogger() *slog.Logger {
 	level := slog.LevelWarn
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("TASKMGR_LOG"))) {
+	switch strings.ToLower(strings.TrimSpace(getenv("TASKMGR_LOG"))) {
 	case "debug":
 		level = slog.LevelDebug
 	case "info":

@@ -196,7 +196,7 @@ emitted per record.`,
 				Warnings: res.Warnings,
 			})
 		}
-		_, _ = fmt.Fprintf(stdout, "Imported %s\n", res.Issue.ID)
+		_, _ = fmt.Fprintf(stdout, "Imported %s\n", issueLink(s.Name(), res.Issue.ID))
 		printNotes(res.Hints, res.Warnings)
 		return nil
 	},

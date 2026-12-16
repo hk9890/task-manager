@@ -105,7 +105,7 @@ func emitIssues(store string, issues []*tasks.Issue) error {
 		}
 		return printJSON(out)
 	}
-	printIssueTable(issues)
+	printIssueTable(store, issues)
 	return nil
 }
 
@@ -210,9 +210,9 @@ var blockedCmd = &cobra.Command{
 			return nil
 		}
 		for _, b := range blocked {
-			_, _ = fmt.Fprintf(stdout, "%s  %s  P%d  %s\n", b.Issue.ID, b.Issue.Status, b.Issue.Priority, b.Issue.Title)
+			_, _ = fmt.Fprintf(stdout, "%s  %s  P%d  %s\n", issueLink(s.Name(), b.Issue.ID), b.Issue.Status, b.Issue.Priority, b.Issue.Title)
 			for _, r := range b.BlockedBy {
-				_, _ = fmt.Fprintf(stdout, "  ↳ %s  %s  %s\n", r.ID, r.Status, r.Title)
+				_, _ = fmt.Fprintf(stdout, "  ↳ %s  %s  %s\n", issueLink(s.Name(), r.ID), r.Status, r.Title)
 			}
 		}
 		return nil

@@ -17,6 +17,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -260,25 +261,40 @@ func toDetailDTO(store string, d *tasks.Detail) detailDTO {
 	return out
 }
 
-// printIssueTable renders a compact one-line-per-issue table.
-func printIssueTable(issues []*tasks.Issue) {
+// printIssueTable renders a compact one-line-per-issue table of the issues of
+// store. The columns are aligned on the bare ids, and each row's id becomes its
+// link after that: tabwriter would count the bytes of a hyperlink as width.
+func printIssueTable(store string, issues []*tasks.Issue) {
 	if len(issues) == 0 {
 		_, _ = fmt.Fprintln(stdout, "(none)")
 		return
 	}
-	w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	var table bytes.Buffer
+	w := tabwriter.NewWriter(&table, 0, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tP\tTYPE\tSTATUS\tTITLE")
 	for _, i := range issues {
 		_, _ = fmt.Fprintf(w, "%s\tP%d\t%s\t%s\t%s\n", i.ID, i.Priority, i.Type, i.Status, i.Title)
 	}
 	_ = w.Flush()
+	header, rows, _ := strings.Cut(table.String(), "\n")
+	_, _ = fmt.Fprintln(stdout, header)
+	next := 0 // a title may hold a line break, so a row is matched by its id
+	for _, row := range strings.SplitAfter(rows, "\n") {
+		if next < len(issues) {
+			if rest, ok := strings.CutPrefix(row, issues[next].ID+" "); ok {
+				row = issueLink(store, issues[next].ID) + " " + rest
+				next++
+			}
+		}
+		_, _ = fmt.Fprint(stdout, row)
+	}
 }
 
 // detailSection is one part of the human detail block and the detailDTO fields it
 // renders, so `show --fields` selects the same parts in both output modes.
 type detailSection struct {
 	fields []string
-	print  func(d *tasks.Detail, full bool)
+	print  func(d *tasks.Detail, store string, full bool)
 }
 
 // jsonOnlyDetailFields are the detailDTO keys the human block has no line for.
@@ -287,43 +303,43 @@ type detailSection struct {
 var jsonOnlyDetailFields = []string{"store", "creator", "body_external"}
 
 var detailSections = []detailSection{
-	{[]string{"status"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"status"}, func(d *tasks.Detail, _ string, _ bool) {
 		_, _ = fmt.Fprintf(stdout, "  status:   %s\n", d.Status)
 	}},
-	{[]string{"type", "priority"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"type", "priority"}, func(d *tasks.Detail, _ string, _ bool) {
 		_, _ = fmt.Fprintf(stdout, "  type:     %s   priority: P%d\n", d.Type, d.Priority)
 	}},
-	{[]string{"assignee"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"assignee"}, func(d *tasks.Detail, _ string, _ bool) {
 		if d.Assignee != "" {
 			_, _ = fmt.Fprintf(stdout, "  assignee: %s\n", d.Assignee)
 		}
 	}},
-	{[]string{"agent", "session"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"agent", "session"}, func(d *tasks.Detail, _ string, _ bool) {
 		if d.Agent != "" {
 			_, _ = fmt.Fprintf(stdout, "  agent:    %s\n", agentLine(d.Agent, d.Session))
 		}
 	}},
-	{[]string{"labels"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"labels"}, func(d *tasks.Detail, _ string, _ bool) {
 		if len(d.Labels) > 0 {
 			_, _ = fmt.Fprintf(stdout, "  labels:   %s\n", strings.Join(d.Labels, ", "))
 		}
 	}},
-	{[]string{"parent", "parent_ref"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"parent", "parent_ref"}, func(d *tasks.Detail, store string, _ bool) {
 		if d.ParentRef != nil {
-			_, _ = fmt.Fprintf(stdout, "  parent:   %s  %s\n", d.ParentRef.ID, d.ParentRef.Title)
+			_, _ = fmt.Fprintf(stdout, "  parent:   %s  %s\n", issueLink(store, d.ParentRef.ID), d.ParentRef.Title)
 		}
 	}},
-	{[]string{"blocked_by", "blocked_by_refs"}, func(d *tasks.Detail, _ bool) { printRefLine("blocked by", d.BlockedByRefs) }},
-	{[]string{"blocks"}, func(d *tasks.Detail, _ bool) { printRefLine("blocks", d.Blocks) }},
-	{[]string{"related", "related_refs"}, func(d *tasks.Detail, _ bool) { printRefLine("related", d.RelatedRefs) }},
-	{[]string{"children"}, func(d *tasks.Detail, _ bool) { printRefLine("children", d.Children) }},
-	{[]string{"created"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"blocked_by", "blocked_by_refs"}, func(d *tasks.Detail, store string, _ bool) { printRefLine(store, "blocked by", d.BlockedByRefs) }},
+	{[]string{"blocks"}, func(d *tasks.Detail, store string, _ bool) { printRefLine(store, "blocks", d.Blocks) }},
+	{[]string{"related", "related_refs"}, func(d *tasks.Detail, store string, _ bool) { printRefLine(store, "related", d.RelatedRefs) }},
+	{[]string{"children"}, func(d *tasks.Detail, store string, _ bool) { printRefLine(store, "children", d.Children) }},
+	{[]string{"created"}, func(d *tasks.Detail, _ string, _ bool) {
 		_, _ = fmt.Fprintf(stdout, "  created:  %s\n", d.Created.Format(time.RFC3339))
 	}},
-	{[]string{"updated"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"updated"}, func(d *tasks.Detail, _ string, _ bool) {
 		_, _ = fmt.Fprintf(stdout, "  updated:  %s\n", d.Updated.Format(time.RFC3339))
 	}},
-	{[]string{"closed", "close_reason"}, func(d *tasks.Detail, _ bool) {
+	{[]string{"closed", "close_reason"}, func(d *tasks.Detail, _ string, _ bool) {
 		if d.Closed.IsZero() {
 			return
 		}
@@ -333,19 +349,19 @@ var detailSections = []detailSection{
 		}
 		_, _ = fmt.Fprintln(stdout)
 	}},
-	{[]string{"description"}, printBody},
-	{[]string{"comments"}, func(d *tasks.Detail, _ bool) { printComments(d.Comments) }},
+	{[]string{"description"}, func(d *tasks.Detail, _ string, full bool) { printBody(d, full) }},
+	{[]string{"comments"}, func(d *tasks.Detail, _ string, _ bool) { printComments(d.Comments) }},
 }
 
 // printDetail renders an issue for human reading: the header line, then every
 // section, or only those that render a field in selected. A section the caller
 // named prints in full — naming the description is asking for all of it.
-func printDetail(d *tasks.Detail, selected []string) {
-	_, _ = fmt.Fprintf(stdout, "%s  %s\n", d.ID, d.Title)
+func printDetail(store string, d *tasks.Detail, selected []string) {
+	_, _ = fmt.Fprintf(stdout, "%s  %s\n", issueLink(store, d.ID), d.Title)
 	for _, sec := range detailSections {
 		named := slices.ContainsFunc(sec.fields, func(f string) bool { return slices.Contains(selected, f) })
 		if len(selected) == 0 || named {
-			sec.print(d, named)
+			sec.print(d, store, named)
 		}
 	}
 }
@@ -415,13 +431,13 @@ func truncateRunes(s string, n int) string {
 	return s[:n]
 }
 
-func printRefLine(label string, refs []tasks.Ref) {
+func printRefLine(store, label string, refs []tasks.Ref) {
 	if len(refs) == 0 {
 		return
 	}
 	parts := make([]string, len(refs))
 	for i, r := range refs {
-		parts[i] = fmt.Sprintf("%s (%s)", r.ID, r.Status)
+		parts[i] = fmt.Sprintf("%s (%s)", issueLink(store, r.ID), r.Status)
 	}
 	_, _ = fmt.Fprintf(stdout, "  %-9s %s\n", label+":", strings.Join(parts, ", "))
 }

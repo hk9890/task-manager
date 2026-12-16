@@ -24,7 +24,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -64,7 +63,7 @@ var codingAgents = []struct {
 // detectAgent reports the coding agent that invoked this process and its session
 // id, both empty when no harness marker is present or TASKMGR_NO_AGENT is set.
 //
-// The environment is read through getenv rather than os.Getenv directly so the
+// The environment is read through the getenv parameter so the
 // table above can be exercised without a process environment.
 //
 // A marker is inherited by every descendant, so a script an agent launched is
@@ -84,6 +83,17 @@ func detectAgent(getenv func(string) string) (agent, session string) {
 		return a.slug, session
 	}
 	return "", ""
+}
+
+// agentMarked reports whether any harness marker is set, whatever
+// TASKMGR_NO_AGENT says: it names who runs the process, not what a write records.
+func agentMarked(getenv func(string) string) bool {
+	for _, a := range codingAgents {
+		if envSet(getenv(a.marker)) {
+			return true
+		}
+	}
+	return false
 }
 
 // envSet reports whether an environment variable counts as set. A harness that
@@ -114,7 +124,7 @@ func envSet(v string) bool {
 // comment. `name` is deliberately left alone — that is the pre-existing --author
 // behaviour, not this flag's.
 func resolveActor(cmd *cobra.Command, name, agentFlag, sessionFlag string) (tasks.Actor, error) {
-	agent, session := detectAgent(os.Getenv)
+	agent, session := detectAgent(getenv)
 	if cmd.Flags().Changed("agent") {
 		agent, session = agentFlag, ""
 	}
