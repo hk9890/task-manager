@@ -198,7 +198,8 @@ taskmgr labels / statuses / types list the values actually in use.
 
 To give the user a query in a reply, add --link to the list or search command: it
 prints the query's taskmgr://<store>/query link instead of running it, already
-percent-encoded. taskmgr list <link> runs that query again.
+percent-encoded. taskmgr list <link> runs that query again. A local store has no
+registry name, so its queries have no link: give the -q expression instead.
 `,
 	},
 	{
