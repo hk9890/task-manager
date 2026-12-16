@@ -82,11 +82,16 @@ own start-up environment onto writes it makes months later
 ### Links
 
 A taskmgr link names a store, a kind and what the kind points at:
-`taskmgr://<store>/<kind>/<rest>`. The one kind is `issue`, the official link form of an
-issue id: `taskmgr://task-manager/issue/taskmana-4x2kd4`. A terminal, a desktop launcher or
-another tool that opens taskmgr issues registers the `taskmgr` scheme and reads the link
-with the SDK's `ParseLink` ([SDK-SPEC §1](SDK-SPEC.md#1-opening-a-store)), so every reader
-parses one grammar.
+`taskmgr://<store>/<kind>/<rest>`. There are two kinds:
+
+- `issue`, the official link form of an issue id:
+  `taskmgr://task-manager/issue/taskmana-4x2kd4`.
+- `query`, a list query as a link: `taskmgr://task-manager/query?q=ready&sort=id`. Its
+  grammar is "Query links" below.
+
+A terminal, a desktop launcher or another tool that opens taskmgr links registers the
+`taskmgr` scheme and reads the link with the SDK's `ParseLink`
+([SDK-SPEC §1](SDK-SPEC.md#1-opening-a-store)), so every reader parses one grammar.
 
 - `<store>` is the registry name of a central store
   ([CONFIG-SPEC §3](CONFIG-SPEC.md#3-central-root--registry--mappingyaml)). The link names
@@ -98,10 +103,8 @@ parses one grammar.
   part after `://` as it would a URL host. Two names that both differ only in case are
   refused.
 - `<kind>` is matched exactly, and a kind the reader does not know is refused rather than
-  read as an issue. That is what lets a later kind — a saved query,
-  `taskmgr://<store>/query?q=<percent-encoded expression>` — be added without changing the
-  issue form: an older reader rejects the new link instead of misreading it. Only a kind
-  that takes parameters takes a `?` query; the `issue` kind takes none.
+  read as an issue: an older reader rejects a link of a later kind instead of misreading
+  it. Only a kind that takes parameters takes a `?` query; the `issue` kind takes none.
 - The link form is for text a person reads and clicks: an agent's reply to its user, and
   the target of a hyperlink at a terminal. Commits, branches, PR bodies, issue text, files
   and command arguments carry the bare id.
@@ -113,12 +116,48 @@ parses one grammar.
   The CLI passes the bare id to the SDK, so the output and the store carry the bare id. A
   comment id, an input file (`create --from`, `import`) and a `-q` expression take the
   bare id only: the link form never reaches the SDK or the store.
-- The scheme matches in any case, and one trailing `/` is dropped, because a launcher may
-  hand a click handler the link in either shape. A value that starts with `taskmgr://` and
-  is no valid link — no store, no id, an unknown kind — is refused as an invalid link before
-  any store is opened: read as the empty id, `update --parent` would clear the parent.
+- The scheme matches in any case, and one trailing `/` of the path is dropped, because a
+  launcher may hand a click handler the link in either shape. A value that starts with
+  `taskmgr://` and is no valid link — no store, no id, an unknown kind — is refused as an
+  invalid link before any store is opened, and so is a query link where an issue is
+  expected: read as the empty id, `update --parent` would clear the parent.
 - `taskmgr://` was chosen over `taskmgr:` because terminals detect a link by its `://`
   (kitty's `url_prefixes` does), and because `taskmgr: ` already opens every error line.
+
+#### Query links
+
+A query link carries what `list` selects and how it orders it
+([decision 0015](../decisions/0015-a-query-link-selects-only-through-its-expression.md)):
+`taskmgr://<store>/query[?<parameters>]`. Each parameter is optional, and a missing one
+has the default of the `list` flag of the same meaning:
+
+| Parameter | Value | `list` flag |
+|---|---|---|
+| `q` | a filter expression (§3.1), percent-encoded | `-q` |
+| `all` | `true` | `--all` |
+| `sort` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed` | `--sort` |
+| `reverse` | `true` | `--reverse` |
+| `limit` | a count; `0` is no limit | `--limit` |
+
+- **Only `q` selects issues.** Every other parameter, and any one added later, changes
+  the order or the size of the result. A parameter the reader does not know is therefore
+  ignored: an older reader shows the same issues, perhaps in another order, and never
+  more.
+- **Strict otherwise.** A parameter with no name or no `=`, a known parameter given twice,
+  a value outside the table, a control character other than a tab or a line break,
+  invalid UTF-8, `;`, a bad `%` escape or a `#` is refused as an invalid link, and so is
+  a `q` that does not parse. A viewer prints `q` back, so a control character could drive
+  its terminal. An unescaped `&&` in a hand-written `q` leaves a parameter with no name,
+  so it fails instead of cutting the expression short. `+` and `%20` both read as a
+  space.
+- **One written form.** The SDK writes the parameters in key order, leaves out each one
+  at its default, and keeps `q` as given: `taskmgr list -q ready --sort id --link` prints
+  `taskmgr://task-manager/query?q=ready&sort=id`.
+- A link has no offset: it names a result, not a page of it. A search is a query link
+  whose `q` is the search expression (`taskmgr search` below), not a kind of its own.
+- `list --link` and `search --link` print the link of their query instead of running it;
+  `list <query link>` runs the query a link carries, on the store it names. Both are in
+  `taskmgr list` below.
 
 ### Terminal links
 
@@ -763,11 +802,16 @@ every `show`.
   argument count was rejected, because a caller passing a list of variable length would
   get an object the day the list had one element. Read a single issue as `.[0]`.
 
-### `taskmgr list [-q <expr>] [options]`
+### `taskmgr list [<query link> | -q <expr>] [options]`
 
 List issues selected by a **filter expression** (§3.1). Closed issues are excluded
 unless the expression selects them or `--all` is given. Default order: priority
 (most urgent first), then oldest.
+
+A query link argument ("Query links" in §1) gives the query in place of the flags, and
+chooses the store as an issue link does: `-q`, `--all`, `--sort`, `--reverse` and
+`--limit` beside it are refused, so no query has two sources. A link of another kind is
+refused.
 
 | Flag | Meaning |
 |---|---|
@@ -776,6 +820,7 @@ unless the expression selects them or `--all` is given. Default order: priority
 | `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` sorts by priority alone. Every sort breaks ties on `id` (deterministic order). |
 | `--reverse` | Reverse the sort order. |
 | `--limit <n>` | Cap the number of results (`0` = all). |
+| `--link` | Print the query's link in its one written form, one line, and run no query. Refused with `--json`, and on a local store, which has no registry name. |
 
 - **Output (JSON):** array of `issueDTO`.
 - The CLI does not page: `--limit` is a simple cap and there is no `--offset`.
@@ -806,7 +851,8 @@ order or adjacency. Matching is per-word substring, so `search cat` also matches
 "category". A single word is equivalent to `list -q 'text ~ "<word>"'`. The shared
 semantic is `tasks.SearchExpr` (SDK-SPEC §3), so the CLI and any UI search
 identically. A `-q` expression, if given, is AND-ed with the text match. Accepts
-`--all`, `--sort`, `--reverse`, and `--limit`.
+`--all`, `--sort`, `--reverse`, `--limit` and `--link`; the link's `q` is the combined
+expression, so `list <link>` runs the same search.
 
 The description is matched wherever it is stored: an issue whose body overflowed
 to the content sidecar is searched on its full content (QUERY-SPEC §2). Documents

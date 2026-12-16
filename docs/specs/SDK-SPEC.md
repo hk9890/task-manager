@@ -19,6 +19,7 @@ The package is its own Go module ([ARCHITECTURE-SPEC](ARCHITECTURE-SPEC.md) §4)
 func Resolve(opts ResolveOptions, sopts ...Option) (*Store, ResolveInfo, error) // the front-end entry point
 func ResolveLink(l Link, sopts ...Option) (*Store, ResolveInfo, error) // open the central store a link names
 func ParseLink(s string) (Link, error)                          // read a taskmgr:// link
+func QueryLink(store string, f Filter) Link                     // the query link of a Filter
 func Open(start string, opts ...Option) (*Store, error)          // low-level: local walk-up only
 func Init(root, prefix string, opts ...Option) (*Store, error)   // create a local store
 func InitCentral(projectPath, name, prefix string, opts ...Option) (*Store, error) // create + register
@@ -44,12 +45,19 @@ The link types (CLI-SPEC "Links"):
 const LinkScheme = "taskmgr://"
 type LinkKind string
 const LinkIssue LinkKind = "issue"
+const LinkQuery LinkKind = "query"
 type Link struct {
-    Store string   // the registry name of a central store
-    Kind  LinkKind // LinkIssue
-    ID    string   // the issue ID of a LinkIssue link
+    Store         string    // the registry name of a central store
+    Kind          LinkKind  // LinkIssue or LinkQuery
+    ID            string    // the issue ID of a LinkIssue link
+    Expr          string    // LinkQuery: q, as the Filter field of the same name
+    IncludeClosed bool      // LinkQuery: all
+    Sort          SortField // LinkQuery: sort
+    Reverse       bool      // LinkQuery: reverse
+    Limit         int       // LinkQuery: limit; 0 = no limit
 }
-func (l Link) String() string // taskmgr://<store>/<kind>/<id>
+func (l Link) String() string           // the one written form of the link
+func (l Link) Filter() (Filter, error)  // the Filter a query link runs; ErrInvalidLink for another kind
 ```
 
 Package-level constants naming the on-disk layout (TASK-STORAGE-SPEC §2), so a
@@ -74,14 +82,25 @@ const FileExt        = ".md"         // the per-issue file extension
   and loads its config. It consults **no** central registry or global config. Returns
   `ErrNoStore` if none is found. Consumers that want central fallback call `Resolve`.
 - **`ParseLink`** reads a link in the grammar of CLI-SPEC "Links": the scheme in any
-  case, one trailing `/` dropped, a valid store name, the `issue` kind and a valid issue
-  ID. Anything else — an unknown kind included, so a kind added later is refused rather
-  than misread — returns an error wrapping `ErrInvalidLink`. It is pure: a link handler
-  parses with it and so reads the grammar the CLI reads.
+  case, one trailing `/` dropped, a valid store name, and either the `issue` kind with a
+  valid issue ID or the `query` kind with its parameters. Anything else — an unknown kind
+  included, so a kind added later is refused rather than misread — returns an error
+  wrapping `ErrInvalidLink`; a `q` that does not parse also wraps its `*ParseError`. An
+  unknown query parameter is ignored, because only `q` selects
+  ([decision 0015](../decisions/0015-a-query-link-selects-only-through-its-expression.md)).
+  It is pure: a link handler parses with it and so reads the grammar the CLI reads.
+- **`Link.Filter`** returns the `Filter` a query link runs: its fields, with no offset.
+  A handler runs it with `List` or `ListPage`. Switch on
+  `Kind` first: for an issue link `Filter` returns an error wrapping `ErrInvalidLink`,
+  never the zero `Filter`, which would select every open issue.
+- **`QueryLink`** is the query link of `store` that selects and orders what a `Filter`
+  does, for a viewer that offers its current list as a link. `Offset` is not carried.
+  Its `String` is the one written form: parameters in key order, each at its default
+  left out.
 - **`ResolveLink`** opens the central store `l.Store` names, by registry name and from
   no working directory: the exact name, else the one entry whose name differs only in
   case (CONFIG-SPEC §4, step 1). Returns `ErrStoreNotRegistered` when no entry matches.
-  The caller then reads `l.ID` from the store it returns.
+  The caller then reads `l.ID`, or runs `l.Filter()`, on the store it returns.
 - **`Init`** creates a new **local** project store under `root` with the given ID
   `prefix` and returns it open. Fails if a store already exists (`ErrStoreExists`) or
   the prefix is invalid.
@@ -740,6 +759,7 @@ const (
     SortWork     SortField = "" // priority then created (default)
     SortID; SortPriority; SortCreated; SortUpdated; SortClosed
 )
+func ParseSortField(name string) (SortField, error) // by the --sort name: "work" or "" is SortWork
 // Every sort is total — it ends with an `id` tie-break — so the order is
 // deterministic for a given store state. This is what makes Offset/Limit paging
 // stable across windows (see ListPage, §4).

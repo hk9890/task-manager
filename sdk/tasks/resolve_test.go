@@ -18,7 +18,9 @@ package tasks
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -552,4 +554,52 @@ func TestResolveLink_RefusesACaseOnlyMatchOfTwoStores(t *testing.T) {
 	if err != nil || s.Name() != "PROJ" {
 		t.Errorf("exact name: store %v, err %v; want PROJ", s, err)
 	}
+}
+
+// A query link opens its store by name, like an issue link, and its Filter
+// selects and orders there exactly what the same Filter written by hand does.
+func TestResolveLink_QueryLinkListsWhatItsFilterSelects(t *testing.T) {
+	m := vfs.NewMem()
+	makeStore(t, m, "/proj", filepath.Join(testCentral, storesSubdir, "proj"), "prj")
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/proj", Store: "proj"})
+	l, err := ParseLink("taskmgr://proj/query?q=type+%3D%3D+%22bug%22&all=true&sort=id&reverse=true&limit=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, err := resolveLinkWith(l, m, fakeEnv(nil), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bugs []string
+	for i := range 3 {
+		bugs = append(bugs, mustCreate(t, s, CreateInput{Title: fmt.Sprint("bug ", i), Type: TypeBug}).ID)
+	}
+	mustCreate(t, s, CreateInput{Title: "a task"})
+	if _, err := s.Close(bugs[0], "fixed"); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := l.Filter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.List(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := s.List(Filter{Expr: `type == "bug"`, IncludeClosed: true, Sort: SortID, Reverse: true, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || issueIDs(got) != issueIDs(want) {
+		t.Errorf("the link listed %s, the hand-built filter %s", issueIDs(got), issueIDs(want))
+	}
+}
+
+func issueIDs(issues []*Issue) string {
+	out := make([]string, len(issues))
+	for i, iss := range issues {
+		out[i] = iss.ID
+	}
+	return strings.Join(out, " ")
 }

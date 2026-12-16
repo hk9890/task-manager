@@ -90,3 +90,9 @@ taskmgr list --sort created --reverse
 
 The default order is work order (`--sort work`): priority, then oldest. Every sort breaks ties on the ID,
 so the order is stable between runs. `taskmgr list --help` lists the other sort keys.
+
+## A query as a link
+
+Add `--link` to a `list` or `search` command to print its query — the expression, `--all`,
+the sort and the limit — as a `taskmgr://` link instead of running it, and pass that link
+to `taskmgr list` to run it again. [Links](links.md) covers the form and how to open one.

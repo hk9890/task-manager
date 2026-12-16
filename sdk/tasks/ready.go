@@ -29,6 +29,7 @@
 package tasks
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -233,6 +234,19 @@ const (
 	SortUpdated  SortField = "updated"
 	SortClosed   SortField = "closed"
 )
+
+// ParseSortField reads an ordering by the name the CLI's --sort and a query
+// link's sort parameter take: "work" and "" are SortWork, and the other names
+// are the SortField values.
+func ParseSortField(name string) (SortField, error) {
+	switch f := SortField(name); f {
+	case "work":
+		return SortWork, nil
+	case SortWork, SortID, SortPriority, SortCreated, SortUpdated, SortClosed:
+		return f, nil
+	}
+	return "", fmt.Errorf("unknown sort field %q: want work, id, priority, created, updated or closed", name)
+}
 
 // window applies the offset/limit paging rules shared by List and ListPage:
 // negative offset/limit clamp to 0, an offset past the end yields nil, and a

@@ -17,6 +17,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,14 +28,20 @@ import (
 
 // filterFlags holds the flag values for list/search commands. -q/--query is the
 // only filter flag (QUERY-SPEC.md); search also AND-joins its positional words
-// as a text clause. The --all flag maps to Filter.IncludeClosed.
+// as a text clause. The --all flag maps to Filter.IncludeClosed. --link prints
+// the query's link instead of running it.
 type filterFlags struct {
 	query   string // filter expression (-q/--query); closed-scope auto-detected
 	all     bool   // include closed issues (reads the cold partition)
 	sort    string
 	reverse bool
 	limit   int // maximum number of results (0 = all)
+	link    bool
 }
+
+// queryFlagNames are the flags that give the query, which a query link
+// argument gives instead.
+var queryFlagNames = []string{"query", "all", "sort", "reverse", "limit"}
 
 func addFilterFlags(cmd *cobra.Command, ff *filterFlags) {
 	f := cmd.Flags()
@@ -45,56 +52,91 @@ func addFilterFlags(cmd *cobra.Command, ff *filterFlags) {
 	f.StringVar(&ff.sort, "sort", "", "sort by: work|id|priority|created|updated|closed (default: work = priority, then oldest)")
 	f.BoolVar(&ff.reverse, "reverse", false, "reverse sort order")
 	f.IntVar(&ff.limit, "limit", 0, "maximum number of results (0 = all)")
+	f.BoolVar(&ff.link, "link", false, "print the query's taskmgr://<store>/query link instead of running it")
 }
 
-// validSortValues lists the sort field values accepted by --sort.
-// The empty string means the default work-order (priority then created).
-var validSortValues = map[string]bool{
-	"":         true, // default: work-order
-	"work":     true,
-	"id":       true,
-	"priority": true,
-	"created":  true,
-	"updated":  true,
-	"closed":   true,
-}
-
-// validateSort returns an error if the sort value is not in the accepted set.
-func validateSort(s string) error {
-	if validSortValues[s] {
-		return nil
-	}
-	return fmt.Errorf("invalid --sort value %q: must be one of work, id, priority, created, updated, closed", s)
-}
-
-func (ff *filterFlags) build() tasks.Filter {
-	// Map the CLI "work" alias to the SDK's empty-string sentinel.
-	sortVal := ff.sort
-	if sortVal == "work" {
-		sortVal = ""
+func (ff *filterFlags) build() (tasks.Filter, error) {
+	sortField, err := tasks.ParseSortField(ff.sort)
+	if err != nil {
+		return tasks.Filter{}, fmt.Errorf("invalid --sort value %q: must be one of work, id, priority, created, updated, closed", ff.sort)
 	}
 	return tasks.Filter{
 		Expr:          ff.query,
 		IncludeClosed: ff.all,
-		Sort:          tasks.SortField(sortVal),
+		Sort:          sortField,
 		Reverse:       ff.reverse,
 		Limit:         ff.limit,
-	}
+	}, nil
 }
 
-func runList(ff *filterFlags) error {
-	if err := validateSort(ff.sort); err != nil {
-		return err
+func runList(cmd *cobra.Command, ff *filterFlags, args []string) error {
+	if ff.link && flagJSON {
+		return errors.New("--link prints a link, not JSON: leave out --json")
 	}
-	s, err := openStore()
+	s, f, err := listQuery(cmd, ff, args)
 	if err != nil {
 		return err
 	}
-	issues, err := s.List(ff.build())
+	if ff.link {
+		return printQueryLink(s.Name(), f)
+	}
+	issues, err := s.List(f)
 	if err != nil {
 		return err
 	}
 	return emitIssues(s.Name(), issues)
+}
+
+// listQuery is the store and the query a list runs: those its query link
+// argument names (CLI-SPEC "Links"), else the query its flags give, on the store
+// the flags and the directory resolve.
+func listQuery(cmd *cobra.Command, ff *filterFlags, args []string) (*tasks.Store, tasks.Filter, error) {
+	if len(args) == 0 {
+		f, err := ff.build()
+		if err != nil {
+			return nil, tasks.Filter{}, err
+		}
+		s, err := openStore()
+		return s, f, err
+	}
+	for _, name := range queryFlagNames {
+		if cmd.Flags().Changed(name) {
+			return nil, tasks.Filter{}, fmt.Errorf("--%s and the query link both give the query: give one of them", name)
+		}
+	}
+	l, err := tasks.ParseLink(args[0])
+	if err != nil {
+		return nil, tasks.Filter{}, err
+	}
+	if l.Kind != tasks.LinkQuery {
+		return nil, tasks.Filter{}, fmt.Errorf("%q is not a query link: list takes a query link", args[0])
+	}
+	f, err := l.Filter()
+	if err != nil {
+		return nil, tasks.Filter{}, err
+	}
+	refs := issueRefs{link: l}
+	s, err := refs.open()
+	return s, f, err
+}
+
+// printQueryLink prints the link of f on store, in its one written form. The
+// link is read back first, so a query it cannot carry fails here and not in
+// the reader that is handed the link.
+func printQueryLink(store string, f tasks.Filter) error {
+	if store == "" {
+		return errors.New("--link: this store is local, and a link names a central store by its registry name")
+	}
+	l, err := tasks.ParseLink(tasks.QueryLink(store, f).String())
+	if err != nil {
+		var pe *tasks.ParseError
+		if errors.As(err, &pe) {
+			return pe
+		}
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, l)
+	return err
 }
 
 func emitIssues(store string, issues []*tasks.Issue) error {
@@ -112,11 +154,11 @@ func emitIssues(store string, issues []*tasks.Issue) error {
 var listFlags filterFlags
 
 var listCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List issues (open by default)",
-	Args:  cobra.NoArgs,
+	Use:   "list [<query link>]",
+	Short: "List issues (open by default), or what a taskmgr://<store>/query link selects",
+	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runList(&listFlags)
+		return runList(cmd, &listFlags, args)
 	},
 }
 
@@ -144,7 +186,7 @@ var searchCmd = &cobra.Command{
 		default:
 			searchFlags.query = textExpr
 		}
-		return runList(&searchFlags)
+		return runList(cmd, &searchFlags, nil)
 	},
 }
 
