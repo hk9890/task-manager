@@ -148,7 +148,7 @@ store — which is the property that makes L1 testing impossible.
 | `validate.go` | Single-issue field invariants. |
 | `batch.go` | The rules of a `CreateBatch` set: local refs to allocated IDs and the referenced-first write order. `store.go` writes the set. |
 | `ready.go` | The graph rules: open-blocker computation, cycle detection (blockers, and the parent chain of a set), sort and window. Plain functions over an issue index and an "is this closed?" predicate; the methods that supply both are in `list.go`. |
-| `link.go` | The link grammar (CLI-SPEC "Links"): `ParseLink`, `Link.String`, and the exact-then-case-fold match of a link's store name against the registered names; no FS. |
+| `link.go` | The link grammar (CLI-SPEC "Links"): `ParseLink`, `Link.String`, `Link.Filter`, `QueryLink`, and the exact-then-case-fold match of a link's store name against the registered names; no FS. |
 | `resolve.go` | Canonical path matching and store-resolution precedence (CONFIG-SPEC §4): lexical canonicalization, ancestor/longest-prefix match, local-then-central decision; no FS. |
 | `transition.go` | Classifies an old/new `Issue` pair into a transition and derives its `pre-`/`post-` event names; issue cloning and equality. |
 | `query.go` / `search.go` | The query surface: the `*Issue`→`query.Row` adapter and the `ParseError` alias, and `SearchExpr` free-text→expression. |

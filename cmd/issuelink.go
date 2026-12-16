@@ -35,7 +35,9 @@ type issueRefs struct {
 
 // bare replaces each issue link in ids with its bare id, in place, and records
 // the store it names. A value that starts with the scheme and is no valid link is
-// refused, so an old taskmgr://<id> link fails here rather than as a missing issue.
+// refused, so an old taskmgr://<id> link fails here rather than as a missing issue,
+// and so is a link of another kind: read as the empty id, a query link would clear
+// a --parent.
 func (r *issueRefs) bare(ids []string) error {
 	for i, id := range ids {
 		if len(id) < len(tasks.LinkScheme) || !strings.EqualFold(id[:len(tasks.LinkScheme)], tasks.LinkScheme) {
@@ -44,6 +46,9 @@ func (r *issueRefs) bare(ids []string) error {
 		l, err := tasks.ParseLink(id)
 		if err != nil {
 			return err
+		}
+		if l.Kind != tasks.LinkIssue {
+			return fmt.Errorf("%q is not an issue link: this argument takes an issue", id)
 		}
 		if r.link.Store != "" && !strings.EqualFold(r.link.Store, l.Store) {
 			return fmt.Errorf("the links name two stores, %q and %q: one command runs against one store", r.link.Store, l.Store)

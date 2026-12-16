@@ -207,4 +207,7 @@ The grammar is selection only. Ordering, projection, aggregation, limit, offset 
 total match count stay caller-side, in `Filter` and `Page` (SDK-SPEC.md §3, §4), and are
 never added to it.
 
+A query link carries an expression as its `q` parameter (CLI-SPEC "Links"), byte for byte:
+the language needs no link form of its own.
+
 `Criteria.Build` (SDK-SPEC.md §3) produces expressions in this syntax.

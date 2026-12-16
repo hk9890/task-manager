@@ -195,6 +195,10 @@ pass them. Your own session id is what makes your work this session findable:
 ~ matches a substring, not a whole word: text ~ "rate" also matches "separate".
 Closed issues are excluded unless the expression selects them or you pass --all.
 taskmgr labels / statuses / types list the values actually in use.
+
+To give the user a query in a reply, add --link to the list or search command: it
+prints the query's taskmgr://<store>/query link instead of running it, already
+percent-encoded. taskmgr list <link> runs that query again.
 `,
 	},
 	{

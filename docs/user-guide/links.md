@@ -1,24 +1,39 @@
 # Links
 
-What a `taskmgr://` link is, how a terminal, a desktop launcher or another program opens
-one, why `taskmgr`'s own ids are clickable at a terminal, and how to turn that off. Read it
-to register a link handler or to build one.
+What a `taskmgr://` link is — to one issue or to a query — how a terminal, a desktop
+launcher or another program opens one, why `taskmgr`'s own ids are clickable at a terminal,
+and how to turn that off. Read it to register a link handler or to build one.
 
 ## The link form
 
 ```text
 taskmgr://<store>/issue/<id>
 taskmgr://task-manager/issue/taskmana-4x2kd4
+
+taskmgr://<store>/query?q=<expression>&all=true&sort=<field>&reverse=true&limit=<n>
+taskmgr://task-manager/query?q=ready&sort=id
 ```
 
 - `<store>` is the registry name of a central store, as `taskmgr store list` prints it.
 - `<id>` is the bare issue id.
-- Only a central store has a name, so only its issues have links. A local `.tasks/`
-  store has none; promote it with `taskmgr store move --central` to give it one
+- A query link carries what `taskmgr list` selects and how it orders it: `q` is a
+  [filter expression](queries.md), and `all`, `sort`, `reverse` and `limit` mean what the
+  `list` flags of the same names mean. Every parameter is optional; a search is a query
+  link too.
+- Only a central store has a name, so only its issues and queries have links. A local
+  `.tasks/` store has none; promote it with `taskmgr store move --central` to give it one
   ([Where your tasks live](stores.md)).
 
-The link carries everything needed to open the issue, so a handler needs no project
-directory.
+The link carries everything needed to open the issue or run the query, so a handler needs
+no project directory.
+
+Let `taskmgr` write a query link rather than percent-encoding one by hand: add `--link` to
+the `list` or `search` command, and it prints the link instead of running the query.
+
+```bash
+taskmgr list -q 'type == "bug"' --sort updated --link
+# taskmgr://task-manager/query?q=type+%3D%3D+%22bug%22&sort=updated
+```
 
 ## In terminal output
 
@@ -50,8 +65,14 @@ taskmgr show taskmgr://task-manager/issue/taskmana-4x2kd4
 taskmgr --json show taskmgr://task-manager/issue/taskmana-4x2kd4
 ```
 
-The link chooses the store, from any directory. A handler that only shows the issue in a
-terminal needs nothing else.
+Pass a query link to `list`, which runs its query:
+
+```bash
+taskmgr list 'taskmgr://task-manager/query?q=ready&sort=id'
+```
+
+The link chooses the store, from any directory. A handler that only shows the issue or
+the list in a terminal needs nothing else.
 
 ### With the Go SDK
 
@@ -65,7 +86,13 @@ l, err := tasks.ParseLink(raw)   // errors.Is(err, tasks.ErrInvalidLink): not a 
 if err != nil { ... }
 s, _, err := tasks.ResolveLink(l) // errors.Is(err, tasks.ErrStoreNotRegistered): no store has that name
 if err != nil { ... }
-issue, err := s.Get(l.ID)         // errors.Is(err, tasks.ErrNotFound): the store has no such issue
+switch l.Kind {
+case tasks.LinkIssue:
+    issue, err := s.Get(l.ID)     // errors.Is(err, tasks.ErrNotFound): the store has no such issue
+case tasks.LinkQuery:
+    f, _ := l.Filter()            // never fails for a query link
+    page, err := s.ListPage(f)    // the link's selection, sort and limit; page.Total counts every match
+}
 ```
 
 - `ParseLink` accepts the scheme in any case and one trailing `/`, because a launcher may
@@ -74,7 +101,12 @@ issue, err := s.Get(l.ID)         // errors.Is(err, tasks.ErrNotFound): the stor
   case, because a launcher may lower-case the part after `://`.
 - `ParseLink` refuses a link kind it does not know. Report that to the user as a link
   from a newer `taskmgr`; do not read it as an issue link.
-- `Link.String()` writes a link back in its one form.
+- `ParseLink` ignores a query parameter it does not know. Only `q` selects issues, so a
+  link from a newer `taskmgr` still shows the same issues, perhaps in another order.
+- Show the user the query's expression, `l.Expr`, as it is: it can hold `||`, `!=` and
+  parentheses that a search box of fields cannot.
+- `Link.String()` writes a link back in its one form. `tasks.QueryLink(store, filter)`
+  makes the link of the list a viewer shows, for its user to copy.
 
 The full contract is in the
 [SDK reference](https://pkg.go.dev/github.com/hk9890/task-manager/sdk/tasks).
