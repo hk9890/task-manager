@@ -48,7 +48,7 @@ func TestEnvReads_GoThroughTheSeam(t *testing.T) {
 			}
 			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "os" {
 				switch sel.Sel.Name {
-				case "Getenv", "LookupEnv", "Environ", "ExpandEnv":
+				case "Getenv", "LookupEnv", "Environ", "ExpandEnv", "UserHomeDir", "Hostname":
 					t.Errorf("%s: os.%s outside env.go", fset.Position(sel.Pos()), sel.Sel.Name)
 				}
 			}

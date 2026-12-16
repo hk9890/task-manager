@@ -172,6 +172,9 @@ swapped for in-memory/scripted/fake implementations in tests. Store resolution
 (CONFIG-SPEC) therefore reads `HOME` and the environment **only** through the `env`
 seam — keeping it hermetically testable with no real `HOME` touched — which is why
 the engine, not a front end, can own resolution without sacrificing test isolation.
+`cmd/`, which cannot import `internal/env`, reads the environment only through
+`cmd/env.go`, enforced by `TestEnvReads_GoThroughTheSeam`
+([CODING.md § Where changes go](../CODING.md#where-changes-go)).
 
 **A store carries the seams its resolution used**, rather than reaching for the OS
 ones once it is built. A write reads the per-user config through the `env` seam to

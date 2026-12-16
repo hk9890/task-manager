@@ -22,6 +22,7 @@ import (
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -186,4 +187,40 @@ func declaresTest(path string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// TestTestLayout_TestNamesNameABehaviour enforces the naming rule of
+// docs/TESTING.md § Conventions over every test file of cmd/: a test
+// function is TestSubject_Behaviour. TestMain is no test.
+func TestTestLayout_TestNamesNameABehaviour(t *testing.T) {
+	const rule = "docs/TESTING.md#conventions"
+	var files []string
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, "_test.go") {
+			files = append(files, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("found no test file: the check checked nothing")
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name == "TestMain" {
+				continue
+			}
+			if subject, ok := strings.CutPrefix(fn.Name.Name, "Test"); ok && !strings.Contains(subject, "_") {
+				t.Errorf("%s: %s names no behaviour: rename it Test<Subject>_<Behaviour> (%s)", fset.Position(fn.Pos()), fn.Name.Name, rule)
+			}
+		}
+	}
 }

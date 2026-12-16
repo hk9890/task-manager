@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -42,16 +43,21 @@ var osc8Open = regexp.MustCompile("\x1b\\]8;;[^\x1b]*\x1b\\\\")
 func stripLinks(s string) string { return osc8Open.ReplaceAllString(s, "") }
 
 // atTerminal makes stdout count as a terminal for the rest of the test, with
-// no opt-out set.
+// no opt-out and no agent marker set.
 func atTerminal(t *testing.T) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows gets no terminal links")
+	}
+	for _, a := range codingAgents {
+		t.Setenv(a.marker, "")
+	}
 	prev := isTerminal
 	isTerminal = func(io.Writer) bool { return true }
 	t.Cleanup(func() { isTerminal = prev })
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TASKMGR_NO_LINKS", "")
 	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("WT_SESSION", "test")
 }
 
 // notAtTerminal restores the real check, which a test buffer fails.
@@ -78,8 +84,10 @@ func TestHyperlinksWanted_DecidesFromTerminalPlatformAndEnv(t *testing.T) {
 		{"TASKMGR_NO_LINKS=0 reads as unset", true, "linux", map[string]string{"TASKMGR_NO_LINKS": "0"}, true},
 		{"TASKMGR_NO_LINKS=false reads as unset", true, "linux", map[string]string{"TASKMGR_NO_LINKS": "false"}, true},
 		{"TERM=dumb", true, "darwin", map[string]string{"TERM": "dumb"}, false},
-		{"Windows console", true, "windows", nil, false},
-		{"Windows Terminal", true, "windows", map[string]string{"WT_SESSION": "abc"}, true},
+		{"Windows", true, "windows", map[string]string{"WT_SESSION": "abc"}, false},
+		{"a coding agent", true, "linux", map[string]string{"CLAUDECODE": "1"}, false},
+		{"a coding agent with detection off", true, "linux", map[string]string{"AGENT_CONTEXT_OUT": "x", "TASKMGR_NO_AGENT": "1"}, false},
+		{"an agent marker set to 0", true, "linux", map[string]string{"CLAUDECODE": "0"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			getenv := func(k string) string { return c.env[k] }
@@ -265,7 +273,7 @@ func TestTerminalLinks_PlainWhereNoLinkBelongs(t *testing.T) {
 func TestTerminalLinks_OptOutsTurnThemOff(t *testing.T) {
 	root := newCentralStore(t, "links")
 	createIssue(t, root)
-	for _, env := range [][2]string{{"NO_COLOR", "1"}, {"TASKMGR_NO_LINKS", "1"}, {"TERM", "dumb"}} {
+	for _, env := range [][2]string{{"NO_COLOR", "1"}, {"TASKMGR_NO_LINKS", "1"}, {"TERM", "dumb"}, {"CLAUDECODE", "1"}} {
 		atTerminal(t)
 		t.Setenv(env[0], env[1])
 		out, _, code := run(t, "--dir", root, "list")

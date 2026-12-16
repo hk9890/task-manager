@@ -129,9 +129,12 @@ whose text is the bare id
 A terminal without OSC 8 support shows the bare id; a copied id is the bare id.
 
 - Stdout takes hyperlinks when it is a terminal (a character device) and none of these
-  holds: `NO_COLOR` is non-empty, `TASKMGR_NO_LINKS` is set, `TERM` is `dumb`, or the
-  platform is Windows and `WT_SESSION` is unset. The older Windows console prints the
-  sequence as text; Windows Terminal sets `WT_SESSION`.
+  holds: `NO_COLOR` is non-empty, `TASKMGR_NO_LINKS` is set, `TERM` is `dumb`, a
+  coding-agent marker of §1.1 is set, or the platform is Windows.
+- A coding agent may run its commands in a pseudo-terminal and would read the escape
+  bytes, so a marker turns hyperlinks off whatever `TASKMGR_NO_AGENT` says. Windows gets
+  none because the Go runtime leaves the console's escape processing off, and a console
+  with it off prints the sequence as text.
 - Every issue id of the human output is a hyperlink: the list, ready and search table,
   `show`, `blocked`, the text `tree`, and the lines of `create`, `import`, `update`,
   `close`, `reopen`, `dep`, `rel` and `comment`. A comment id is no issue and stays plain.

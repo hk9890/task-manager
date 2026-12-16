@@ -85,6 +85,17 @@ func detectAgent(getenv func(string) string) (agent, session string) {
 	return "", ""
 }
 
+// agentMarked reports whether any harness marker is set, whatever
+// TASKMGR_NO_AGENT says: it names who runs the process, not what a write records.
+func agentMarked(getenv func(string) string) bool {
+	for _, a := range codingAgents {
+		if envSet(getenv(a.marker)) {
+			return true
+		}
+	}
+	return false
+}
+
 // envSet reports whether an environment variable counts as set. A harness that
 // exports its marker as "0" or "false" is saying the opposite of what its
 // presence would otherwise mean, so those read as unset.

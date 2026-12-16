@@ -30,13 +30,13 @@ others do), and the `taskmgr` scheme must be registered (below).
 - A copied id is the bare id; "copy link" gives the link. Every command takes both.
 - `--json`, `tree --format mermaid`, piped output and a file carry no hyperlinks.
 - A local store prints bare ids: it has no link.
-- On Windows, only Windows Terminal gets hyperlinks.
+- On Windows, `taskmgr` prints no hyperlinks.
 - A terminal or multiplexer that prints the escape sequence as text (GNU screen, tmux
   before 3.4): set `TASKMGR_NO_LINKS=1` or `NO_COLOR=1` in its environment. tmux 3.4 or
   later passes hyperlinks on with `set -ga terminal-features "*:hyperlinks"`.
 
-An agent reads `taskmgr` output through a pipe, so it gets bare ids. It gives you links
-by writing the link form in its reply, as `taskmgr guide` tells it to
+A coding agent gets bare ids, also where it runs `taskmgr` in a pseudo-terminal. It gives
+you links by writing the link form in its reply, as `taskmgr guide` tells it to
 ([Agents](agents.md)).
 
 ## Opening a link

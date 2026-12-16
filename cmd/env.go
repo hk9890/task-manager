@@ -17,7 +17,7 @@
 // env.go — the one place cmd/ reads the process environment (CODING.md § Where
 // changes go). The SDK reads its own variables through sdk/tasks/internal/env,
 // which cmd/ cannot import; TestEnvReads_GoThroughTheSeam keeps every other cmd/
-// file off os.Getenv, os.LookupEnv and os.Environ.
+// file off os.Getenv, os.LookupEnv, os.Environ, os.UserHomeDir and os.Hostname.
 
 package cmd
 

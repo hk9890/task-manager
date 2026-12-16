@@ -51,15 +51,18 @@ func terminalFile(w io.Writer) bool {
 // hyperlinksWanted decides whether output to a terminal carries hyperlinks.
 // NO_COLOR (no-color.org: any non-empty value) and TASKMGR_NO_LINKS turn them
 // off for a terminal that prints the escape sequence as text, and so does
-// TERM=dumb. On Windows only Windows Terminal, which sets WT_SESSION, is known
-// to read them: the older console prints them.
+// TERM=dumb. A coding agent may run its commands in a pseudo-terminal and
+// would read the escape bytes, so a harness marker turns them off too. Windows
+// gets none: Go leaves the console's escape processing off, and a console
+// with it off prints the sequence.
 func hyperlinksWanted(terminal bool, goos string, getenv func(string) string) bool {
 	switch {
 	case !terminal,
 		getenv("NO_COLOR") != "",
 		envSet(getenv("TASKMGR_NO_LINKS")),
 		getenv("TERM") == "dumb",
-		goos == "windows" && getenv("WT_SESSION") == "":
+		agentMarked(getenv),
+		goos == "windows":
 		return false
 	}
 	return true
