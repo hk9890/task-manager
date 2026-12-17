@@ -33,9 +33,9 @@ the map, and it carries the search expressions that land on the right file first
 
 ### Writing project docs
 
-**MUST read [docs/DOCUMENTING.md](docs/DOCUMENTING.md) AND invoke the
-`instruction-writing:writing-project-docs` skill before creating or editing ANY Markdown
-file under `docs/`, or `AGENTS.md`, `CLAUDE.md`, `README.md`, or `CONTRIBUTING.md`.**
+**MUST read [docs/DOCUMENTING.md](docs/DOCUMENTING.md) before creating or editing ANY
+Markdown file under `docs/`, or `AGENTS.md`, `CLAUDE.md`, `README.md`, or
+`CONTRIBUTING.md`.**
 A doc change is gated here, and some gaps in the set are deliberate.
 
 ### Testing and verification
