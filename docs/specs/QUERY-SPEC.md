@@ -5,10 +5,8 @@ its grammar, the fields and operators, precedence, value syntax, and evaluation 
 error semantics.
 
 The language is an **engine-level** concern. The SDK owns parsing and evaluation
-(`Filter.Expr`, see [SDK-SPEC.md](SDK-SPEC.md)); the `taskmgr` CLI is
-a thin pass-through that forwards its `-q/--query` string to the engine, joined with
-`&&` to the terms its field flags compile to, the `-q` string in parentheses
-(see [CLI-SPEC.md](CLI-SPEC.md) §3.1).
+(`Filter.Expr`, see [SDK-SPEC.md](SDK-SPEC.md)); the `taskmgr` CLI
+forwards a filter expression to the engine (see [CLI-SPEC.md](CLI-SPEC.md) §3.1).
 
 The design target is a small, SQL-flavoured predicate language that an agent or a
 human can write from memory. It is deliberately **not** a general query engine:
