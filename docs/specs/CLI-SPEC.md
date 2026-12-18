@@ -779,7 +779,7 @@ refused.
 | `--status <s>` | Field flag (§3.1). Repeatable or comma-separated: any of them. |
 | `--type <t>` | Field flag (§3.1). Repeatable or comma-separated: any of them. |
 | `--label <l>` | Field flag (§3.1). Repeatable or comma-separated: all of them. |
-| `--parent <id>` | Field flag (§3.1). One issue ID or issue link; a comma is refused. |
+| `--parent <id>` | Field flag (§3.1). One issue ID or issue link; a comma or a second `--parent` is refused. |
 | `--all` | Include closed issues (reads the cold partition). |
 | `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` sorts by priority alone. Every sort breaks ties on `id` (deterministic order). |
 | `--reverse` | Reverse the sort order. |

@@ -22,7 +22,7 @@ taskmgr list --all -q 'closed > "2026-01-01"'
 For a plain match on one value, `--status`, `--type`, `--label` and `--parent` are
 shorter: `taskmgr list --status open --type bug` is `taskmgr list -q 'status == "open" &&
 type == "bug"'`. A second `--status` or `--type` widens the result; a second `--label`
-narrows it. A `-q` beside them narrows it too.
+narrows it, and a second `--parent` is refused. A `-q` beside them narrows it too.
 
 ## Fields
 

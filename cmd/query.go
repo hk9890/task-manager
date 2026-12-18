@@ -42,7 +42,7 @@ type filterFlags struct {
 	statuses []string
 	types    []string
 	labels   []string
-	parent   string
+	parents  []string
 }
 
 // queryFlagNames are the flags that give the query, which a query link
@@ -60,7 +60,7 @@ func addFilterFlags(cmd *cobra.Command, ff *filterFlags) {
 	f.StringArrayVar(&ff.statuses, "status", nil, "only this status (open|in_progress|blocked|deferred|closed; repeatable or comma-separated: any of them)")
 	f.StringArrayVar(&ff.types, "type", nil, "only this type (task|bug|feature|epic|chore|doc; repeatable or comma-separated: any of them)")
 	f.StringArrayVar(&ff.labels, "label", nil, "only with this label (repeatable or comma-separated: all of them)")
-	f.StringVar(&ff.parent, "parent", "", "only the children of this one issue ID")
+	f.StringArrayVar(&ff.parents, "parent", nil, "only the children of this one issue ID")
 	f.BoolVar(&ff.all, "all", false, "include closed issues (reads the cold partition)")
 	f.StringVar(&ff.sort, "sort", "", "sort by: work|id|priority|created|updated|closed (default: work = priority, then oldest)")
 	f.BoolVar(&ff.reverse, "reverse", false, "reverse sort order")
@@ -80,7 +80,7 @@ func (ff *filterFlags) fieldTerms(cmd *cobra.Command) (string, error) {
 		{"status", " || ", ff.statuses},
 		{"type", " || ", ff.types},
 		{"label", " && ", ff.labels},
-		{"parent", "", []string{ff.parent}},
+		{"parent", "", ff.parents},
 	} {
 		if !cmd.Flags().Changed(f.name) {
 			continue
@@ -153,7 +153,7 @@ func runList(cmd *cobra.Command, ff *filterFlags, args []string) error {
 func listQuery(cmd *cobra.Command, ff *filterFlags, args []string) (*tasks.Store, tasks.Filter, error) {
 	var refs issueRefs
 	if len(args) == 0 {
-		if err := refs.bareFlag(&ff.parent); err != nil {
+		if err := refs.bare(ff.parents); err != nil {
 			return nil, tasks.Filter{}, err
 		}
 		f, err := ff.build(cmd)
