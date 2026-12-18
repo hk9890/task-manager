@@ -73,6 +73,34 @@ func newStore(t *testing.T) string {
 
 // ── the entry point itself ───────────────────────────────────────────────────
 
+// A failed command before the pipe leaves an empty body, which must not erase
+// the stored one.
+func TestUpdate_EmptyDescriptionFile_KeepsTheBody(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root, "--description", "kept")
+	empty := filepath.Join(t.TempDir(), "empty.md")
+	if err := os.WriteFile(empty, []byte("\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, code := run(t, "--dir", root, "update", id, "--description-file", empty); code != 1 || !strings.Contains(errOut, "empty body") {
+		t.Errorf("exit %d, stderr %q; want a refusal", code, errOut)
+	}
+	if out, _, _ := run(t, "--dir", root, "show", id); !strings.Contains(out, "kept") {
+		t.Errorf("the body is gone:\n%s", out)
+	}
+	if _, errOut, code := run(t, "--dir", root, "update", id, "--description", ""); code != 0 {
+		t.Errorf("--description '': exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestRun_VersionFlagPrintsTheVersionCommandsLine(t *testing.T) {
+	want, _, _ := run(t, "version")
+	got, errOut, code := run(t, "--version")
+	if code != 0 || got != want {
+		t.Errorf("--version: exit %d, stdout %q, stderr %q; want %q", code, got, errOut, want)
+	}
+}
+
 func TestRun_SucceedsAndWritesToTheGivenWriter(t *testing.T) {
 	out, errOut, code := run(t, "version")
 	if code != 0 {

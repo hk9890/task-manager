@@ -210,7 +210,7 @@ registry name, so its queries have no link: give the -q expression instead.
   taskmgr update <id> --status in_progress
   taskmgr comment add <id> "Chose ISO-8601 to match the reports module."
   echo "scaffold pushed" | taskmgr comment add <id> --file -
-  taskmgr close <id> --reason "shipped in <commit>"
+  taskmgr close <id> --reason "<what you checked and what it showed> (<commit>)"
 
 Prefer close --reason over update --status closed: close stamps the close time
 and moves the issue to the cold partition, and the reason is what explains the

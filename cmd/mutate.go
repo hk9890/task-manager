@@ -43,7 +43,7 @@ var updateFlags struct {
 
 var updateCmd = &cobra.Command{
 	Use:   "update <id>",
-	Short: "Update fields on an issue",
+	Short: "Update fields on an issue (edges: taskmgr dep add, taskmgr rel add)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var refs issueRefs
@@ -101,6 +101,9 @@ var updateCmd = &cobra.Command{
 				return err
 			}
 			body := string(b)
+			if strings.TrimSpace(body) == "" {
+				return errors.New("--description-file gave an empty body, which would erase the description; to erase it, pass --description ''")
+			}
 			in.Description = &body
 		}
 		if f.Changed("status") {
@@ -288,7 +291,7 @@ var relRmCmd = &cobra.Command{
 var commentCmd = &cobra.Command{
 	Use:     "comment",
 	Aliases: []string{"comments"},
-	Short:   "Manage issue comments",
+	Short:   "Add, edit or delete issue comments (to read them: show <id> --fields comments)",
 }
 
 // Each comment subcommand gets its own flag struct. They shared one, which made
