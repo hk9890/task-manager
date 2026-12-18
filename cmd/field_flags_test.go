@@ -69,6 +69,7 @@ func TestFieldFlags_RefuseAValueThatSelectsNoField(t *testing.T) {
 		{[]string{"--type", ""}, "--type needs a value"},
 		{[]string{"--label", ""}, "--label needs a value"},
 		{[]string{"--parent", ""}, "--parent needs a value"},
+		{[]string{"--parent", "demo-aaaaaa,demo-bbbbbb"}, "--parent takes one issue ID"},
 	} {
 		stdout, stderr, code := run(t, append([]string{"--dir", root, "list"}, tc.args...)...)
 		if code != 1 || stdout != "" || !strings.Contains(stderr, tc.want) {

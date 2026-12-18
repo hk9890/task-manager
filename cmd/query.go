@@ -57,10 +57,10 @@ func addFilterFlags(cmd *cobra.Command, ff *filterFlags) {
 	f.StringVarP(&ff.query, "query", "q", "", `filter expression, e.g. 'status == "open" && priority <= 1' or 'ready && priority <= 2' (see 'taskmgr guide'); closed-scope auto-detected`)
 	// --all reads the cold partition (closed/) in addition to the hot set. When a
 	// closed-referencing -q expression is used, --all is not needed but harmless.
-	f.StringArrayVar(&ff.statuses, "status", nil, "only this status (open|in_progress|blocked|deferred|closed; repeatable: any of them)")
-	f.StringArrayVar(&ff.types, "type", nil, "only this type (task|bug|feature|epic|chore|doc; repeatable: any of them)")
-	f.StringArrayVar(&ff.labels, "label", nil, "only with this label (repeatable: all of them)")
-	f.StringVar(&ff.parent, "parent", "", "only the children of this issue ID")
+	f.StringArrayVar(&ff.statuses, "status", nil, "only this status (open|in_progress|blocked|deferred|closed; repeatable or comma-separated: any of them)")
+	f.StringArrayVar(&ff.types, "type", nil, "only this type (task|bug|feature|epic|chore|doc; repeatable or comma-separated: any of them)")
+	f.StringArrayVar(&ff.labels, "label", nil, "only with this label (repeatable or comma-separated: all of them)")
+	f.StringVar(&ff.parent, "parent", "", "only the children of this one issue ID")
 	f.BoolVar(&ff.all, "all", false, "include closed issues (reads the cold partition)")
 	f.StringVar(&ff.sort, "sort", "", "sort by: work|id|priority|created|updated|closed (default: work = priority, then oldest)")
 	f.BoolVar(&ff.reverse, "reverse", false, "reverse sort order")
@@ -85,8 +85,12 @@ func (ff *filterFlags) fieldTerms(cmd *cobra.Command) (string, error) {
 		if !cmd.Flags().Changed(f.name) {
 			continue
 		}
+		values := strings.Split(strings.Join(f.values, ","), ",")
+		if f.name == "parent" && len(values) > 1 {
+			return "", &usageError{cmd: cmd, msg: "--parent takes one issue ID"}
+		}
 		var atoms []string
-		for _, v := range strings.Split(strings.Join(f.values, ","), ",") {
+		for _, v := range values {
 			if v = strings.TrimSpace(v); v == "" {
 				return "", &usageError{cmd: cmd, msg: fmt.Sprintf("--%s needs a value", f.name)}
 			}

@@ -776,10 +776,10 @@ refused.
 | Flag | Meaning |
 |---|---|
 | `-q, --query <expr>` | Filter expression (§3.1). Omitted → all active issues. |
-| `--status <s>` | Field flag (§3.1). Repeatable: any of them. |
-| `--type <t>` | Field flag (§3.1). Repeatable: any of them. |
-| `--label <l>` | Field flag (§3.1). Repeatable: all of them. |
-| `--parent <id>` | Field flag (§3.1). Takes an issue link too. |
+| `--status <s>` | Field flag (§3.1). Repeatable or comma-separated: any of them. |
+| `--type <t>` | Field flag (§3.1). Repeatable or comma-separated: any of them. |
+| `--label <l>` | Field flag (§3.1). Repeatable or comma-separated: all of them. |
+| `--parent <id>` | Field flag (§3.1). One issue ID or issue link; a comma is refused. |
 | `--all` | Include closed issues (reads the cold partition). |
 | `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` sorts by priority alone. Every sort breaks ties on `id` (deterministic order). |
 | `--reverse` | Reverse the sort order. |
@@ -797,7 +797,7 @@ refused.
 `&&`, `||`, `!`, and parentheses (e.g. `status == "open" && priority <= 1`). The
 grammar, the full field/operator table, value syntax, and error semantics are
 defined once, at the engine layer, in **[QUERY-SPEC.md](QUERY-SPEC.md)**; the CLI
-passes the string to the SDK unchanged. The `-q` flag help carries inline examples,
+passes the string to the SDK unchanged, except that it joins the field flags below to it. The `-q` flag help carries inline examples,
 and `taskmgr guide` (§5) restates the grammar in brief, so an agent in a terminal —
 without QUERY-SPEC.md in context — can still discover and use it. Examples:
 QUERY-SPEC §6.
@@ -836,7 +836,7 @@ and `blocked`, nothing else.
 For an exact **contiguous phrase** instead of AND-of-words, use the query form
 directly: `list -q 'text ~ "drill nav"'` (matches only where the words are adjacent
 and in order). This is the documented phrase escape hatch — `search` itself stays
-AND-of-words with no extra flag, in keeping with "filter via `-q`."
+AND-of-words with no phrase flag.
 
 ### `taskmgr ready [--limit <n>]`
 
