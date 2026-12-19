@@ -19,8 +19,11 @@
 package cmd
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
 func TestFieldFlags_SelectWhatTheExpressionSelects(t *testing.T) {
@@ -75,6 +78,14 @@ func TestFieldFlags_RefuseAValueThatSelectsNoField(t *testing.T) {
 		stdout, stderr, code := run(t, append([]string{"--dir", root, "list"}, tc.args...)...)
 		if code != 1 || stdout != "" || !strings.Contains(stderr, tc.want) {
 			t.Errorf("list %q: exit %d, stdout %q, stderr %q; want %q", tc.args, code, stdout, stderr, tc.want)
+		}
+	}
+}
+
+func TestFieldFlagNames_AreEngineFields(t *testing.T) {
+	for _, name := range fieldFlagNames {
+		if !slices.Contains(tasks.QueryFields(), name) {
+			t.Errorf("field flag --%s names no field of the query engine (want one of %v)", name, tasks.QueryFields())
 		}
 	}
 }
