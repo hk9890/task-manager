@@ -58,10 +58,6 @@ filling the gap somewhere else.
   and links nowhere. It covers the issue model and the everyday loop, as `user-guide/`
   does: a guide that omitted them would not be a guide. New *user-facing* prose goes to
   `user-guide/`.
-- **`AGENTS.md` routes tracker work to `taskmgr guide`, not to a skill.** The generic
-  standard allows a route to a file or a skill only. The binary ships the guide, store
-  rules included, so every contributor can follow the route; the `tasks:tasks-core`
-  skill carries the same rules but only for those who installed its plugin.
 - **No prose command reference.** `taskmgr commands` is derived from the live command tree
   and cannot drift; `--help` carries the flags; [CLI-SPEC](specs/CLI-SPEC.md) is the
   normative contract. A fourth copy in a user-guide page would be the only one that could
