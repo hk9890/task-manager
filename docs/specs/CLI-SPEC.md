@@ -811,7 +811,9 @@ gets: `list --status open --type bug` is `list -q 'status == "open" && type == "
 the `-q` in parentheses. An unknown status or type is refused with the legal values, and
 an empty value is refused as misuse, because `--label "$UNSET"` would otherwise list every
 issue. They express no `!=`, `~`, `<` or `||` between fields, and no other field has one:
-that is what `-q` is for.
+that is what `-q` is for. An error hint that named the `-q` form was rejected in favour of
+the flags, because 65 calls in 49 agent sessions still guessed these four fields after it
+shipped, and a caller that hides stderr reads the error as an empty list.
 
 Scope: closed issues are excluded unless `--all` is passed or the expression
 satisfies the cold-scope predicate (a `status == "closed"` atom or a `closed`
@@ -1176,7 +1178,7 @@ the tombstone.
 | `taskmgr labels` | Distinct labels in use, sorted. |
 | `taskmgr statuses` | The valid status values, in display order. |
 | `taskmgr types` | The valid issue types, in display order. |
-| `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). `taskmgr --version` prints the human line too. |
+| `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). `taskmgr --version` and its short form `-v` print the human line too. |
 | `taskmgr commands [name...]` | Machine-readable catalog of every command: name, purpose, flags and a usage example, derived from the live command tree, and the shape of its `--json` output (§5.2). With names, only those entries (§5.2). YAML by default; `--json` for JSON. |
 | `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list, the package overview fragments and the issue link form, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
 

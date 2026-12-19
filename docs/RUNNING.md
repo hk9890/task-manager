@@ -6,8 +6,8 @@ command *does* is `taskmgr <command> --help` and [user-guide/](user-guide/); the
 suites are [TESTING.md](TESTING.md)'s, and reading a captured run is
 [MONITORING.md](MONITORING.md)'s.
 
-This file covers the binary under test. Filing and closing the issues of this project is
-not a test run, and this file does not apply to it.
+This file covers the checkout's binary run against a scratch store; the installed
+`taskmgr` that files, updates and closes this project's issues is outside it.
 
 ## Run the checkout, never the installed release
 

@@ -75,8 +75,8 @@ taskmgr guide --list             # every topic as data (--json for JSON)
 - **It never prompts.** No confirmations, no interactive editors, no TTY required. Every
   answer comes from flags.
 - **A misuse prints help.** A wrong argument or an unknown flag prints the command's usage
-  and an example rather than a bare error, and an unknown command suggests the closest
-  match.
+  and an example rather than a bare error, and the last line repeats the error. An unknown
+  command suggests the closest match.
 
 ## Link to an issue
 

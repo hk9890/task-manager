@@ -62,6 +62,8 @@ filling the gap somewhere else.
   and cannot drift; `--help` carries the flags; [CLI-SPEC](specs/CLI-SPEC.md) is the
   normative contract. A fourth copy in a user-guide page would be the only one that could
   be wrong.
+- **No issue process.** The project docs do not say how the issues of this project are
+  filed, claimed or closed, on purpose: the tracker owns that, and a copy here would drift.
 - **No `CHANGELOG.md` entries.** The notes on each GitHub release are the log, written
   for the user from the changelog GoReleaser generates
   ([RELEASING.md § Release notes](RELEASING.md#release-notes)). The tracked file stays
