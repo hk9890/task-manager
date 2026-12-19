@@ -812,8 +812,8 @@ the `-q` in parentheses. An unknown status or type is refused with the legal val
 an empty value is refused as misuse, because `--label "$UNSET"` would otherwise list every
 issue. They express no `!=`, `~`, `<` or `||` between fields, and no other field has one:
 that is what `-q` is for. An error hint that named the `-q` form was rejected in favour of
-the flags, because 65 calls in 49 agent sessions still guessed these four fields after it
-shipped, and a caller that hides stderr reads the error as an empty list.
+the flags, because agents still guess these four fields with the hint in place, and a
+caller that hides stderr reads the error as an empty list.
 
 Scope: closed issues are excluded unless `--all` is passed or the expression
 satisfies the cold-scope predicate (a `status == "closed"` atom or a `closed`
