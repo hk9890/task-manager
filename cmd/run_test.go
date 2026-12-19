@@ -95,9 +95,11 @@ func TestUpdate_EmptyDescriptionFile_KeepsTheBody(t *testing.T) {
 
 func TestRun_VersionFlagPrintsTheVersionCommandsLine(t *testing.T) {
 	want, _, _ := run(t, "version")
-	got, errOut, code := run(t, "--version")
-	if code != 0 || got != want {
-		t.Errorf("--version: exit %d, stdout %q, stderr %q; want %q", code, got, errOut, want)
+	for _, flag := range []string{"--version", "-v"} {
+		got, errOut, code := run(t, flag)
+		if code != 0 || got != want {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want %q", flag, code, got, errOut, want)
+		}
 	}
 }
 

@@ -696,7 +696,8 @@ per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
   sync` at a terminal shows what it needs. A failed sync is seen only through the warning below;
   `taskmgr sync` by hand shows its reason.
 - **The warning.** While the mirror is stale, each checking command prints one line on
-  stderr, after its own output and error:
+  stderr, after its own output and error. Misuse is the exception: every line of this check
+  comes before the help block, so that the last line of the output is the error.
 
   ```
   taskmgr: warning: the last sync of the central stores was 3 days ago, more than sync_warn_after 24h; run 'taskmgr sync' to see why
