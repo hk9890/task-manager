@@ -894,7 +894,11 @@ command and any UI share one definition of search. `SearchExpr` is **total** —
 never returns an error (a search box must not reject input), which is why it returns a
 bare `string` rather than mirroring `Build`'s `(string, error)`. To combine search
 with structured facets, build a `Criteria` with `TextAllWords` and call `Build` rather
-than concatenating expression strings.
+than concatenating expression strings. A front end that joins facets to a raw expression
+its user typed may write them as strings, since no `Criteria` holds a raw expression: it
+quotes each value but a `priority`, which stays bare, with `QuoteQueryValue`, and puts the
+raw expression and each `||` group in parentheses, as the `taskmgr` field flags do
+([CLI-SPEC](CLI-SPEC.md) §3.1).
 
 ---
 

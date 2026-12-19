@@ -66,7 +66,8 @@ command, when 2 hours have passed since the last sync or attempt, `taskmgr` star
 that keeps failing is tried again once every 2 hours, not on every command.
 
 When the last successful sync is more than 24 hours old, every command prints one
-warning line on stderr, after its own output:
+warning line on stderr, after its own output, or before the help when the command was
+misused:
 
 ```
 taskmgr: warning: the last sync of the central stores was 3 days ago, more than sync_warn_after 24h; run 'taskmgr sync' to see why

@@ -19,9 +19,10 @@ taskmgr list --all -q 'closed > "2026-01-01"'
 
 `!` binds tightest, then `&&`, then `||`. Parentheses override.
 
-There is no flag per field. `taskmgr list --all --status open --type bug` fails, and the
-error prints the command to run instead, with every such flag folded into one
-expression: `taskmgr list --all -q 'status == "open" && type == "bug"'`.
+For a plain match on one value, `--status`, `--type`, `--label` and `--parent` are
+shorter: `taskmgr list --status open --type bug` is `taskmgr list -q 'status == "open" &&
+type == "bug"'`. A `-q` beside them narrows the result, and `taskmgr list --help` says what
+a repeated flag does.
 
 ## Fields
 

@@ -103,7 +103,7 @@ func TestQueryLink_ListOfTheLinkListsWhatTheFlagsList(t *testing.T) {
 func TestQueryLink_ListRefusesALinkAndTheQueryFlags(t *testing.T) {
 	root := newCentralStore(t, "links")
 	l := "taskmgr://links/query?q=ready"
-	for _, flag := range [][]string{{"-q", "blocked"}, {"--all"}, {"--sort", "id"}, {"--reverse"}, {"--limit", "1"}} {
+	for _, flag := range [][]string{{"-q", "blocked"}, {"--all"}, {"--sort", "id"}, {"--reverse"}, {"--limit", "1"}, {"--status", "open"}, {"--parent", "links-aaaaaa"}} {
 		_, errOut, code := run(t, append([]string{"--dir", root, "list", l}, flag...)...)
 		if code == 0 || !strings.Contains(errOut, "both give the query") {
 			t.Errorf("list <link> %s: exit %d, stderr %q; want a refusal", strings.Join(flag, " "), code, errOut)

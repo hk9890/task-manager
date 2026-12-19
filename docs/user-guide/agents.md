@@ -75,8 +75,8 @@ taskmgr guide --list             # every topic as data (--json for JSON)
 - **It never prompts.** No confirmations, no interactive editors, no TTY required. Every
   answer comes from flags.
 - **A misuse prints help.** A wrong argument or an unknown flag prints the command's usage
-  and an example rather than a bare error, and an unknown command suggests the closest
-  match.
+  and an example rather than a bare error, and the last line repeats the error. An unknown
+  command suggests the closest match.
 
 ## Link to an issue
 
@@ -145,7 +145,7 @@ the named fields.
 taskmgr ready --json                       # pick up work
 taskmgr update <id> --status in_progress
 taskmgr comment add <id> "…what was decided and why…"
-taskmgr close <id> --reason "shipped in <commit>"
+taskmgr close <id> --reason "<what you checked and what it showed> (<commit>)"
 ```
 
 Prefer `close --reason` over `update --status closed`: the reason is the part a later

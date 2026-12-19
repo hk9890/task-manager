@@ -33,9 +33,9 @@ the map, and it carries the search expressions that land on the right file first
 
 ### Writing project docs
 
-**MUST read [docs/DOCUMENTING.md](docs/DOCUMENTING.md) AND invoke the
-`instruction-writing:writing-project-docs` skill before creating or editing ANY Markdown
-file under `docs/`, or `AGENTS.md`, `CLAUDE.md`, `README.md`, or `CONTRIBUTING.md`.**
+**MUST read [docs/DOCUMENTING.md](docs/DOCUMENTING.md) before creating or editing ANY
+Markdown file under `docs/`, or `AGENTS.md`, `CLAUDE.md`, `README.md`, or
+`CONTRIBUTING.md`.**
 A doc change is gated here, and some gaps in the set are deliberate.
 
 ### Testing and verification
@@ -61,12 +61,6 @@ quality rules a finished change is held to, and what is not a finding here.
 **MUST read [docs/CHANGE-WORKFLOW.md](docs/CHANGE-WORKFLOW.md) before any git command
 that writes** — commit, branch, worktree, push — **before opening a PR, and before
 merging one.** It carries how a change lands: branch, PR, review and merge.
-
-### Tracker work
-
-**MUST run `taskmgr guide filing` before filing or editing an issue in the
-`task-manager` store, and `taskmgr guide progress` before updating or closing one.**
-They carry the body sections the store refuses an issue without, and its closing rules.
 
 ### Release
 

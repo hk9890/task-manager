@@ -207,54 +207,13 @@ Two classes of error are presented differently:
 - **Misuse** — wrong positional args, a missing required flag, or an unknown/bad
   flag — prints a compact **help block**: the error, the command's one-line purpose,
   its usage line and a synthesised example, its own flags (or, for a command group,
-  its subcommands), and a `Run 'taskmgr <command> --help'` pointer.
+  its subcommands), and a last line that repeats the error with a
+  `Run 'taskmgr <command> --help'` pointer, so a caller that kept only the tail of the
+  output still reads what failed.
 
 Mistyped commands are corrected, not dead-ended: an unknown top-level command or an
 unknown subcommand exits `1` with a `Did you mean this?` suggestion (a bare command
 group with no subcommand prints its help and exits `0`).
-
-**A filter field guessed as a flag is answered with the command.** Filtering has one
-surface, `-q` (§3.1), and no flag per field. When a command that takes `-q/--query`
-(`list`, `search`) rejects an unknown flag whose name is a comparison
-field of [QUERY-SPEC](QUERY-SPEC.md) §2, one line follows the error line, before the
-blank line that opens the rest of the help block:
-
-```text
-$ taskmgr -C /srv/proj list --all --status open --type bug
-taskmgr: unknown flag: --status
-To filter by status and type: taskmgr -C /srv/proj list --all -q 'status == "open" && type == "bug"'
-```
-
-- **The command** is the caller's own invocation. Every argument stays where it was
-  typed — global flags, `--all`, `--sort`, the words of a `search` — and is quoted for
-  a POSIX shell where it needs it. Only the field flags, their values and a `-q`
-  already given are taken out; one `-q` goes in where the first of them stood.
-- **The expression** joins every field flag in the invocation with `&&`, not only the
-  one the error names. A `-q` already given leads it, in parentheses when it contains
-  `||`: `list -q 'ready || priority == 0' --type bug` prints
-  `-q '(ready || priority == 0) && type == "bug"'`.
-- **The value** is the one given, as `--status open` or `--status=open`. The argument
-  after `--status` is its value unless it is `--`, a flag of the command, or another
-  field flag, so `--label -wontfix` filters by `-wontfix`. A field without a value
-  prints the placeholder `"<value>"`.
-- **The operator** is `==`, with two exceptions: `text` takes `~`, the only operator it
-  has, and `created` / `updated` / `closed` take `>=`, because `==` on a date compares
-  one instant and matches nothing a caller means by `--created 2026-01-01`.
-- **`priority`** is printed bare, as the non-negative integer the grammar takes; `P1`,
-  the form the issue table prints, becomes `1`. Any other value, or none, prints the
-  placeholder `<0-4>`.
-- **A date without a value** prints the placeholder `"<YYYY-MM-DD>"` for `created` and
-  `updated`. A bare `--closed` asks for the closed issues, and prints
-  `--all -q 'status == "closed"'`.
-- A value is not validated: `--status wip` prints `status == "wip"`, and running that
-  returns the engine's own error, which names the legal values.
-
-Any other unknown flag, and a field name on a command without `-q` (`show <id> --status
-open`), prints the help block unchanged. The bare predicates `ready` and `blocked` get
-no hint. The field names are a copy in `cmd/usage.go`, so a new query field owes an
-entry there.
-A flag per field was rejected: it would be a second filter surface to keep in step with
-the grammar, and could not express `!=`, `~` or `||`.
 
 ### Store resolution
 
@@ -737,7 +696,8 @@ per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
   sync` at a terminal shows what it needs. A failed sync is seen only through the warning below;
   `taskmgr sync` by hand shows its reason.
 - **The warning.** While the mirror is stale, each checking command prints one line on
-  stderr, after its own output and error:
+  stderr, after its own output and error. Misuse is the exception: every line of this check
+  comes before the help block, so that the last line of the output is the error.
 
   ```
   taskmgr: warning: the last sync of the central stores was 3 days ago, more than sync_warn_after 24h; run 'taskmgr sync' to see why
@@ -804,18 +764,23 @@ every `show`.
 
 ### `taskmgr list [<query link> | -q <expr>] [options]`
 
-List issues selected by a **filter expression** (§3.1). Closed issues are excluded
+List issues selected by a **filter expression** (§3.1), given with `-q`, with the field
+flags, or with both. Closed issues are excluded
 unless the expression selects them or `--all` is given. Default order: priority
 (most urgent first), then oldest.
 
 A query link argument ("Query links" in §1) gives the query in place of the flags, and
-chooses the store as an issue link does: `-q`, `--all`, `--sort`, `--reverse` and
-`--limit` beside it are refused, so no query has two sources. A link of another kind is
+chooses the store as an issue link does: `-q`, the field flags, `--all`, `--sort`,
+`--reverse` and `--limit` beside it are refused, so no query has two sources. A link of another kind is
 refused.
 
 | Flag | Meaning |
 |---|---|
 | `-q, --query <expr>` | Filter expression (§3.1). Omitted → all active issues. |
+| `--status <s>` | Field flag (§3.1). Repeatable or comma-separated: any of them. |
+| `--type <t>` | Field flag (§3.1). Repeatable or comma-separated: any of them. |
+| `--label <l>` | Field flag (§3.1). Repeatable or comma-separated: all of them. |
+| `--parent <id>` | Field flag (§3.1). One issue ID or issue link; a comma or a second `--parent` is refused. |
 | `--all` | Include closed issues (reads the cold partition). |
 | `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` sorts by priority alone. Every sort breaks ties on `id` (deterministic order). |
 | `--reverse` | Reverse the sort order. |
@@ -833,10 +798,22 @@ refused.
 `&&`, `||`, `!`, and parentheses (e.g. `status == "open" && priority <= 1`). The
 grammar, the full field/operator table, value syntax, and error semantics are
 defined once, at the engine layer, in **[QUERY-SPEC.md](QUERY-SPEC.md)**; the CLI
-passes the string to the SDK unchanged. The `-q` flag help carries inline examples,
+passes the string to the SDK unchanged, except that it joins the field flags below to it. The `-q` flag help carries inline examples,
 and `taskmgr guide` (§5) restates the grammar in brief, so an agent in a terminal —
 without QUERY-SPEC.md in context — can still discover and use it. Examples:
 QUERY-SPEC §6.
+
+**Field flags.** `--status`, `--type`, `--label` and `--parent` are shorthand for an
+equality on that field, because coding agents write them without reading the help. The
+CLI compiles them into the one expression the engine
+gets: `list --status open --type bug` is `list -q 'status == "open" && type == "bug"'`, and
+`--link` prints the same `q`. Different flags, and a `-q` beside them, are joined with `&&`,
+the `-q` in parentheses. An unknown status or type is refused with the legal values, and
+an empty value is refused as misuse, because `--label "$UNSET"` would otherwise list every
+issue. They express no `!=`, `~`, `<` or `||` between fields, and no other field has one:
+that is what `-q` is for. An error hint that named the `-q` form was rejected in favour of
+the flags, because agents still guess these four fields with the hint in place, and a
+caller that hides stderr reads the error as an empty list.
 
 Scope: closed issues are excluded unless `--all` is passed or the expression
 satisfies the cold-scope predicate (a `status == "closed"` atom or a `closed`
@@ -850,8 +827,8 @@ is equivalent to `list -q 'text ~ "drill" && text ~ "nav"'` and matches regardle
 order or adjacency. Matching is per-word substring, so `search cat` also matches
 "category". A single word is equivalent to `list -q 'text ~ "<word>"'`. The shared
 semantic is `tasks.SearchExpr` (SDK-SPEC §3), so the CLI and any UI search
-identically. A `-q` expression, if given, is AND-ed with the text match. Accepts
-`--all`, `--sort`, `--reverse`, `--limit` and `--link`; the link's `q` is the combined
+identically. A `-q` expression and the field flags, if given, are AND-ed with the text
+match. Accepts `--all`, `--sort`, `--reverse`, `--limit` and `--link`; the link's `q` is the combined
 expression, so `list <link>` runs the same search.
 
 The description is matched wherever it is stored: an issue whose body overflowed
@@ -862,7 +839,7 @@ and `blocked`, nothing else.
 For an exact **contiguous phrase** instead of AND-of-words, use the query form
 directly: `list -q 'text ~ "drill nav"'` (matches only where the words are adjacent
 and in order). This is the documented phrase escape hatch — `search` itself stays
-AND-of-words with no extra flag, in keeping with "filter via `-q`."
+AND-of-words with no phrase flag.
 
 ### `taskmgr ready [--limit <n>]`
 
@@ -1080,7 +1057,7 @@ Apply a partial update.
 |---|---|
 | `--title <t>` | New title. |
 | `--description <md>` | New description. |
-| `--description-file <path>` | New description from a file (`-` = stdin). |
+| `--description-file <path>` | New description from a file (`-` = stdin). An empty one is refused, because it is what a failed command before the pipe leaves; `--description ''` clears the body. |
 | `--status <s>` | New status (`open`/`in_progress`/`blocked`/`deferred`/`closed`). |
 | `--type <t>` | New type. |
 | `--priority <n>` | New priority. |
@@ -1201,7 +1178,7 @@ the tombstone.
 | `taskmgr labels` | Distinct labels in use, sorted. |
 | `taskmgr statuses` | The valid status values, in display order. |
 | `taskmgr types` | The valid issue types, in display order. |
-| `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). |
+| `taskmgr version` | Version, commit, build date (`{"version","commit","date"}` in JSON). `taskmgr --version` and its short form `-v` print the human line too. |
 | `taskmgr commands [name...]` | Machine-readable catalog of every command: name, purpose, flags and a usage example, derived from the live command tree, and the shape of its `--json` output (§5.2). With names, only those entries (§5.2). YAML by default; `--json` for JSON. |
 | `taskmgr guide [topic...]` | The how-to, one part per job (§5.1). Bare, it prints the job list, the package overview fragments and the issue link form, not the whole guide. Owned and emitted by the binary: hand-maintained prose (unlike the derived `commands`), and conformance tests keep the statuses and types it lists and the flags it names in step with the live tree. Plain text to stdout; `--json` wraps it as `{"guide": "..."}`. The root help and the `init` success output both point at it. |
 
