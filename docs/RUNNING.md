@@ -6,9 +6,8 @@ command *does* is `taskmgr <command> --help` and [user-guide/](user-guide/); the
 suites are [TESTING.md](TESTING.md)'s, and reading a captured run is
 [MONITORING.md](MONITORING.md)'s.
 
-Tracker work is outside this file: filing, updating and closing this project's own
-issues uses the installed `taskmgr` against the real `task-manager` store, which the
-central registry binds to this checkout (`taskmgr store list` shows it).
+This file covers the binary under test. Filing and closing the issues of this project is
+not a test run, and this file does not apply to it.
 
 ## Run the checkout, never the installed release
 
