@@ -146,34 +146,43 @@ func Run(args []string, stdoutW, stderrW io.Writer) int {
 	// ExecuteC returns the command that ran, so a required-flag failure (which cobra
 	// reports outside the args/flag hooks) can still be rendered as misuse-help.
 	cmd, err := rootCmd.ExecuteC()
+	if ue := misuse(cmd, err); ue != nil {
+		// Before the help block, so that the error stays the last line.
+		autoSync(cmd)
+		renderUsageError(ue)
+		return 1
+	}
 	// Deferred so that its lines follow the command's own error, and before
 	// restore, so that they go to this invocation's stderr.
 	defer autoSync(cmd)
 	if err == nil {
 		return 0
 	}
+	// A silentError has already emitted its output to stdout (e.g. a hook_denied
+	// JSON object). Anything else is a genuine runtime error: stay terse.
+	var se silentError
+	if !errors.As(err, &se) {
+		_, _ = fmt.Fprintln(stderr, "taskmgr: "+err.Error())
+	}
+	return 1
+}
 
+// misuse returns the usageError that err stands for, nil when the command did
+// not fail on how it was called. Cobra reports missing required flags outside
+// the args/flag hooks as a plain error, so they are detected structurally.
+func misuse(cmd *cobra.Command, err error) *usageError {
 	var ue *usageError
 	var se silentError
 	switch {
+	case err == nil || errors.As(err, &se):
+		return nil
 	case errors.As(err, &ue):
-		// Misinvocation: render the compact help block (purpose, usage, example,
-		// flags/subcommands, --help pointer) instead of the bare one-liner.
-		ue.hint = filterHint(ue, args)
-		renderUsageError(ue)
-	case errors.As(err, &se):
-		// Output already emitted to stdout (e.g. a hook_denied JSON object).
-	default:
-		// Cobra reports missing required flags outside the args/flag hooks as a
-		// plain error; detect them structurally and render as misuse-help too,
-		// naming the flags. Anything else is a genuine runtime error: stay terse.
-		if missing := missingRequiredFlags(cmd); len(missing) > 0 {
-			renderUsageError(&usageError{cmd: cmd, msg: requiredFlagsMsg(missing)})
-		} else {
-			_, _ = fmt.Fprintln(stderr, "taskmgr: "+err.Error())
-		}
+		return ue
 	}
-	return 1
+	if missing := missingRequiredFlags(cmd); len(missing) > 0 {
+		return &usageError{cmd: cmd, msg: requiredFlagsMsg(missing)}
+	}
+	return nil
 }
 
 // installUsageErrorsOnce wires the misuse handling into the shared command tree
@@ -225,7 +234,15 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&flagDir, "dir", "C", "", "start directory for locating .tasks (default: current directory)")
 	rootCmd.PersistentFlags().StringVar(&flagStoreName, "store-name", "", "operate on the central store with this registry name (also names the store on 'init')")
 
+	version, commit, date := buildInfo()
+	rootCmd.Version = version
+	rootCmd.SetVersionTemplate(versionLine(version, commit, date))
 	rootCmd.AddCommand(versionCmd)
+}
+
+// versionLine is what `version` and `--version` print.
+func versionLine(version, commit, date string) string {
+	return fmt.Sprintf("taskmgr %s (commit %s, built %s)\n", version, commit, date)
 }
 
 // resolveOptions builds the SDK resolution request from the global flags
@@ -265,7 +282,7 @@ var versionCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(versionDTO{Commit: commit, Date: date, Version: version})
 		}
-		_, _ = fmt.Fprintf(stdout, "taskmgr %s (commit %s, built %s)\n", version, commit, date)
+		_, _ = fmt.Fprint(stdout, versionLine(version, commit, date))
 		return nil
 	},
 }

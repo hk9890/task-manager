@@ -210,6 +210,23 @@ func TestAutoSync_FailedCommand_WarnsAfterItsError(t *testing.T) {
 	}
 }
 
+// The last line of a misuse is the error, for a caller that keeps only the tail.
+func TestAutoSync_Misuse_WarnsBeforeTheHelpBlock(t *testing.T) {
+	for _, args := range [][]string{
+		{"list", "--nosuch"},
+		{"create"},
+	} {
+		starts := syncedHome(t, testNow.Add(-72*time.Hour), "")
+
+		_, stderr, code := run(t, args...)
+		lines := strings.Split(strings.TrimSpace(stderr), "\n")
+		if last := lines[len(lines)-1]; code != 1 || *starts != 1 || !strings.HasPrefix(lines[0], "taskmgr: warning: the last sync") ||
+			!strings.HasSuffix(last, "for the full help.") || strings.Count(stderr, "warning") != 1 {
+			t.Errorf("%v: exit, starts, stderr = %d, %d, %q, want 1, 1, one warning, then the help block", args, code, *starts, stderr)
+		}
+	}
+}
+
 func TestAutoSync_StartFails_WarnsAndTheCommandSucceeds(t *testing.T) {
 	syncedHome(t, testNow.Add(-3*time.Hour), "")
 	replaceStartSync(t, func() error { return errors.New("no such file") })

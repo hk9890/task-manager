@@ -26,9 +26,10 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
-// filterFlags holds the flag values for list/search commands. -q/--query is the
-// only filter flag (QUERY-SPEC.md); search also AND-joins its positional words
-// as a text clause. The --all flag maps to Filter.IncludeClosed. --link prints
+// filterFlags holds the flag values for list/search commands. -q/--query takes a
+// filter expression (QUERY-SPEC.md), and the field flags (--status, --type,
+// --label, --parent) are shorthand that fieldTerms compiles into it; search also
+// AND-joins its positional words as a text clause. The --all flag maps to Filter.IncludeClosed. --link prints
 // the query's link instead of running it.
 type filterFlags struct {
 	query   string // filter expression (-q/--query); closed-scope auto-detected
@@ -37,17 +38,29 @@ type filterFlags struct {
 	reverse bool
 	limit   int // maximum number of results (0 = all)
 	link    bool
+
+	statuses []string
+	types    []string
+	labels   []string
+	parents  []string
 }
 
 // queryFlagNames are the flags that give the query, which a query link
 // argument gives instead.
-var queryFlagNames = []string{"query", "all", "sort", "reverse", "limit"}
+var queryFlagNames = append([]string{"query", "all", "sort", "reverse", "limit"}, fieldFlagNames...)
+
+// fieldFlagNames are the flags that select on one field.
+var fieldFlagNames = []string{"status", "type", "label", "parent"}
 
 func addFilterFlags(cmd *cobra.Command, ff *filterFlags) {
 	f := cmd.Flags()
 	f.StringVarP(&ff.query, "query", "q", "", `filter expression, e.g. 'status == "open" && priority <= 1' or 'ready && priority <= 2' (see 'taskmgr guide'); closed-scope auto-detected`)
 	// --all reads the cold partition (closed/) in addition to the hot set. When a
 	// closed-referencing -q expression is used, --all is not needed but harmless.
+	f.StringArrayVar(&ff.statuses, "status", nil, "only this status (open|in_progress|blocked|deferred|closed; repeatable or comma-separated: any of them)")
+	f.StringArrayVar(&ff.types, "type", nil, "only this type (task|bug|feature|epic|chore|doc; repeatable or comma-separated: any of them)")
+	f.StringArrayVar(&ff.labels, "label", nil, "only with this label (repeatable or comma-separated: all of them)")
+	f.StringArrayVar(&ff.parents, "parent", nil, "only the children of this one issue ID")
 	f.BoolVar(&ff.all, "all", false, "include closed issues (reads the cold partition)")
 	f.StringVar(&ff.sort, "sort", "", "sort by: work|id|priority|created|updated|closed (default: work = priority, then oldest)")
 	f.BoolVar(&ff.reverse, "reverse", false, "reverse sort order")
@@ -55,13 +68,60 @@ func addFilterFlags(cmd *cobra.Command, ff *filterFlags) {
 	f.BoolVar(&ff.link, "link", false, "print the query's taskmgr://<store>/query link instead of running it")
 }
 
-func (ff *filterFlags) build() (tasks.Filter, error) {
+// fieldTerms is the filter expression the field flags stand for, "" when none is
+// given. An empty value is refused: --label "$UNSET" would otherwise list every
+// issue.
+func (ff *filterFlags) fieldTerms(cmd *cobra.Command) (string, error) {
+	var terms []string
+	for _, f := range []struct {
+		name, join string
+		values     []string
+	}{
+		{"status", " || ", ff.statuses},
+		{"type", " || ", ff.types},
+		{"label", " && ", ff.labels},
+		{"parent", "", ff.parents},
+	} {
+		if !cmd.Flags().Changed(f.name) {
+			continue
+		}
+		values := strings.Split(strings.Join(f.values, ","), ",")
+		if f.name == "parent" && len(values) > 1 {
+			return "", &usageError{cmd: cmd, msg: "--parent takes one issue ID"}
+		}
+		var atoms []string
+		for _, v := range values {
+			if v = strings.TrimSpace(v); v == "" {
+				return "", &usageError{cmd: cmd, msg: fmt.Sprintf("--%s needs a value", f.name)}
+			}
+			atoms = append(atoms, f.name+" == "+tasks.QuoteQueryValue(v))
+		}
+		term := strings.Join(atoms, f.join)
+		if len(atoms) > 1 {
+			term = "(" + term + ")"
+		}
+		terms = append(terms, term)
+	}
+	return strings.Join(terms, " && "), nil
+}
+
+func (ff *filterFlags) build(cmd *cobra.Command) (tasks.Filter, error) {
+	expr, err := ff.fieldTerms(cmd)
+	if err != nil {
+		return tasks.Filter{}, err
+	}
+	switch {
+	case expr == "":
+		expr = ff.query
+	case strings.TrimSpace(ff.query) != "":
+		expr = "(" + ff.query + ") && " + expr
+	}
 	sortField, err := tasks.ParseSortField(ff.sort)
 	if err != nil {
 		return tasks.Filter{}, fmt.Errorf("invalid --sort value %q: must be one of work, id, priority, created, updated, closed", ff.sort)
 	}
 	return tasks.Filter{
-		Expr:          ff.query,
+		Expr:          expr,
 		IncludeClosed: ff.all,
 		Sort:          sortField,
 		Reverse:       ff.reverse,
@@ -91,12 +151,16 @@ func runList(cmd *cobra.Command, ff *filterFlags, args []string) error {
 // argument names (CLI-SPEC "Links"), else the query its flags give, on the store
 // the flags and the directory resolve.
 func listQuery(cmd *cobra.Command, ff *filterFlags, args []string) (*tasks.Store, tasks.Filter, error) {
+	var refs issueRefs
 	if len(args) == 0 {
-		f, err := ff.build()
+		if err := refs.bare(ff.parents); err != nil {
+			return nil, tasks.Filter{}, err
+		}
+		f, err := ff.build(cmd)
 		if err != nil {
 			return nil, tasks.Filter{}, err
 		}
-		s, err := openStore()
+		s, err := refs.open()
 		return s, f, err
 	}
 	for _, name := range queryFlagNames {
@@ -115,7 +179,7 @@ func listQuery(cmd *cobra.Command, ff *filterFlags, args []string) (*tasks.Store
 	if err != nil {
 		return nil, tasks.Filter{}, err
 	}
-	refs := issueRefs{link: l}
+	refs.link = l
 	s, err := refs.open()
 	return s, f, err
 }
@@ -176,11 +240,10 @@ var searchCmd = &cobra.Command{
 		case textExpr == "":
 			// Whitespace-only query: no text constraint; leave any -q as-is.
 		case searchFlags.query != "":
-			// -q is an opaque, freeform filter expression — it cannot be reconstructed
-			// as a typed Criteria, so string concatenation is the only option here.
-			// (This is NOT the "don't concatenate" case in SDK-SPEC §3: that rule is
-			// about structured facets, which DO go through Criteria.) Parenthesize the
-			// user's expression so any internal `||` is protected under the `&&`:
+			// -q is an opaque, freeform filter expression, which no Criteria can hold,
+			// so it is joined as a string, as build joins the field flags to it
+			// (SDK-SPEC §3 allows both). Parenthesize the user's expression so any
+			// internal `||` is protected under the `&&`:
 			// `(<user -q>) && text ~ "a" && text ~ "b"`.
 			searchFlags.query = "(" + searchFlags.query + ") && " + textExpr
 		default:

@@ -94,7 +94,7 @@ proj-8mq04b  P2  task     open    Define the export schema
 taskmgr show "$id"
 taskmgr update "$id" --status in_progress
 taskmgr comment add "$id" "Chose RFC 4180 quoting to match the reports module."
-taskmgr close "$id" --reason "shipped in a1b2c3d"
+taskmgr close "$id" --reason "a sample export has every schema column (a1b2c3d)"
 
 taskmgr ready     # the task it was blocking is now ready
 ```
