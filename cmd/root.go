@@ -159,7 +159,6 @@ func Run(args []string, stdoutW, stderrW io.Writer) int {
 	case errors.As(err, &ue):
 		// Misinvocation: render the compact help block (purpose, usage, example,
 		// flags/subcommands, --help pointer) instead of the bare one-liner.
-		ue.hint = filterHint(ue, args)
 		renderUsageError(ue)
 	case errors.As(err, &se):
 		// Output already emitted to stdout (e.g. a hook_denied JSON object).
@@ -225,7 +224,15 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&flagDir, "dir", "C", "", "start directory for locating .tasks (default: current directory)")
 	rootCmd.PersistentFlags().StringVar(&flagStoreName, "store-name", "", "operate on the central store with this registry name (also names the store on 'init')")
 
+	version, commit, date := buildInfo()
+	rootCmd.Version = version
+	rootCmd.SetVersionTemplate(versionLine(version, commit, date))
 	rootCmd.AddCommand(versionCmd)
+}
+
+// versionLine is what `version` and `--version` print.
+func versionLine(version, commit, date string) string {
+	return fmt.Sprintf("taskmgr %s (commit %s, built %s)\n", version, commit, date)
 }
 
 // resolveOptions builds the SDK resolution request from the global flags
@@ -265,7 +272,7 @@ var versionCmd = &cobra.Command{
 		if flagJSON {
 			return printJSON(versionDTO{Commit: commit, Date: date, Version: version})
 		}
-		_, _ = fmt.Fprintf(stdout, "taskmgr %s (commit %s, built %s)\n", version, commit, date)
+		_, _ = fmt.Fprint(stdout, versionLine(version, commit, date))
 		return nil
 	},
 }

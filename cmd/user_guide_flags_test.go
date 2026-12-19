@@ -45,11 +45,6 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 			subcommands[alias] = true
 		}
 	}
-	// Examples a page shows failing on purpose, by file and command words.
-	failsOnPurpose := map[string]bool{
-		"docs/user-guide/queries.md: list --all --status open --type bug": true,
-	}
-
 	checked := 0
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
@@ -66,7 +61,7 @@ func TestUserGuide_NamesOnlyRealFlags(t *testing.T) {
 				continue
 			}
 			flags := longFlags(use.args)
-			if len(flags) == 0 || strings.HasPrefix(use.args[0], "<") || failsOnPurpose[name+": "+strings.Join(use.args, " ")] {
+			if len(flags) == 0 || strings.HasPrefix(use.args[0], "<") {
 				continue
 			}
 			c, rest, err := rootCmd.Find(use.args)
