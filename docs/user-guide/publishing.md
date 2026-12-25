@@ -118,7 +118,7 @@ repository.
 
 | Message says | What happened | What to do |
 |---|---|---|
-| not set up for sync | `sync init` has not run on this machine | run `taskmgr sync init --remote <url>` |
+| not set up for sync | `sync init` has not run on this machine, or was interrupted | run `taskmgr sync init --remote <url>` |
 | has no remote "origin" | the remote was removed after `sync init` | run `taskmgr sync init --remote <url>` |
 | no machine ID can be derived from the hostname | this machine's hostname gives no usable name | set one with `taskmgr config set machine_id <id> --global` |
 | is not on a branch | the stores' git work tree was checked out on a single commit by hand | check out `machine/<machine-id>` again with the `git checkout` the message prints |
@@ -126,6 +126,9 @@ repository.
 | was rewritten in ... after it was published | the stores' branch was amended or reset by hand after a sync, so the remote holds a commit the branch no longer has | run the `git reset --soft` the message prints, which keeps every store file, then `taskmgr sync` |
 | machine_id changed since 'taskmgr sync init' | you renamed the machine after setting it up | set the old name back, or run the `git branch -m` the message prints |
 | sync publishes only from machine/... | the stores were already a git repository on another branch, such as `main`, or a `sync init` stopped part-way | run what the message prints: `sync init` again, or a `git checkout` or `git branch -m` |
+| is a git repository of its own | a store, or a directory in one, has its own `.git`, so git cannot publish its files | move that `.git` out of the stores directory, run the `git rm --cached -f` if the message prints one, then `taskmgr sync` |
+| is a symbolic link | a file or directory in the stores is a link, and git would publish the link and not what it points to | put what it points to in place of the link, or move the link out of the stores directory, then run `taskmgr sync` |
+| is damaged and 'git init' does not repair it | a file in the stores' `.git` is damaged | move the `.git` the message names away and run `taskmgr sync init --remote <url>` again. The history starts again, so use an empty remote or a new `machine_id` |
 | git is not on PATH | git is not installed, or not on this shell's `PATH` | install git |
 | could not run git | git is installed but could not start, for the reason the message gives | fix that reason, such as the permissions of the stores directory |
 | already publishes to | `sync init` was given a different URL from the first time | to publish to the new URL, run the `git remote remove origin` the message prints, then the same `sync init` again |

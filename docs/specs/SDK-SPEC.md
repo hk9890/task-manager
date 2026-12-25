@@ -1471,7 +1471,10 @@ ancestor; any other status is a failure.
 
 1. Read the machine ID. An invalid one is returned before anything is created.
 2. Resolve `remote` (§1 above) and create `<central_root>/stores/` when it is missing.
-3. When it holds no `.git`, run `git init`. Then, when `HEAD` is unborn — no commit yet —
+3. When it holds no `.git`, or one that `git rev-parse --git-dir` refuses, run
+   `git init`. Over a damaged repository, such as an interrupted `git init` leaves, it
+   adds what is missing and overwrites nothing. A repository that git still refuses after
+   it, such as one with an empty `HEAD` file, is an error that names the `.git`. Then, when `HEAD` is unborn — no commit yet —
    point it at `refs/heads/machine/<machine-id>` (`git symbolic-ref`, not
    `--initial-branch`, which needs git 2.28), whatever branch it names. An unborn `HEAD`
    has no commit to lose, so this also repairs an init that stopped after `git init` and
@@ -1518,7 +1521,12 @@ Running it again with the same remote changes nothing.
 3. **Stage under the locks, then commit.** `git add --all`, under the locks (below), which
    are released when it ends. When `git diff --cached --quiet` finds nothing staged, no
    commit is made. Otherwise one commit with the message `taskmgr sync: <machine-id>`,
-   with `--no-verify`.
+   with `--no-verify`. Between the add and the commit, an entry that the index holds as a
+   gitlink or a symbolic link fails the publish. git records a directory with a `.git` of
+   its own, and a commit in it, as the first and a linked file or directory as the second,
+   with exit `0`, and neither holds the files. A symbolic link inside
+   `<store>/packages/` is allowed: a package may link its own scripts. A store whose own
+   `.git` has no commit makes the add fail. Each message names the path and the fix.
 4. **Push.** `git push --no-verify origin
    refs/heads/machine/<machine-id>:refs/heads/machine/<machine-id>` — the full ref on both
    sides, because a tag named `machine/<machine-id>` makes the short name ambiguous and git
@@ -1691,6 +1699,9 @@ run goes through the process seam (ARCHITECTURE-SPEC §5), in `<central_root>/st
   `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the rest). A publish started from inside another
   repository's git hook inherits them, and they would point `git add` and `git commit` at
   that repository's index instead of the stores';
+- runs with `GIT_DIR` set to `<central_root>/stores/.git`. git then never searches the
+  parent directories for a repository. Without it, a damaged `.git` makes git use an
+  enclosing repository, such as one in the home directory, and publish everything in it;
 - runs without `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`. A publish started from a
   commit or rebase hook inherits the dates of that commit, and the snapshot would take
   them over instead of the clock's;

@@ -338,6 +338,116 @@ func TestInitPublish_L3_RepairsAnInterruptedInit(t *testing.T) {
 	}
 }
 
+// enclosingRepository makes the parent of the stores directory a git repository
+// holding a file no publish may take, and leaves an empty .git in stores, as an
+// interrupted git init can.
+func (p *publishL3) enclosingRepository() {
+	p.t.Helper()
+	home := filepath.Dir(p.stores)
+	realGit(p.t, home, "init", "--quiet")
+	if err := os.WriteFile(filepath.Join(home, "id_ed25519"), []byte("private"), 0o600); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(p.stores, ".git"), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func TestInitPublish_L3_DamagedRepository_NeverPublishesAnEnclosingOne(t *testing.T) {
+	p := newPublishL3(t)
+	p.enclosingRepository()
+	p.mustInit()
+	p.create("an issue")
+	p.mustPublish()
+	got := realGit(t, p.remote, "ls-tree", "-r", "--name-only", "machine/laptop")
+	if strings.Contains(got, "id_ed25519") || !strings.Contains(got, "demo/"+ConfigFileName) {
+		t.Errorf("the mirror holds %q, want the stores only", got)
+	}
+}
+
+func TestPublish_L3_DamagedRepository_RefusesInsteadOfUsingAnEnclosingOne(t *testing.T) {
+	p := newPublishL3(t)
+	p.enclosingRepository()
+	home := filepath.Dir(p.stores)
+	realGit(t, home, "remote", "add", "origin", p.remote)
+	realGit(t, home, "symbolic-ref", "HEAD", "refs/heads/machine/laptop")
+	if res, err := p.publish(); err == nil {
+		t.Fatalf("publish = %+v, want an error", res)
+	}
+	if got := realGit(t, p.remote, "for-each-ref"); got != "" {
+		t.Errorf("the remote holds %q, want nothing", got)
+	}
+}
+
+func TestPublish_L3_StoreWithItsOwnRepository_RefusedUntilFixedAsTheMessageSays(t *testing.T) {
+	p := newPublishL3(t)
+	p.mustInit()
+	id := p.create("an issue")
+	store := filepath.Join(p.stores, "demo")
+	realGit(t, store, "init", "--quiet")
+	realGit(t, store, "add", "--all")
+	realGit(t, store, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "--quiet", "-m", "own history")
+
+	for range 2 {
+		if res, err := p.publish(); err == nil || !strings.Contains(err.Error(), "rm --cached -f demo") {
+			t.Fatalf("publish = %+v, %v; want a refusal that names the fix", res, err)
+		}
+	}
+	if err := os.Rename(filepath.Join(store, ".git"), filepath.Join(t.TempDir(), "moved.git")); err != nil {
+		t.Fatal(err)
+	}
+	realGit(t, p.stores, "rm", "--quiet", "--cached", "-f", "demo")
+	p.mustPublish()
+	if got := realGit(t, p.remote, "ls-tree", "-r", "--name-only", "machine/laptop"); !strings.Contains(got, "demo/"+id+FileExt) {
+		t.Errorf("the mirror holds %q, want the issue", got)
+	}
+}
+
+func TestPublish_L3_SymlinkedStore_Refused(t *testing.T) {
+	p := newPublishL3(t)
+	p.mustInit()
+	store, moved := filepath.Join(p.stores, "demo"), filepath.Join(t.TempDir(), "demo")
+	if err := os.Rename(store, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, store); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := p.publish(); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("publish = %+v, %v; want the symbolic link refused", res, err)
+	}
+}
+
+func TestPublish_L3_LinkedClosedPartition_RefusedUnderLiteralPathspecs(t *testing.T) {
+	t.Setenv("GIT_LITERAL_PATHSPECS", "1")
+	p := newPublishL3(t)
+	p.mustInit()
+	id := p.create("an issue")
+	if _, err := p.store.Close(id, ""); err != nil {
+		t.Fatal(err)
+	}
+	closed, moved := filepath.Join(p.stores, "demo", closedDirName), filepath.Join(t.TempDir(), "closed")
+	if err := os.Rename(closed, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, closed); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := p.publish(); err == nil || !strings.Contains(err.Error(), closed+" is a symbolic link") {
+		t.Fatalf("publish = %+v, %v; want the linked partition refused", res, err)
+	}
+}
+
+func TestPublish_L3_StoreWithAnEmptyRepository_NamesTheFix(t *testing.T) {
+	p := newPublishL3(t)
+	p.mustInit()
+	store := filepath.Join(p.stores, "demo")
+	realGit(t, store, "init", "--quiet")
+	if res, err := p.publish(); err == nil || !strings.Contains(err.Error(), "move "+filepath.Join(store, ".git")) {
+		t.Fatalf("publish = %+v, %v; want the store's own repository named", res, err)
+	}
+}
+
 // A tag named like the branch makes `git push origin machine/laptop`
 // ambiguous; the full refspec still pushes the branch.
 func TestPublish_L3_TagOfTheBranchNameDoesNotStopThePush(t *testing.T) {

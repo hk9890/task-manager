@@ -372,6 +372,55 @@ func publishExcludes(tempPrefix string) []byte {
 	}, "\n"))
 }
 
+// The modes git's index gives an entry that is not the content of a file.
+const (
+	gitlinkMode = "160000"
+	symlinkMode = "120000"
+)
+
+// unpublishable returns the first entry of listing, the NUL-separated output of
+// git ls-files --stage -z, that stands for a store file or directory without
+// holding its content: a gitlink, or a symbolic link. A link inside a store's
+// packages directory is left out: a package may link its own scripts, and the
+// link means the same in the mirror. ok is false when there is none.
+func unpublishable(listing string) (path, mode string, ok bool) {
+	for entry := range strings.SplitSeq(listing, "\x00") {
+		meta, path, _ := strings.Cut(entry, "\t")
+		mode, _, _ := strings.Cut(meta, " ")
+		segments := strings.Split(path, "/")
+		inPackage := len(segments) > 2 && segments[1] == packagesSubdir
+		if mode == gitlinkMode || mode == symlinkMode && !inPackage {
+			return path, mode, true
+		}
+	}
+	return "", "", false
+}
+
+// errUnpublishable is a sync that would publish a reference in place of the
+// files at path, relative to the stores directory dir.
+func errUnpublishable(dir, path, mode string) error {
+	full := filepath.Join(dir, path)
+	if mode == symlinkMode {
+		return fmt.Errorf("%s is a symbolic link, and git publishes the link, not what it points to; replace it with what it points to, or move it out of the stores directory, then run 'taskmgr sync' again", full)
+	}
+	return fmt.Errorf("%s is a git repository of its own, and git publishes a reference to its commit, not its files; "+
+		"move %s out of the stores directory, run 'git -C %s rm --cached -f %s', then 'taskmgr sync' again",
+		full, filepath.Join(full, ".git"), dir, path)
+}
+
+// errOwnRepository is a git add that failed with cause because the store name
+// is a git repository without a commit.
+func errOwnRepository(dir, name string, cause error) error {
+	full := filepath.Join(dir, name)
+	return fmt.Errorf("%s is a git repository of its own, so its files cannot be published; move %s out of the stores directory, then run 'taskmgr sync' again: %w",
+		full, filepath.Join(full, ".git"), cause)
+}
+
+// errDamagedRepository is a repository git init could not repair.
+func errDamagedRepository(gitDir string, cause error) error {
+	return fmt.Errorf("%s is damaged and 'git init' does not repair it; move it away and run this command again, which starts a new history: %w", gitDir, cause)
+}
+
 // localRelativeRemote reports whether url is a relative local path, which git
 // would resolve against the work tree rather than where the caller meant. A URL
 // with a scheme, or in scp form (a ':' before any '/'), is not one.
@@ -439,10 +488,14 @@ var publishUnsetEnv = slices.Concat(gitRepoEnv, gitDateEnv)
 // GIT_TERMINAL_PROMPT=0 makes a push that needs credentials fail at once with
 // git's message, not wait on a terminal nobody watches until the push times
 // out. GIT_ATTR_NOSYSTEM=1 drops the system attributes file, which
-// core.attributesFile=/dev/null does not reach.
-func publishEnv(id string) []string {
+// core.attributesFile=/dev/null does not reach. GIT_DIR names the repository, so
+// git never searches the parent directories for one: when gitDir is damaged, an
+// enclosing repository, such as one in the home directory, would otherwise take
+// its place and publish everything under it.
+func publishEnv(id, gitDir string) []string {
 	email := id + "@taskmgr.invalid"
 	return []string{
+		"GIT_DIR=" + gitDir,
 		"GIT_AUTHOR_NAME=taskmgr", "GIT_AUTHOR_EMAIL=" + email,
 		"GIT_COMMITTER_NAME=taskmgr", "GIT_COMMITTER_EMAIL=" + email,
 		"GIT_TERMINAL_PROMPT=0",

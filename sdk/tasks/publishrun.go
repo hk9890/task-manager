@@ -117,13 +117,8 @@ func (p *publisher) initPublish(remote string) (PublishInfo, error) {
 	defer func() { _ = unlock() }()
 
 	p.enter(stageInit)
-	created := false
-	if _, err := p.fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {
-		if _, err := p.git("init", "--quiet"); err != nil {
-			return PublishInfo{}, err
-		}
-		created = true
-	} else if err != nil {
+	created, err := p.ensureRepository()
+	if err != nil {
 		return PublishInfo{}, err
 	}
 	if err := p.pointUnbornHead(); err != nil {
@@ -608,6 +603,9 @@ func (p *publisher) logFailure(err error) {
 	p.logger.LogAttrs(context.Background(), level, "publish_error", attrs...)
 }
 
+// gitDir is the repository of the stores work tree.
+func (p *publisher) gitDir() string { return filepath.Join(p.dir, ".git") }
+
 func (p *publisher) branch() string { return machineBranch(p.id) }
 
 // ref is the branch's full ref name.
@@ -688,7 +686,7 @@ func (p *publisher) gitWithin(timeout time.Duration, args ...string) (string, er
 	res := p.runner.Run(exec.Spec{
 		Argv:    slices.Concat([]string{"git"}, publishGitSettings, args),
 		Dir:     p.dir,
-		Env:     publishEnv(p.id),
+		Env:     publishEnv(p.id, p.gitDir()),
 		Unset:   publishUnsetEnv,
 		Timeout: timeout,
 		// In taskmgr's process group, so a Ctrl-C ends the push with the
@@ -744,6 +742,35 @@ func (p *publisher) logGit(args []string, res exec.Result, answer bool) {
 		attrs = append(attrs, slog.String("error", redactUserinfo(res.Err.Error())))
 	}
 	p.logger.LogAttrs(context.Background(), slog.LevelWarn, "publish_git", attrs...)
+}
+
+// ensureRepository runs git init when the stores directory has no .git, or one
+// git does not accept as a repository, such as an interrupted git init leaves,
+// and reports whether it did. git init over a damaged repository adds what is
+// missing and overwrites nothing, so a file that is there but damaged stays:
+// that repository is refused.
+func (p *publisher) ensureRepository() (created bool, err error) {
+	_, err = p.fs.Stat(p.gitDir())
+	if err != nil && !vfs.IsNotExist(err) {
+		return false, err
+	}
+	exists := err == nil
+	if exists {
+		_, err := p.git("rev-parse", "--git-dir")
+		var g *gitError
+		if !errors.As(err, &g) {
+			return false, err
+		}
+	}
+	if _, err := p.git("init", "--quiet"); err != nil {
+		return false, err
+	}
+	if exists {
+		if _, err := p.git("rev-parse", "--git-dir"); err != nil {
+			return false, errDamagedRepository(p.gitDir(), err)
+		}
+	}
+	return true, nil
 }
 
 // pointUnbornHead points a HEAD with no commit yet at this machine's branch,
@@ -815,6 +842,9 @@ func (p *publisher) commit() (committed bool, err error) {
 	if err := p.stageAll(); err != nil {
 		return false, err
 	}
+	if err := p.checkStaged(); err != nil {
+		return false, err
+	}
 	if _, err := p.git("diff", "--cached", "--quiet"); err == nil {
 		return false, nil
 	} else if !gitAbsent(err) {
@@ -827,6 +857,35 @@ func (p *publisher) commit() (committed bool, err error) {
 	return true, nil
 }
 
+// checkStaged refuses an index that holds a reference where a store's files
+// belong. git add records a directory with its own .git as a gitlink and a
+// symbolic link as its text, both without an error.
+func (p *publisher) checkStaged() error {
+	out, err := p.git("ls-files", "--stage", "-z")
+	if err != nil {
+		return err
+	}
+	if path, mode, ok := unpublishable(out); ok {
+		return errUnpublishable(p.dir, path, mode)
+	}
+	return nil
+}
+
+// ownRepository returns the first directory in stores/ with a .git of its own,
+// or "" when there is none.
+func (p *publisher) ownRepository() string {
+	entries, err := p.fs.ReadDir(p.dir)
+	if err != nil {
+		return ""
+	}
+	for _, en := range entries {
+		if _, err := p.fs.Stat(filepath.Join(p.dir, en.Name(), ".git")); err == nil {
+			return en.Name()
+		}
+	}
+	return ""
+}
+
 // stageAll runs git add --all while holding the central-root lock and the
 // write lock of every registered central store, so the index holds a settled
 // state of every store, and releases them all when the add ends.
@@ -836,7 +895,13 @@ func (p *publisher) stageAll() error {
 		return err
 	}
 	defer unlock()
-	_, err = p.git("add", "--all")
+	if _, err = p.git("add", "--all"); err != nil {
+		// git add fails on a repository with no commit, which it has nothing to
+		// record for.
+		if name := p.ownRepository(); name != "" {
+			return errOwnRepository(p.dir, name, err)
+		}
+	}
 	return err
 }
 
