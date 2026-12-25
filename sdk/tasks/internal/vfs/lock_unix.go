@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -48,11 +49,76 @@ func (osFS) TryLock(path string) (func() error, bool, error) {
 	return flock(path, syscall.LOCK_EX|syscall.LOCK_NB)
 }
 
+// LockDir locks dir and then name in it (see FS.LockDir).
+func (osFS) LockDir(dir, name string) (func() error, error) {
+	return blocking(flockDir(dir, name, syscall.LOCK_EX))
+}
+
+// TryLockDir is LockDir with LOCK_NB.
+func (osFS) TryLockDir(dir, name string) (func() error, bool, error) {
+	return flockDir(dir, name, syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
+func flockDir(dir, name string, how int) (unlock func() error, ok bool, err error) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return nil, false, fmt.Errorf("vfs.LockDir open: %w", err)
+	}
+	unlockDir, ok, err := flockFile(d, how)
+	if cannotLockDir(err) {
+		// The descriptor stays open, so that the check below still knows the
+		// directory.
+		if d, err = os.Open(dir); err != nil {
+			return nil, false, fmt.Errorf("vfs.LockDir open: %w", err)
+		}
+		unlockDir, ok, err = d.Close, true, nil
+	}
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	unlockFile, ok, err := flock(filepath.Join(dir, name), how)
+	if err != nil && !stillAt(d, dir) {
+		err = ErrDirMoved
+	}
+	if err != nil || !ok {
+		return nil, false, errors.Join(err, unlockDir())
+	}
+	unlock = func() error { return errors.Join(unlockFile(), unlockDir()) }
+	if !stillAt(d, dir) {
+		return nil, false, errors.Join(ErrDirMoved, unlock())
+	}
+	return unlock, true, nil
+}
+
+// cannotLockDir reports whether err is a filesystem that does not lock a
+// directory: NFS needs a descriptor open for writing, which a directory never
+// has.
+func cannotLockDir(err error) bool {
+	return errors.Is(err, syscall.EBADF) || errors.Is(err, syscall.EINVAL) ||
+		errors.Is(err, syscall.ENOLCK) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP)
+}
+
+// stillAt reports whether path still names the open directory d.
+func stillAt(d *os.File, path string) bool {
+	held, err := d.Stat()
+	if err != nil {
+		return false
+	}
+	now, err := os.Stat(path)
+	return err == nil && os.SameFile(held, now)
+}
+
 func flock(path string, how int) (unlock func() error, ok bool, err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, false, fmt.Errorf("vfs.Lock open: %w", err)
 	}
+	return flockFile(f, how)
+}
+
+// flockFile locks the open file f, and closes it when it does not get the lock
+// or when the lock is released.
+func flockFile(f *os.File, how int) (unlock func() error, ok bool, err error) {
 	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {

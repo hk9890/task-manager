@@ -129,10 +129,7 @@ func marshalCommentDoc(c Comment) []byte {
 	}
 	_ = enc.Close()
 
-	out := make([]byte, 0, len(docSeparator)+buf.Len())
-	out = append(out, []byte(docSeparator)...)
-	out = append(out, buf.Bytes()...)
-	return out
+	return append([]byte(docSeparator), indentTabBlocks(buf.Bytes())...)
 }
 
 // appendCommentDoc serializes c and appends it to the sidecar at path using
@@ -164,7 +161,11 @@ func readCommentStream(fs vfs.FS, path string) ([]Comment, error) {
 // parseCommentStream decodes a raw multi-document YAML stream (the bytes of a
 // sidecar file) and returns all comments in append order. This is a pure
 // function used by both readCommentStream and tests.
+//
+// A checkout with core.autocrlf turns the line endings of a sidecar into CRLF.
+// They are read as LF: a stored body never holds a CR (sanitizeCommentBody).
 func parseCommentStream(data []byte) ([]Comment, error) {
+	data = indentTabBlocks(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
 	// Split on "---\n" at column 0. The first element before the first "---"
 	// is empty (sidecars always start with "---\n"); we skip empty segments.
 	parts := splitDocStream(data)
@@ -357,7 +358,8 @@ func resolveComments(stream []Comment) []Comment {
 
 // sanitizeCommentBody normalizes a comment body for storage:
 //   - converts CRLF and bare CR to LF
-//   - strips trailing whitespace from every line
+//   - strips trailing whitespace from every line, the Unicode line breaks
+//     included (unicodeLineBreaks)
 //
 // Sanitization ensures YAML emits a block scalar (body: |) instead of a
 // double-quoted one-liner. Trailing-space markdown hard breaks are not
@@ -372,7 +374,7 @@ func sanitizeCommentBody(body string) string {
 	// Strip trailing whitespace from each line.
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
-		lines[i] = strings.TrimRight(line, " \t")
+		lines[i] = strings.TrimRight(line, " \t"+unicodeLineBreaks)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -488,6 +490,9 @@ func validateActorField(field, value string) error {
 func validateCommentDoc(c Comment) error {
 	if !c.Deleted && strings.TrimSpace(c.Body) == "" {
 		return invalid("body", "comment must have a non-empty body or deleted:true")
+	}
+	if v := timestampViolation("created", c.Created); v != nil {
+		return v
 	}
 	for _, f := range []struct{ name, value string }{
 		{"author", c.Author},

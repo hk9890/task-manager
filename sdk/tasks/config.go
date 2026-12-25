@@ -304,11 +304,48 @@ func GlobalConfigPath() (string, error) {
 }
 
 // centralRoot resolves the central store root (CONFIG-SPEC §2/§3): cfg.CentralRoot
-// with a leading ~ expanded and a relative value resolved against home,
-// defaulting to home when unset.
-func centralRoot(cfg GlobalConfig, home string) string {
+// with a leading ~ expanded to the user's home directory and a relative value
+// resolved against home, the taskmgr home, defaulting to home when unset.
+func centralRoot(cfg GlobalConfig, e env.Environment, home string) (string, error) {
 	if cfg.CentralRoot == "" {
-		return home
+		return home, nil
 	}
-	return lexCanon(cfg.CentralRoot, home, home)
+	tilde, err := e.UserHomeDir()
+	if err != nil && strings.HasPrefix(cfg.CentralRoot, "~") {
+		return "", fmt.Errorf("expand central_root %q: %w", cfg.CentralRoot, err)
+	}
+	return lexCanon(cfg.CentralRoot, tilde, home), nil
+}
+
+// findCentralRoot is centralRoot for a caller that goes on to use the stores. It
+// refuses a central_root with a leading ~ that has no registry where it points,
+// but one where versions up to v0.18 looked, under the taskmgr home: to go on
+// would show no store and lead to a second, empty one.
+func findCentralRoot(fs vfs.FS, cfg GlobalConfig, e env.Environment, home string) (string, error) {
+	croot, err := centralRoot(cfg, e, home)
+	if err != nil {
+		return "", err
+	}
+	old := lexCanon(cfg.CentralRoot, home, home)
+	if old == croot || cfg.CentralRoot == "" {
+		return croot, nil
+	}
+	if _, err := fs.Stat(filepath.Join(croot, registryFileName)); !vfs.IsNotExist(err) {
+		return croot, nil
+	}
+	if _, err := fs.Stat(filepath.Join(old, registryFileName)); err != nil {
+		return croot, nil
+	}
+	return "", fmt.Errorf("central_root %q is %s, which holds no stores; an earlier version read it as %s, and your stores are there: run 'taskmgr config set central_root %s --global' to keep them there, or move mapping.yaml and stores from there to %s",
+		cfg.CentralRoot, croot, old, old, croot)
+}
+
+// tildeHome returns the directory a leading ~ in a path names, or "" when the
+// environment has none, which leaves such a path unexpanded.
+func tildeHome(e env.Environment) string {
+	home, err := e.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
 }

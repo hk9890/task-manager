@@ -321,6 +321,44 @@ func TestPackageRepoUpdate_PullsWhatTheOriginGained(t *testing.T) {
 	}
 }
 
+// git gives a hook the variables that name the hook's own repository.
+func TestPackageRepo_InsideAGitHook_WorksOnThePackageRepositoryOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TASKMGR_HOME", home)
+	origin := originRepo(t, "task-writing")
+	project := originRepo(t, "project-files")
+	before := git(t, project, "rev-parse", "HEAD")
+	t.Setenv("GIT_DIR", filepath.Join(project, ".git"))
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(project, ".git", "index"))
+	t.Setenv("GIT_WORK_TREE", project)
+
+	if _, errOut, code := run(t, "package", "repo", "add", origin, "--as", "pkgs"); code != 0 {
+		t.Fatalf("repo add: exit %d, stderr %q", code, errOut)
+	}
+	if out, _, _ := run(t, "package", "repo", "list"); !strings.Contains(out, origin) {
+		t.Errorf("repo list = %q, want the origin %s of the clone", out, origin)
+	}
+	if _, errOut, code := run(t, "package", "repo", "update"); code != 0 {
+		t.Errorf("repo update: exit %d, stderr %q", code, errOut)
+	}
+	if after := git(t, project, "rev-parse", "HEAD"); after != before {
+		t.Errorf("the project moved from %s to %s", before, after)
+	}
+}
+
+func TestPackageRepoUpdate_DamagedClone_NeverPullsAnEnclosingRepository(t *testing.T) {
+	outer := originRepo(t, "outer")
+	clone := filepath.Join(t.TempDir(), "outer-clone")
+	git(t, filepath.Dir(clone), "clone", "--quiet", outer, clone)
+	t.Setenv("TASKMGR_HOME", clone)
+	if err := os.MkdirAll(filepath.Join(clone, "packages", "pkgs", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := run(t, "package", "repo", "update", "pkgs"); code != 1 {
+		t.Errorf("repo update of a damaged clone: exit %d, %q; want 1", code, out)
+	}
+}
+
 func TestPackageRepoUpdate_AnUninstalledNameIsAnError(t *testing.T) {
 	t.Setenv("TASKMGR_HOME", t.TempDir())
 	_, errOut, code := run(t, "package", "repo", "update", "nope")

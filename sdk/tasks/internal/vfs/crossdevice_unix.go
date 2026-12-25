@@ -24,7 +24,7 @@ import (
 )
 
 // isCrossDevice reports whether err is EXDEV — the kernel's refusal to rename a
-// path across filesystems. It is MoveTree's signal to fall back to copy+remove;
+// path across filesystems. MoveTree reports it as ErrCrossDevice;
 // every other rename failure is surfaced unchanged. This is the unix
 // implementation; see crossdevice_other.go for the stub.
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }

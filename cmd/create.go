@@ -264,10 +264,10 @@ func init() {
 	f.StringVar(&createFlags.assignee, "assignee", "", "assignee")
 	f.StringVar(&createFlags.creator, "creator", "", "creator — who filed the issue; recorded once at creation (default: $USER)")
 	addActorFlags(createCmd, &createFlags.agent, &createFlags.session)
-	f.StringSliceVar(&createFlags.labels, "label", nil, "label (repeatable)")
+	listVar(f, &createFlags.labels, "label", "label (repeatable)")
 	f.StringVar(&createFlags.parent, "parent", "", "parent issue ID")
-	f.StringSliceVar(&createFlags.blockedBy, "blocked-by", nil, "blocker issue ID (repeatable)")
-	f.StringSliceVar(&createFlags.related, "related", nil, "related issue ID (repeatable)")
+	listVar(f, &createFlags.blockedBy, "blocked-by", "blocker issue ID (repeatable)")
+	listVar(f, &createFlags.related, "related", "related issue ID (repeatable)")
 	f.StringVar(&createFlags.from, "from", "", `create a set of issues from a YAML file ("-" for stdin), all or nothing; replaces the per-issue flags`)
 	rootCmd.AddCommand(createCmd)
 }

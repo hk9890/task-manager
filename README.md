@@ -28,6 +28,9 @@ go install github.com/hk9890/task-manager/cmd/taskmgr@latest
 Or download a prebuilt binary for your OS and architecture from the
 [Releases page](https://github.com/hk9890/task-manager/releases).
 
+`taskmgr` runs on Linux and macOS. On Windows, use it inside WSL: a native build cannot
+create or change an issue.
+
 Building from a checkout is covered in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Usage

@@ -148,6 +148,18 @@ func (t *configTarget) use() []tasks.PackageRef {
 	return t.cfg.Use
 }
 
+// useError says why the `use:` list of the file cannot be edited, if it cannot.
+func (t *configTarget) useError() error {
+	err := t.cfg.UseError()
+	if t.global {
+		err = t.gcfg.UseError()
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", t.path, err)
+	}
+	return nil
+}
+
 func (t *configTarget) setUse(refs []tasks.PackageRef) {
 	if t.global {
 		t.gcfg.Use = refs

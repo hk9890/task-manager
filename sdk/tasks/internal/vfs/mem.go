@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -304,6 +305,9 @@ func (m *Mem) Append(name string, data []byte, perm os.FileMode) error {
 	}
 
 	existing := m.files[name]
+	if len(existing) > 0 && existing[len(existing)-1] != '\n' {
+		data = append([]byte("\n"), data...)
+	}
 	combined := make([]byte, len(existing)+len(data))
 	copy(combined, existing)
 	copy(combined[len(existing):], data)
@@ -351,60 +355,66 @@ func (m *Mem) Rename(oldpath, newpath string) error {
 }
 
 // MoveTree moves the directory tree at src to dst by re-keying every file and
-// directory path under src. Mem has one flat namespace, so there is no
-// cross-filesystem case to model: the move always succeeds as a whole or not at
-// all. src must be a known directory and dst must not exist.
+// directory path under src. Mem has one flat namespace, so no move is across
+// filesystems unless a test injects ErrCrossDevice. src must be a known
+// directory and dst must not exist.
 func (m *Mem) MoveTree(src, dst string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if err := m.checkFault("MoveTree", src); err != nil {
+	if err := m.copyTree("MoveTree", src, dst); err != nil {
 		return err
 	}
+	src = filepath.Clean(src)
+	maps.DeleteFunc(m.files, func(p string, _ []byte) bool { return within(src, p) })
+	maps.DeleteFunc(m.dirs, func(d string, _ bool) bool { return within(src, d) })
+	m.changed(src)
+	return nil
+}
 
+// CopyTree copies every file and directory path under src to dst.
+func (m *Mem) CopyTree(src, dst string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.copyTree("CopyTree", src, dst)
+}
+
+// copyTree is CopyTree for a caller that holds m.mu; op names the operation to
+// fault injection and in errors.
+func (m *Mem) copyTree(op, src, dst string) error {
+	if err := m.checkFault(op, src); err != nil {
+		return err
+	}
 	src, dst = filepath.Clean(src), filepath.Clean(dst)
 	if !m.dirs[src] {
 		return fmt.Errorf("%w: %s", os.ErrNotExist, src)
 	}
 	if _, isFile := m.files[dst]; isFile || m.dirs[dst] {
-		return fmt.Errorf("vfs.Mem.MoveTree: destination already exists: %s", dst)
+		return fmt.Errorf("vfs.Mem.%s: destination already exists: %s", op, dst)
 	}
 	if err := m.requireParentDir(dst, "destination parent directory"); err != nil {
 		return err
 	}
-
-	// Collect before mutating: rewriting the maps while ranging over them would
+	// Collect before mutating: adding to the maps while ranging over them would
 	// make the visit order decide the result.
-	prefix := src + string(filepath.Separator)
-	movedFiles := make(map[string][]byte)
-	var oldFiles []string
-	for p, data := range m.files {
-		if strings.HasPrefix(p, prefix) {
-			movedFiles[dst+strings.TrimPrefix(p, src)] = data
-			oldFiles = append(oldFiles, p)
+	files, dirs := maps.Clone(m.files), maps.Clone(m.dirs)
+	for p, data := range files {
+		if within(src, p) {
+			m.files[dst+strings.TrimPrefix(p, src)] = bytes.Clone(data)
 		}
 	}
-	var oldDirs []string
-	for d := range m.dirs {
-		if d == src || strings.HasPrefix(d, prefix) {
-			oldDirs = append(oldDirs, d)
+	for d := range dirs {
+		if within(src, d) {
+			m.dirs[dst+strings.TrimPrefix(d, src)] = true
 		}
-	}
-
-	for _, p := range oldFiles {
-		delete(m.files, p)
-	}
-	for _, d := range oldDirs {
-		delete(m.dirs, d)
-		m.dirs[dst+strings.TrimPrefix(d, src)] = true
-	}
-	for p, data := range movedFiles {
-		m.files[p] = data
 	}
 	m.ensureDir(dst)
-	m.changed(src)
 	m.changed(dst)
 	return nil
+}
+
+// within reports whether path is dir or lies under it.
+func within(dir, path string) bool {
+	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
 // MkdirAll records dir and all its ancestors as known directories. On Mem this
@@ -506,6 +516,17 @@ func (m *Mem) TryLock(path string) (func() error, bool, error) {
 		return nil, false, nil
 	}
 	return func() error { lmu.Unlock(); return nil }, true, nil
+}
+
+// LockDir is Lock on the file name in dir. Mem moves no lock with a directory,
+// so ErrDirMoved comes from the real filesystem only.
+func (m *Mem) LockDir(dir, name string) (func() error, error) {
+	return m.Lock(filepath.Join(dir, name))
+}
+
+// TryLockDir is TryLock on the file name in dir.
+func (m *Mem) TryLockDir(dir, name string) (func() error, bool, error) {
+	return m.TryLock(filepath.Join(dir, name))
 }
 
 // lockMutex returns the in-process mutex for path, after the fault and

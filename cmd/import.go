@@ -19,7 +19,9 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -175,8 +177,12 @@ emitted per record.`,
 		}
 
 		var e importEnvelope
-		if err := json.Unmarshal(data, &e); err != nil {
+		dec := envelopeDecoder(data)
+		if err := dec.Decode(&e); err != nil {
 			return fmt.Errorf("parse import envelope: %w", err)
+		}
+		if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+			return errors.New("the input holds more than one envelope; import a stream with --batch")
 		}
 		in, err := e.toInput()
 		if err != nil {
@@ -202,20 +208,40 @@ emitted per record.`,
 	},
 }
 
-// runImportBatch imports a stream of envelopes best-effort: a record that fails
-// to validate/import is reported with its error and the rest continue. The
-// source-ID → taskmgr-ID map is always printed (JSON); a non-zero exit signals
-// that at least one record failed.
-func runImportBatch(s *tasks.Store, data []byte) error {
+// envelopeDecoder reads envelopes from data and refuses a key the envelope does
+// not have: a misspelt edge or timestamp would otherwise be dropped, and the
+// issue imported without it.
+func envelopeDecoder(data []byte) *json.Decoder {
 	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	return dec
+}
+
+// runImportBatch imports a stream of envelopes best-effort: a record that fails
+// to decode/validate/import is reported with its error and the rest continue.
+// Only input that is not JSON ends the stream, because no next record can be
+// found after it. The source-ID → taskmgr-ID map is always printed (JSON); a
+// non-zero exit signals that at least one record failed.
+func runImportBatch(s *tasks.Store, data []byte) error {
+	dec := envelopeDecoder(data)
 	results := []importResult{}
 	failures := 0
-	for dec.More() {
+	var broken error
+	for {
 		var e importEnvelope
-		if err := dec.Decode(&e); err != nil {
-			return fmt.Errorf("parse import stream: %w", err)
+		err := dec.Decode(&e)
+		if errors.Is(err, io.EOF) {
+			break
 		}
-		in, err := e.toInput()
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) || errors.Is(err, io.ErrUnexpectedEOF) {
+			broken = fmt.Errorf("parse import stream after record %d: %w; nothing after it was read", len(results), err)
+			break
+		}
+		var in tasks.ImportInput
+		if err == nil {
+			in, err = e.toInput()
+		}
 		if err == nil {
 			in.RunHooks = importFlags.runHooks
 			var res *tasks.MutationResult
@@ -238,9 +264,9 @@ func runImportBatch(s *tasks.Store, data []byte) error {
 		return err
 	}
 	if failures > 0 {
-		return fmt.Errorf("import: %d of %d records failed", failures, len(results))
+		return errors.Join(fmt.Errorf("import: %d of %d records failed", failures, len(results)), broken)
 	}
-	return nil
+	return broken
 }
 
 func init() {

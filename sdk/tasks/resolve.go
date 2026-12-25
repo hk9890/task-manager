@@ -147,9 +147,13 @@ func DerivePrefix(path string) string {
 	return base
 }
 
-// expandHome replaces a leading "~" (alone or "~/...") with home. Other paths
-// are returned unchanged. Pure: no environment access.
+// expandHome replaces a leading "~" (alone or "~/...") with home, the user's home
+// directory. Other paths, and every path when home is "", are returned
+// unchanged. Pure: no environment access.
 func expandHome(path, home string) string {
+	if home == "" {
+		return path
+	}
 	if path == "~" {
 		return home
 	}

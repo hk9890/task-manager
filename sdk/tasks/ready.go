@@ -20,7 +20,7 @@
 // and a caller-supplied predicate for "is this ID closed?". Nothing in this file
 // touches the filesystem, directly or through a *Store, which is what lets the
 // rules be unit-tested at L1 with no store at all. The methods that fetch the
-// index and answer that predicate live in list.go, the imperative shell.
+// index and answer that predicate live in store.go, the imperative shell.
 //
 // The boundary is enforced by TestImportBoundary_PureCoreNoSeams, which fails a
 // pure-core file that imports any of the three seams OR declares a method on
@@ -34,6 +34,9 @@ import (
 	"strings"
 )
 
+// closedStat reports whether the closed/ partition holds the issue id.
+type closedStat func(id string) (bool, error)
+
 // openBlockers returns the IDs of an issue's blockers that are not yet closed.
 //
 // A blocker present in the hot index (idx) is open if its status is not closed.
@@ -43,12 +46,16 @@ import (
 // inconsistency (dangling refs are rejected at write time by checkRefsWith and
 // should not arise during ordinary ready/blocked computation). This satisfies
 // TASK-STORAGE-SPEC §9: "A blocker that exists in closed/ counts as resolved."
-func openBlockers(idx map[string]*Issue, closedStat func(id string) bool, iss *Issue) []string {
+func openBlockers(idx map[string]*Issue, isInClosed closedStat, iss *Issue) ([]string, error) {
 	var open []string
 	for _, b := range iss.BlockedBy {
 		blk, ok := idx[b]
 		if !ok {
-			if !closedStat(b) {
+			closed, err := isInClosed(b)
+			if err != nil {
+				return nil, err
+			}
+			if !closed {
 				// Dangling: not in hot, not in closed. Per spec this should have
 				// been caught at write time; treat as unresolved to surface the
 				// inconsistency rather than silently marking the issue as ready.
@@ -61,7 +68,7 @@ func openBlockers(idx map[string]*Issue, closedStat func(id string) bool, iss *I
 			open = append(open, b)
 		}
 	}
-	return open
+	return open, nil
 }
 
 // isReady reports whether iss is available to work on: open work with no open
@@ -119,77 +126,43 @@ func findParentCycle(idx map[string]*Issue, start string) string {
 	return ""
 }
 
-// findCycle returns a human-readable cycle path if following BlockedBy edges
-// from start leads back into the current traversal, or "" if acyclic.
+// findCycle returns the path of BlockedBy edges that leads from start back to
+// start, or "" when there is none. A cycle that start only leads to is not
+// start's: it was there before, and must not refuse a new edge to it.
 //
-// Implementation: iterative 3-color DFS using an explicit frame stack to avoid
-// stack overflow on deep dependency chains. Each frame records the node being
-// visited and the index of the next blocker edge to process, faithfully
-// simulating the original recursive descent without goroutine-stack recursion.
+// The depth-first search keeps its own stack, because a deep dependency chain
+// would overflow a recursive one. The search visits each issue once: when the
+// first visit found no way back to start, a second finds none either.
 func findCycle(idx map[string]*Issue, start string) string {
-	const (
-		white = 0
-		gray  = 1
-		black = 2
-	)
-
-	// dfsFrame holds the state for one DFS call.
-	type dfsFrame struct {
-		id      string
-		edgeIdx int // index into idx[id].BlockedBy; next edge to process
-	}
-
-	color := map[string]int{}
-	// path mirrors the "stack" in the original recursive version: it holds the
-	// sequence of gray nodes on the current DFS path.
-	var path []string
-
 	if _, ok := idx[start]; !ok {
 		return ""
 	}
-
-	worklist := []dfsFrame{{id: start, edgeIdx: 0}}
-	color[start] = gray
-	path = append(path, start)
-
-	for len(worklist) > 0 {
-		top := &worklist[len(worklist)-1]
-		iss := idx[top.id]
-
-		if top.edgeIdx < len(iss.BlockedBy) {
-			b := iss.BlockedBy[top.edgeIdx]
-			top.edgeIdx++
-
-			switch color[b] {
-			case gray:
-				// Back-edge found: reconstruct the cycle path from b onward.
-				for i, s := range path {
-					if s == b {
-						cycle := append(append([]string{}, path[i:]...), b)
-						return strings.Join(cycle, " -> ")
-					}
-				}
-				// b is gray but not in path (should not happen in a well-formed
-				// graph, but be defensive).
-				return strings.Join([]string{b, b}, " -> ")
-			case white:
-				if _, ok := idx[b]; ok {
-					color[b] = gray
-					path = append(path, b)
-					worklist = append(worklist, dfsFrame{id: b, edgeIdx: 0})
-				}
-				// If b is not in idx, skip (same as the recursive version's
-				// early return nil when iss is absent).
+	type frame struct {
+		id   string
+		next int // index into idx[id].BlockedBy of the next edge to follow
+	}
+	stack := []frame{{id: start}}
+	seen := map[string]bool{start: true}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
+		if top.next == len(idx[top.id].BlockedBy) {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		b := idx[top.id].BlockedBy[top.next]
+		top.next++
+		if b == start {
+			path := make([]string, 0, len(stack)+1)
+			for _, f := range stack {
+				path = append(path, f.id)
 			}
-			// black: already fully explored, skip.
-		} else {
-			// All edges from top.id have been processed — pop the frame.
-			worklist = worklist[:len(worklist)-1]
-			path = path[:len(path)-1]
-			color[top.id] = black
+			return strings.Join(append(path, start), " -> ")
+		}
+		if _, ok := idx[b]; ok && !seen[b] {
+			seen[b] = true
+			stack = append(stack, frame{id: b})
 		}
 	}
-
 	return ""
 }
 

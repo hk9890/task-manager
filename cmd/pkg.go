@@ -143,6 +143,9 @@ func addPackage(ref tasks.PackageRef, global bool) error {
 	}
 
 	if err := t.update(func(t *configTarget) error {
+		if err := t.useError(); err != nil {
+			return err
+		}
 		for _, cur := range t.use() {
 			if sameRefTarget(cur, ref) {
 				return fmt.Errorf("package %s is already in %s", refLabel(ref), t.path)
@@ -237,6 +240,9 @@ func removePackage(ref tasks.PackageRef, global bool) error {
 
 	var removed tasks.PackageRef
 	if err := t.update(func(t *configTarget) error {
+		if err := t.useError(); err != nil {
+			return err
+		}
 		cur := t.use()
 		next := make([]tasks.PackageRef, 0, len(cur))
 		found := false

@@ -44,6 +44,18 @@ misfired `mv`. If the store is really gone, drop its entry from
 `<central_root>/mapping.yaml` (default `~/.taskmgr/mapping.yaml`) by hand; leaving it
 there keeps the entry claiming its project.
 
+## `central_root "~/…" is …, which holds no stores`
+
+Your `central_root` starts with `~`. Versions up to v0.18 read that as `~/.taskmgr`, so your
+stores are below it. Run the `config set` the message prints to keep them there, or move
+`mapping.yaml` and `stores/` to the new place it names. Do not run `taskmgr init`: it would start an empty store.
+
+## `the move of this project's store to central store "<name>" was interrupted`
+
+`taskmgr store move --central` was killed while it moved the store to another filesystem.
+Nothing is lost: the message names two whole copies. Rename `.tasks.moved` back to `.tasks`,
+delete the `.incoming-<name>` directory the message names, and run the move again.
+
 ## `central store "<name>" is not a finished store … (no config.yaml)`
 
 The store directory is there but its `config.yaml` is not, so it is not something
@@ -110,6 +122,9 @@ will not load — it is not installed, holds no `taskmgr-package.yaml`, or an en
 is malformed. `taskmgr package list` names it and says which. Reads keep working, so you
 can still `list` and `show` while you fix it. If the failure follows you into *other*
 projects too, the entry is in your own `~/.taskmgr/config.yaml`, not the project's.
+
+A git merge can leave a config file with two `use:` keys, which also stops every write.
+`package rm` cannot edit such a file: open it and put all entries under one `use:` key.
 
 If a write simply hangs, a pre-hook is running and holding the store lock. It is bounded by
 `hook_timeout` ([Hooks](hooks.md#rules-worth-knowing-before-you-write-one)).

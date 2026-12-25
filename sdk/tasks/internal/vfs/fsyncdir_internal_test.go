@@ -134,6 +134,24 @@ func TestOsFS_Rename_SyncsTheDestinationDir(t *testing.T) {
 	}
 }
 
+// The copy of a store is the only one once its source is retired.
+func TestOsFS_CopyTree_SyncsTheParentDir(t *testing.T) {
+	base := t.TempDir()
+	src, dst := filepath.Join(base, "src"), filepath.Join(base, "to", "dst")
+	for _, dir := range []string{src, filepath.Dir(dst)} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := recordFsync(t)
+	if err := NewOS().CopyTree(src, dst); err != nil {
+		t.Fatalf("CopyTree: %v", err)
+	}
+	if !contains(*seen, filepath.Dir(dst)) {
+		t.Errorf("CopyTree synced %v, want the parent %s", *seen, filepath.Dir(dst))
+	}
+}
+
 // A directory fsync that fails means the write is not durable. Reporting success
 // there would be the worst outcome available: the caller believes a body landed
 // that a crash can still take away.

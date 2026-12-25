@@ -141,8 +141,9 @@ func TestPublishGitSettings_AbortAStalledHTTPTransfer(t *testing.T) {
 // until it times out, and the system attributes file is out of
 // core.attributesFile's reach.
 func TestPublishEnv_FixesTheIdentityAndTurnsOffPromptsAndSystemAttributes(t *testing.T) {
-	env := publishEnv("laptop")
+	env := publishEnv("laptop", "/home/stores/.git")
 	for _, want := range []string{
+		"GIT_DIR=/home/stores/.git",
 		"GIT_AUTHOR_NAME=taskmgr", "GIT_AUTHOR_EMAIL=laptop@taskmgr.invalid",
 		"GIT_COMMITTER_NAME=taskmgr", "GIT_COMMITTER_EMAIL=laptop@taskmgr.invalid",
 		"GIT_TERMINAL_PROMPT=0", "GIT_ATTR_NOSYSTEM=1",
@@ -154,6 +155,23 @@ func TestPublishEnv_FixesTheIdentityAndTurnsOffPromptsAndSystemAttributes(t *tes
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "GIT_SSH") {
 			t.Errorf("publishEnv %q sets %s, which would replace the user's ssh setup", env, kv)
+		}
+	}
+}
+
+func TestUnpublishable_FindsReferencesButNotPackageLinks(t *testing.T) {
+	entry := func(mode, path string) string { return mode + " " + strings.Repeat("0", 40) + " 0\t" + path + "\x00" }
+	for _, tc := range []struct{ name, listing, want string }{
+		{"files", entry("100644", "demo/a.md") + entry("100755", "demo/packages/p/run"), ""},
+		{"store", entry(gitlinkMode, "demo"), "demo"},
+		{"linked partition", entry("100644", "demo/a.md") + entry(symlinkMode, "demo/closed"), "demo/closed"},
+		{"linked packages directory", entry(symlinkMode, "demo/packages"), "demo/packages"},
+		{"link in a package", entry(symlinkMode, "demo/packages/p/run"), ""},
+		{"package with its own repository", entry(gitlinkMode, "demo/packages/p"), "demo/packages/p"},
+		{"empty index", "", ""},
+	} {
+		if got, _, ok := unpublishable(tc.listing); got != tc.want || ok != (tc.want != "") {
+			t.Errorf("%s: unpublishable = %q, %v; want %q", tc.name, got, ok, tc.want)
 		}
 	}
 }

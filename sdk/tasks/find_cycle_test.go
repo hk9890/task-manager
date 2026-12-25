@@ -100,6 +100,28 @@ func TestFindCycle_TwoNodeCycle(t *testing.T) {
 	}
 }
 
+func TestFindCycle_CycleOfOthers_IsNotReported(t *testing.T) {
+	idx := map[string]*Issue{
+		"new": {ID: "new", BlockedBy: []string{"a"}},
+		"a":   {ID: "a", BlockedBy: []string{"b"}},
+		"b":   {ID: "b", BlockedBy: []string{"a"}},
+	}
+	if got := findCycle(idx, "new"); got != "" {
+		t.Errorf("findCycle = %q, want none: new is not on the cycle", got)
+	}
+}
+
+func TestFindCycle_BehindACycleOfOthers_IsFound(t *testing.T) {
+	idx := map[string]*Issue{
+		"s": {ID: "s", BlockedBy: []string{"a"}},
+		"a": {ID: "a", BlockedBy: []string{"b"}},
+		"b": {ID: "b", BlockedBy: []string{"a", "s"}},
+	}
+	if got, want := findCycle(idx, "s"), "s -> a -> b -> s"; got != want {
+		t.Errorf("findCycle = %q, want %q", got, want)
+	}
+}
+
 // TestFindCycle_ThreeNodeCycle detects a -> b -> c -> a (the original regression case).
 func TestFindCycle_ThreeNodeCycle(t *testing.T) {
 	idx := map[string]*Issue{

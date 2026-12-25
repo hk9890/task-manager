@@ -1,4 +1,4 @@
-# GoReleaser — build the taskmgr CLI for every platform and publish a (draft)
+# GoReleaser — build the taskmgr CLI for every supported platform and publish a (draft)
 # GitHub release. Driven on a `v*` tag by .github/workflows/release.yml.
 #
 # Validate locally without publishing:
@@ -29,10 +29,11 @@ builds:
       - -X github.com/hk9890/task-manager/cmd.Version={{ .Tag }}
       - -X github.com/hk9890/task-manager/cmd.Commit={{ .ShortCommit }}
       - -X github.com/hk9890/task-manager/cmd.Date={{ .Date }}
+    # No windows: the store's file lock and the process runner are unix-only, so
+    # a Windows binary fails every write.
     goos:
       - linux
       - darwin
-      - windows
     goarch:
       - amd64
       - arm64
@@ -44,10 +45,6 @@ archives:
     name_template: "taskmgr_{{ .Tag }}_{{ .Os }}_{{ .Arch }}"
     formats:
       - tar.gz
-    format_overrides:
-      - goos: windows
-        formats:
-          - zip
     files:
       - LICENSE
       - NOTICE

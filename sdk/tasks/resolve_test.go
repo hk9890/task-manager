@@ -236,6 +236,201 @@ func TestResolve_DanglingSkipped(t *testing.T) {
 	}
 }
 
+func TestResolve_TildeIsTheUsersHome(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "~/dev/proj", Store: "proj"})
+	makeStore(t, m, testHome+"/dev/proj", storeDirFor("proj"), "prj")
+	if err := m.WriteAtomic(filepath.Join(testCentral, globalConfigName), []byte("central_root: ~/.taskmgr\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, vars := range map[string]map[string]string{"default home": nil, "TASKMGR_HOME": {"TASKMGR_HOME": testCentral}} {
+		_, info, err := resolveWith(ResolveOptions{WorkDir: testHome + "/dev/proj/sub"}, m, fakeEnv(vars), nil)
+		if err != nil || info.StorePath != storeDirFor("proj") || info.ProjectPath != testHome+"/dev/proj" {
+			t.Errorf("%s: resolve = %+v, %v; want the store of ~/dev/proj", name, info, err)
+		}
+	}
+}
+
+// movingFS finishes a rename of the store old to new when resolution waits for
+// the central-root lock, as the process that holds the lock would.
+type movingFS struct {
+	*vfs.Mem
+	finish func()
+}
+
+func (f movingFS) TryLock(path string) (func() error, bool, error) {
+	f.finish()
+	return f.Mem.TryLock(path)
+}
+
+func TestResolve_StoreBeingRenamed_WaitsInsteadOfTakingTheAncestor(t *testing.T) {
+	m := vfs.NewMem()
+	outer := registryEntry{Path: "/w", Store: "mono"}
+	writeRegistry(t, m, testCentral, outer, registryEntry{Path: "/w/app", Store: "app"})
+	makeStore(t, m, "/w", storeDirFor("mono"), "mon")
+	makeStore(t, m, "/w/app", storeDirFor("app2"), "app")
+	fs := movingFS{Mem: m, finish: func() {
+		writeRegistry(t, m, testCentral, outer, registryEntry{Path: "/w/app", Store: "app2"})
+	}}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, fs, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("app2") {
+		t.Errorf("resolve during a rename = %+v, %v; want the store under its new name", info, err)
+	}
+}
+
+// The store that is being moved can be the only one that covers the directory,
+// can be named, and can be on its way from the project to the central root.
+func TestResolve_StoreBeingMoved_WaitsWhereNothingElseAnswers(t *testing.T) {
+	for name, opts := range map[string]ResolveOptions{"directory": {WorkDir: "/w/app"}, "store name": {StoreName: "app"}} {
+		m := vfs.NewMem()
+		writeRegistry(t, m, testCentral, registryEntry{Path: "/w/app", Store: "app"})
+		fs := movingFS{Mem: m, finish: func() { makeStore(t, m, "/w/app", storeDirFor("app"), "app") }}
+		_, info, err := resolveWith(opts, fs, fakeEnv(nil), nil)
+		if err != nil || info.StorePath != storeDirFor("app") {
+			t.Errorf("resolve by %s during a move = %+v, %v; want the store", name, info, err)
+		}
+	}
+}
+
+// leavingFS moves the store dir away between the check that finds it and the
+// read of its config.
+type leavingFS struct {
+	movingFS
+	dir   string
+	leave func()
+	left  *bool
+}
+
+func (f leavingFS) ReadFile(name string) ([]byte, error) {
+	if !*f.left && name == filepath.Join(f.dir, ConfigFileName) {
+		*f.left = true
+		f.leave()
+	}
+	return f.movingFS.ReadFile(name)
+}
+
+func TestResolve_StoreLeavesDuringTheOpen_ResolvesAgain(t *testing.T) {
+	for name, dir := range map[string]string{"central": storeDirFor("app"), "local": "/w/app/.tasks"} {
+		m := vfs.NewMem()
+		moved := registryEntry{Path: "/w/app", Store: "app2"}
+		writeRegistry(t, m, testCentral, registryEntry{Path: "/w/app", Store: "app"})
+		makeStore(t, m, "/w/app", dir, "app")
+		if err := m.MkdirAll(filepath.Join(testCentral, storesSubdir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fs := leavingFS{
+			movingFS: movingFS{Mem: m, finish: func() { writeRegistry(t, m, testCentral, moved) }},
+			dir:      dir,
+			left:     new(bool),
+			leave: func() {
+				if err := m.MoveTree(dir, storeDirFor("app2")); err != nil {
+					t.Fatal(err)
+				}
+			},
+		}
+		_, info, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, fs, fakeEnv(nil), nil)
+		if err != nil || info.StorePath != storeDirFor("app2") {
+			t.Errorf("%s: resolve = %+v, %v; want the store at its new place", name, info, err)
+		}
+	}
+}
+
+// The holder of the central-root lock can wait for a store whose hook runs this
+// very command, so the wait has an end.
+func TestResolve_CentralLockHeldThroughout_GivesUpWithoutAnAnswer(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/w", Store: "mono"}, registryEntry{Path: "/w/app", Store: "gone"})
+	makeStore(t, m, "/w", storeDirFor("mono"), "mon")
+	unlock, err := m.Lock(filepath.Join(testCentral, centralLockName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unlock() }()
+	for name, opts := range map[string]ResolveOptions{"directory": {WorkDir: "/w/app"}, "store name": {StoreName: "gone"}} {
+		if _, info, err := resolveWith(opts, m, fakeEnv(nil), nil); !errors.Is(err, errCentralStoresBusy) {
+			t.Errorf("resolve by %s = %+v, %v; want errCentralStoresBusy", name, info, err)
+		}
+	}
+}
+
+// busyFS holds the central-root lock for a number of tries, then finishes the
+// move that held it.
+type busyFS struct {
+	*vfs.Mem
+	tries  *int
+	finish func()
+}
+
+func (f busyFS) TryLock(path string) (func() error, bool, error) {
+	if *f.tries--; *f.tries > 0 {
+		return nil, false, nil
+	}
+	f.finish()
+	return f.Mem.TryLock(path)
+}
+
+func TestResolve_StoreBeingMovedForAWhile_WaitsForIt(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/w/app", Store: "app"})
+	tries := 4
+	fs := busyFS{Mem: m, tries: &tries, finish: func() { makeStore(t, m, "/w/app", storeDirFor("app"), "app") }}
+	_, info, err := resolveWith(ResolveOptions{StoreName: "app"}, fs, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("app") {
+		t.Errorf("resolve = %+v, %v; want the store once the move is done", info, err)
+	}
+}
+
+// Versions up to v0.18 read ~ as the taskmgr home, so the stores of a user with
+// such a central_root are there.
+func TestResolve_StoresWhereAnEarlierVersionReadTheTilde_NamesBothPlaces(t *testing.T) {
+	m := vfs.NewMem()
+	old := testCentral + "/tasks"
+	writeRegistry(t, m, old, registryEntry{Path: "/dev/proj", Store: "proj"})
+	if err := m.WriteAtomic(filepath.Join(testCentral, globalConfigName), []byte("central_root: ~/tasks\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, resolveErr := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
+	_, initErr := initCentralWith("/dev/other", "other", "", m, fakeEnv(nil), nil)
+	if check, err := checkPublishWith(m, fakeEnv(nil)); err != nil || check != (PublishCheck{}) {
+		t.Errorf("sync check where sync is not set up = %+v, %v; want nothing", check, err)
+	}
+	if err := m.MkdirAll(old+"/stores/.git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, checkErr := checkPublishWith(m, fakeEnv(nil))
+	for name, err := range map[string]error{"resolve": resolveErr, "init": initErr, "sync check": checkErr} {
+		if err == nil || errors.Is(err, ErrNoStore) || !strings.Contains(err.Error(), old) || !strings.Contains(err.Error(), testHome+"/tasks") {
+			t.Errorf("%s = %v, want an error that names both places", name, err)
+		}
+	}
+	writeRegistry(t, m, testHome+"/tasks", registryEntry{Path: "/dev/proj", Store: "proj"})
+	makeStore(t, m, "/dev/proj", testHome+"/tasks/stores/proj", "prj")
+	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil); err != nil {
+		t.Errorf("resolve with the stores at the new place: %v", err)
+	}
+}
+
+func TestResolve_DanglingEntryThatDoesNotDecide_TakesNoLock(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/w", Store: "gone"}, registryEntry{Path: "/w/app", Store: "app"})
+	makeStore(t, m, "/w/app", storeDirFor("app"), "app")
+	fs := movingFS{Mem: m, finish: func() { t.Error("resolution took the central-root lock") }}
+	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, fs, fakeEnv(nil), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitCentral_SecondInit_SaysTheProjectHasAStore(t *testing.T) {
+	m := vfs.NewMem()
+	if _, err := initCentralWith("/dev/proj", "proj", "", m, fakeEnv(nil), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := initCentralWith("/dev/proj", "proj", "", m, fakeEnv(nil), nil)
+	if err == nil || errors.Is(err, ErrStoreExists) || !strings.Contains(err.Error(), "already registered for \"/dev/proj\"") {
+		t.Errorf("second init = %v, want the project named as registered, not its store name as taken", err)
+	}
+}
+
 func TestResolve_NoStore(t *testing.T) {
 	m := vfs.NewMem()
 	_, _, err := resolveWith(ResolveOptions{WorkDir: "/elsewhere"}, m, fakeEnv(nil), nil)
@@ -424,8 +619,8 @@ func TestLoadGlobalConfig_DefaultsAndCustomRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if centralRoot(cfg, testHome) != testHome {
-		t.Errorf("default central root = %q, want %q", centralRoot(cfg, testHome), testHome)
+	if got, err := centralRoot(cfg, fakeEnv(nil), testCentral); err != nil || got != testCentral {
+		t.Errorf("default central root = %q, %v; want %q", got, err, testCentral)
 	}
 	// custom central_root with ~ expansion
 	if err := m.MkdirAll(testHome, 0o755); err != nil {
@@ -438,8 +633,14 @@ func TestLoadGlobalConfig_DefaultsAndCustomRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load custom: %v", err)
 	}
-	if got := centralRoot(cfg, testHome); got != testHome+"/stores-root" {
-		t.Errorf("custom central root = %q", got)
+	if got, err := centralRoot(cfg, fakeEnv(nil), testCentral); err != nil || got != testHome+"/stores-root" {
+		t.Errorf("custom central root = %q, %v; want it under the user's home, not the taskmgr home", got, err)
+	}
+	if got, err := centralRoot(cfg, env.Fake{}, testCentral); err == nil {
+		t.Errorf("central_root %q without a home directory = %q, want an error", cfg.CentralRoot, got)
+	}
+	if got, err := centralRoot(GlobalConfig{CentralRoot: "elsewhere"}, env.Fake{}, testCentral); err != nil || got != testCentral+"/elsewhere" {
+		t.Errorf("relative central root = %q, %v; want it under the taskmgr home", got, err)
 	}
 	// corrupt → error (unterminated flow sequence is invalid YAML)
 	if err := m.WriteAtomic(filepath.Join(testHome, globalConfigName), []byte("version: [1, 2"), 0o644); err != nil {

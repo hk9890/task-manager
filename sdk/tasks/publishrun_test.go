@@ -52,6 +52,8 @@ type fakeGit struct {
 	pushed    string          // refs/remotes/origin/<branch>; "" = never pushed
 	reject    bool            // the remote refuses the push: another writer pushed foreignSHA
 	remoteTip string          // a tip ls-remote reports in place of pushed, and the push fails
+	damaged   bool            // .git exists but git does not accept it; init repairs it
+	index     string          // what ls-files --stage -z prints
 	side      string          // a commit this work tree has, off HEAD's branch
 	fail      map[string]exec.Result
 }
@@ -93,7 +95,9 @@ func (g *fakeGit) run(spec exec.Spec) exec.Result {
 	switch args[0] {
 	case "init":
 		_ = g.m.MkdirAll(filepath.Join(spec.Dir, ".git"), 0o755)
-		g.head = "refs/heads/master"
+		g.head, g.damaged = "refs/heads/master", false
+	case "ls-files":
+		return exec.Allow(g.index)
 	case "symbolic-ref":
 		if args[1] == "HEAD" {
 			g.head = args[2]
@@ -133,6 +137,12 @@ func (g *fakeGit) run(spec exec.Spec) exec.Result {
 			return exec.Deny(1, "")
 		}
 	case "rev-parse":
+		if args[1] == "--git-dir" {
+			if g.damaged {
+				return exec.Deny(128, "fatal: not a git repository")
+			}
+			return exec.Allow(".git\n")
+		}
 		switch ref := args[3]; {
 		case strings.HasSuffix(ref, "^{commit}"):
 			if c := strings.TrimSuffix(ref, "^{commit}"); !g.onHEAD(c) && c != g.side {
@@ -223,6 +233,10 @@ func (l lockLog) TryLock(path string) (func() error, bool, error) {
 	return l.logged(name, unlock), true, nil
 }
 
+func (l lockLog) TryLockDir(dir, name string) (func() error, bool, error) {
+	return l.TryLock(filepath.Join(dir, name))
+}
+
 // publishFixture registers two central stores, out of name order, on a Mem
 // whose machine is "laptop" by hostname, and returns the publish seams with a
 // fakeGit over them. initialized makes the stores directory an initialized
@@ -274,8 +288,8 @@ func TestPublish_RunsGitInTheStoresWithTheFixedIdentityAndSettings(t *testing.T)
 		if c.Dir != publishStores {
 			t.Errorf("git %q ran in %q, want %s", c.Argv, c.Dir, publishStores)
 		}
-		if !slices.Equal(c.Env, publishEnv("laptop")) {
-			t.Errorf("git %q env = %q, want the laptop identity, no prompt and no system attributes", c.Argv, c.Env)
+		if !slices.Equal(c.Env, publishEnv("laptop", publishStores+"/.git")) {
+			t.Errorf("git %q env = %q, want the stores repository, the laptop identity, no prompt and no system attributes", c.Argv, c.Env)
 		}
 		for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"} {
 			if !slices.Contains(c.Unset, name) {
@@ -776,6 +790,53 @@ func TestInitPublish_RepointsAnUnbornHead(t *testing.T) {
 	}
 	if g.head != "refs/heads/machine/laptop" {
 		t.Errorf("HEAD = %q, want refs/heads/machine/laptop", g.head)
+	}
+}
+
+func TestInitPublish_DamagedRepository_IsInitializedAgain(t *testing.T) {
+	fs, e, runner, g := publishFixture(t, false)
+	if err := fs.MkdirAll(filepath.Join(publishStores, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g.damaged = true
+	if _, err := initPublishWith("/remote.git", fs, e, runner); err != nil {
+		t.Fatalf("init over a damaged .git: %v", err)
+	}
+	if got := subcommands(runner.Calls()); !slices.Contains(got, "init --quiet") {
+		t.Errorf("git calls = %q, want git init to repair the repository", got)
+	}
+}
+
+func TestInitPublish_RepositoryGitInitDoesNotRepair_IsRefused(t *testing.T) {
+	fs, e, runner, g := publishFixture(t, true)
+	g.fail = map[string]exec.Result{"rev-parse": exec.Deny(128, "fatal: not a git repository")}
+	if _, err := initPublishWith("/remote.git", fs, e, runner); err == nil || !strings.Contains(err.Error(), "/home/stores/.git is damaged") {
+		t.Errorf("err = %v, want the damaged repository named", err)
+	}
+}
+
+func TestInitPublish_GitMissingOverARepository_IsReported(t *testing.T) {
+	fs, e, runner, g := publishFixture(t, true)
+	g.fail = map[string]exec.Result{"rev-parse": {Category: exec.SpawnError, NotFound: true, Err: errors.New("not found")}}
+	if _, err := initPublishWith("/remote.git", fs, e, runner); !errors.Is(err, ErrGitMissing) {
+		t.Fatalf("init without git: %v, want ErrGitMissing", err)
+	}
+}
+
+func TestPublish_StoreGitWouldNotPublish_RefusesBeforeTheCommit(t *testing.T) {
+	for mode, fix := range map[string]string{
+		gitlinkMode: "git -C /home/stores rm --cached -f beta",
+		symlinkMode: "replace it with what it points to",
+	} {
+		fs, e, runner, g := publishFixture(t, true)
+		g.index = "100644 " + sha(1) + " 0\t.gitignore\x00" + mode + " " + sha(2) + " 0\tbeta\x00"
+		_, err := publishWith(fs, e, runner)
+		if err == nil || !strings.Contains(err.Error(), "/home/stores/beta") || !strings.Contains(err.Error(), fix) {
+			t.Errorf("mode %s: err = %v, want the store and %q named", mode, err, fix)
+		}
+		if g.commits != 0 {
+			t.Errorf("mode %s: the publish committed", mode)
+		}
 	}
 }
 

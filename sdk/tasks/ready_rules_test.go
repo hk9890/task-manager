@@ -29,12 +29,12 @@ import (
 )
 
 // closedSet returns a closedStat predicate over a fixed set of IDs.
-func closedSet(ids ...string) func(string) bool {
+func closedSet(ids ...string) closedStat {
 	set := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		set[id] = true
 	}
-	return func(id string) bool { return set[id] }
+	return func(id string) (bool, error) { return set[id], nil }
 }
 
 func TestOpenBlockers_ClassifiesEachBlocker(t *testing.T) {
@@ -47,7 +47,10 @@ func TestOpenBlockers_ClassifiesEachBlocker(t *testing.T) {
 	}
 	subject := &Issue{ID: "agt-0001", BlockedBy: []string{"agt-0002", "agt-0003", "agt-0004", "agt-0009"}}
 
-	got := openBlockers(idx, closedSet("agt-0004"), subject)
+	got, err := openBlockers(idx, closedSet("agt-0004"), subject)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// TASK-STORAGE-SPEC §9: a blocker in closed/ counts as resolved. A dangling
 	// ref stays unresolved so the inconsistency surfaces rather than silently
@@ -64,8 +67,8 @@ func TestOpenBlockers_ClassifiesEachBlocker(t *testing.T) {
 }
 
 func TestOpenBlockers_NoBlockersIsEmpty(t *testing.T) {
-	if got := openBlockers(map[string]*Issue{}, closedSet(), &Issue{ID: "agt-0001"}); len(got) != 0 {
-		t.Errorf("openBlockers = %v, want empty", got)
+	if got, err := openBlockers(map[string]*Issue{}, closedSet(), &Issue{ID: "agt-0001"}); err != nil || len(got) != 0 {
+		t.Errorf("openBlockers = %v, %v; want empty", got, err)
 	}
 }
 

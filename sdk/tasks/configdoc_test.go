@@ -67,6 +67,33 @@ hook_timeout: 5m
 	}
 }
 
+// yaml.v3 puts a comment that a blank line separates from every key on the
+// document, and gives a file of comments no document at all.
+func TestApplyToDoc_KeepsCommentsThatBelongToNoKey(t *testing.T) {
+	for name, tc := range map[string]struct{ old, want string }{
+		"header and trailer": {
+			"# Team rules\n# do not change\n\nprefix: proj\nhook_timeout: 5m\n\n# a last note\n",
+			"# Team rules\n# do not change\n\nprefix: proj\nhook_timeout: 10m\n\n# a last note\n",
+		},
+		"comments only":        {"# prefix: x\n\n# hook_timeout: 1s\n", "# prefix: x\n\n# hook_timeout: 1s\nprefix: proj\nhook_timeout: 10m\n"},
+		"no final line feed":   {"# note", "# note\nprefix: proj\nhook_timeout: 10m\n"},
+		"a file with no bytes": {"", "prefix: proj\nhook_timeout: 10m\n"},
+	} {
+		got, err := applyConfigToDoc([]byte(tc.old), Config{Prefix: "proj", HookTimeout: "10m"})
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%s: got %v\n%s\nwant\n%s", name, err, got, tc.want)
+		}
+		again, err := applyConfigToDoc(got, Config{Prefix: "proj", HookTimeout: "10m"})
+		if err != nil || string(again) != string(got) {
+			t.Errorf("%s: a second write changed the file (%v):\n%s", name, err, again)
+		}
+	}
+	got, err := applyGlobalConfigToDoc([]byte("# central_root: ~/x\n"), GlobalConfig{Version: 1, MachineID: "desk"})
+	if want := "# central_root: ~/x\nversion: 1\nmachine_id: desk\n"; err != nil || string(got) != want {
+		t.Errorf("per-user file: got %v\n%s\nwant\n%s", err, got, want)
+	}
+}
+
 // TestApplyConfigToDoc_KeepsUnknownKeysInsideAnUntouchedUseEntry covers the same
 // promise one level down (HOOK-SPEC §3.4): adding a package must not strip a key
 // a newer taskmgr wrote on a different one.

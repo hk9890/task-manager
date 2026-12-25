@@ -46,7 +46,9 @@ type FS interface {
 	WriteAtomic(name string, data []byte, perm os.FileMode) error
 
 	// Append opens name (creating it if necessary) with O_APPEND and writes
-	// data, then fsyncs. Used for the immutable comment sidecar.
+	// data, then fsyncs. When the file does not end in a line feed, one is
+	// written first, so data always starts a line. A write that fails leaves the
+	// file as it was. Used for the immutable comment sidecar.
 	Append(name string, data []byte, perm os.FileMode) error
 
 	// WriteInPlace replaces the content of name, creating it if necessary, by
@@ -58,19 +60,18 @@ type FS interface {
 	// Rename atomically renames (moves) oldpath to newpath.
 	Rename(oldpath, newpath string) error
 
-	// MoveTree moves the directory tree at src to dst. dst must not exist and
-	// its parent must. It renames when src and dst share a filesystem — atomic,
-	// nothing observable in between — and falls back to a recursive copy plus
-	// removal of src when they do not (EXDEV). Only directories and regular
-	// files are copied; any other file type is an error rather than a silent
-	// omission, and permissions are reproduced exactly.
-	//
-	// The fallback is NOT atomic, and its two halves fail differently. If the
-	// copy fails, src is untouched and the partial copy is left at dst for the
-	// caller to inspect. If the copy succeeds but removing src does not, a
-	// complete tree exists at dst while src is left **partly removed** — the
-	// error says so, but the caller cannot treat src as intact.
+	// MoveTree atomically renames the directory tree at src to dst. dst must not
+	// exist and its parent must. When src and dst are on different filesystems
+	// it moves nothing and returns an error that is ErrCrossDevice; the caller
+	// then combines CopyTree with a rename of its own on each side.
 	MoveTree(src, dst string) error
+
+	// CopyTree copies the directory tree at src to dst, durably. dst must not
+	// exist and its parent must. Only directories and regular files are copied;
+	// any other file type is an error rather than a silent omission, and
+	// permissions are reproduced exactly. src is never changed. A copy that
+	// fails leaves what it wrote at dst.
+	CopyTree(src, dst string) error
 
 	// MkdirAll creates dir and any necessary parents with the given perm.
 	MkdirAll(dir string, perm os.FileMode) error
@@ -98,6 +99,18 @@ type FS interface {
 	// platform contract is Lock's.
 	TryLock(path string) (unlock func() error, ok bool, err error)
 
+	// LockDir is Lock for the directory dir and the file name inside it, both
+	// held as one lock. The lock on the directory survives the deletion of the
+	// file, which a clean-up of untracked files does, and moves with the
+	// directory. The lock on the file keeps out a holder that knows only the
+	// file; it is also the whole lock where the filesystem cannot lock a
+	// directory. When dir was moved or removed during the wait, LockDir holds
+	// nothing and returns ErrDirMoved.
+	LockDir(dir, name string) (unlock func() error, err error)
+
+	// TryLockDir is LockDir without the wait, on TryLock's terms.
+	TryLockDir(dir, name string) (unlock func() error, ok bool, err error)
+
 	// Getwd returns the current working directory.
 	Getwd() (string, error)
 
@@ -118,6 +131,12 @@ type FS interface {
 	// appears and cannot be watched.
 	Watch(ctx context.Context, dir string, subdirs []string) (<-chan string, error)
 }
+
+// ErrCrossDevice is a MoveTree between two filesystems, which no rename can do.
+var ErrCrossDevice = errors.New("source and destination are on different filesystems")
+
+// ErrDirMoved is a LockDir whose directory left its path during the wait.
+var ErrDirMoved = errors.New("directory was moved")
 
 // IsNotExist reports whether err represents a "file not found" condition,
 // matching os.ErrNotExist. Callers use this instead of os.IsNotExist so that

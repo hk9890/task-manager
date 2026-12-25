@@ -211,15 +211,17 @@ raised as a parse error:
 | The file says | What happens |
 |---|---|
 | `use:` with a value that is not a list (`use: doc-policy`) | Every mutation fails, naming the file and the list form. The key is left untouched by any write. |
+| `use:` more than once, as a merge of two branches can leave it | Every mutation fails, naming the file. Neither list is read: one alone would drop the gates of the other. The keys are left untouched by any write. |
 | `hooks:` (the withdrawn inline block) | Every mutation fails, naming the file and pointing at `taskmgr package add`. |
 | a `use:` entry that is not a mapping (`- doc-policy`), or an empty `-` | Every mutation fails, naming that entry. Other entries are unaffected, and the entry is written back verbatim. |
 
-Each is listed by `taskmgr package list` — under the key's own name for the first two —
+Each is listed by `taskmgr package list` — under the key's own name for the first three —
 and **no read is affected**. Failing the decode instead would stop `list`, `show`,
 `where` and `package list` alike, which are the commands a reader reaches for precisely
 when writes have stopped, so the recovery path would go down with the fault it exists to
 explain. A `use:` value this build cannot model is also never rewritten: a write aimed at
-some other key leaves the author's line exactly as it stands.
+some other key leaves the author's line exactly as it stands, and a write that adds an
+entry is refused, because there is no list to add it to.
 
 ### 3.5 The chain: two `use:` lists
 
@@ -719,6 +721,12 @@ reason text, in `exit` (`-1` when the hook never exited), and in the log record'
 | Binary missing / not executable (`126`/`127`, spawn failure) | Deny | Warning |
 | `hook_timeout` exceeded (§3.1) | `SIGTERM`, then `SIGKILL` after the grace (§3.1) → Deny | Warning |
 | Killed by a signal | Deny | Warning |
+
+A hook that exits in time keeps its exit code, also when it leaves a background process on
+its stdout or stderr. The engine then waits for that output for up to the grace of §3.1
+after the exit, or without a limit when `hook_timeout` is `0`. Then it closes the output
+and goes on. It sends the process no signal, but a later write of the process to that
+output fails. A hook that starts one redirects its output, so that no write waits.
 
 ### 7.1 Timeout kill and the process group
 

@@ -29,10 +29,13 @@ package cmd_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestL4_ConcurrentProcesses_NoLostUpdate has several taskmgr processes add
@@ -110,5 +113,113 @@ func TestL4_ConcurrentProcesses_NoLostUpdate(t *testing.T) {
 	}
 	if len(seen) != wantLabels {
 		t.Errorf("issue carries %d labels, want %d — a concurrent write was lost", len(seen), wantLabels)
+	}
+}
+
+// slowCreate starts a create whose pre-hook holds the write lock until the
+// returned release runs, and returns once the hook runs. wait returns what the
+// create printed.
+func slowCreate(t *testing.T, root string) (release func(), wait func() string) {
+	t.Helper()
+	started, end := filepath.Join(root, "started"), filepath.Join(root, "end")
+	cmd := exec.Command(taskmgrBin(t), "--dir", root, "create", "--title", "slow")
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForFile(t, started)
+	release = func() {
+		if err := os.WriteFile(end, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	return release, func() string { _ = cmd.Wait(); return out.String() }
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for range 500 {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s did not appear", path)
+}
+
+// slowHook makes the create titled "slow" wait for the file end in the project.
+const slowHook = `hooks:
+  - id: slow
+    event: pre-create
+    when: 'text ~ "slow"'
+    run: ["sh", "-c", "touch started; while [ ! -e end ]; do sleep 0.02; done"]
+`
+
+func initStoreWithSlowHook(t *testing.T) string {
+	t.Helper()
+	root := initStoreWithPackage(t, "cxp", slowHook)
+	if _, stderr, code := taskmgr(t, root, "config", "set", "hook_timeout", "30s"); code != 0 {
+		t.Fatalf("config set: %s", stderr)
+	}
+	return root
+}
+
+// `git clean -fd` deletes .lock, an untracked file, while a writer holds it.
+func TestL4_LockFileDeletedWhileHeld_TheNextWriterStillWaits(t *testing.T) {
+	root := initStoreWithSlowHook(t)
+	release, wait := slowCreate(t, root)
+	if err := os.Remove(filepath.Join(root, ".tasks", ".lock")); err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan string, 1)
+	go func() {
+		out, _ := exec.Command(taskmgrBin(t), "--dir", root, "create", "--title", "second").CombinedOutput()
+		second <- string(out)
+	}()
+	select {
+	case out := <-second:
+		t.Errorf("the second writer did not wait: %s", out)
+	case <-time.After(500 * time.Millisecond):
+	}
+	release()
+	if out := wait(); !strings.Contains(out, "Created") {
+		t.Errorf("first create: %s", out)
+	}
+	if t.Failed() {
+		return
+	}
+	if out := <-second; !strings.Contains(out, "Created") {
+		t.Errorf("second create: %s", out)
+	}
+}
+
+// A write that waits behind a move holds the path of a directory that is gone.
+func TestL4_StoreMovedDuringTheWait_TheWriteSaysSo(t *testing.T) {
+	root := initStoreWithSlowHook(t)
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	release, wait := slowCreate(t, root)
+	run := func(args ...string) <-chan string {
+		done := make(chan string, 1)
+		go func() {
+			out, _ := exec.Command(taskmgrBin(t), append([]string{"--dir", root}, args...)...).CombinedOutput()
+			done <- string(out)
+		}()
+		// Long enough to reach the lock, so that the two queue in this order.
+		time.Sleep(300 * time.Millisecond)
+		return done
+	}
+	moved := run("store", "move", "--central", "--to", "demo")
+	late := run("create", "--title", "late")
+	release()
+	if out := wait(); !strings.Contains(out, "Created") {
+		t.Errorf("first create: %s", out)
+	}
+	if out := <-moved; !strings.Contains(out, "Moved store") {
+		t.Errorf("store move: %s", out)
+	}
+	// flock promises no order: the late create may also get the lock first.
+	if out := <-late; !strings.Contains(out, "store was moved") && !strings.Contains(out, "Created") {
+		t.Errorf("late create: %s; want it filed, or the move named", out)
 	}
 }

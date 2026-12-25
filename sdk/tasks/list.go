@@ -33,23 +33,6 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/query"
 )
 
-// closedStatFn returns a function that checks whether an issue ID exists in the
-// closed/ partition using a cheap vfs.Stat (no parse). The returned function is
-// safe to call multiple times; each call performs one Stat.
-//
-// A value outside the ID grammar is in no partition and is never looked up:
-// joined onto closed/, a stored "../<open-id>" names the open issue's own file,
-// and the blocker would count as resolved while it is open.
-func (s *Store) closedStatFn() func(id string) bool {
-	return func(id string) bool {
-		if !validIssueID(id) {
-			return false
-		}
-		_, err := s.fs.Stat(s.closedFilePath(id))
-		return err == nil
-	}
-}
-
 // Ready returns open issues with no unresolved blockers, ordered by priority
 // (most urgent first) then creation time.
 //
@@ -104,7 +87,10 @@ func (s *Store) Graph() ([]GraphNode, error) {
 	closedStat := s.closedStatFn()
 	nodes := make([]GraphNode, len(all))
 	for i, iss := range all {
-		open := openBlockers(idx, closedStat, iss)
+		open, err := openBlockers(idx, closedStat, iss)
+		if err != nil {
+			return nil, err
+		}
 		n := GraphNode{Issue: iss, Ready: isReady(iss, open), Blocked: isBlocked(iss, open)}
 		if n.Blocked {
 			for _, id := range open {
@@ -347,7 +333,10 @@ func (s *Store) listMatches(f Filter) ([]*Issue, error) {
 			}
 			subject = resolved
 		}
-		row := newIssueRow(subject, idx, closedStat)
+		row, err := newIssueRow(subject, idx, closedStat)
+		if err != nil {
+			return nil, err
+		}
 		if !pred.Match(row) {
 			continue
 		}

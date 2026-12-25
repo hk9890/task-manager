@@ -35,6 +35,7 @@ the backlog with it. A local store has no registry name, so its issues have no l
 In order:
 
 1. `--store-name <name>` — an explicit override, naming a registered central store. An
+   empty value is refused, so an unset variable never picks another store. An
    issue link in an argument or flag names its store the same way, and wins over `--dir`
    and the directory you are standing in ([Links](links.md)).
 2. **A local `.tasks/` found by walking up.** A local store always wins.
@@ -100,7 +101,9 @@ taskmgr store move --relink  --to my-project   # this directory is where that st
 ```
 
 `--central` deletes the local `.tasks/` with no prompt; commit the removal yourself.
-`taskmgr store move --help` has the rest.
+Between two filesystems it copies the store first. When some old files cannot be deleted
+afterwards, the move is still complete: the `store_move_leftover` log line names the
+`.tasks.moved` directory that you can delete. `taskmgr store move --help` has the rest.
 
 There is no `unlink` command. The registry is one short YAML file,
 `<central_root>/mapping.yaml` (`~/.taskmgr/mapping.yaml` by default); delete an entry by
@@ -111,7 +114,7 @@ hand.
 | What | Where |
 |---|---|
 | Your taskmgr home | `~/.taskmgr/`, or `$TASKMGR_HOME` if set (must be an absolute path) |
-| Global config | `<home>/config.yaml` — `central_root`, a fallback `hook_timeout`, the hook packages applied to every store on this machine, and `machine_id`, `sync_interval` and `sync_warn_after` ([Publishing your stores](publishing.md)) |
+| Global config | `<home>/config.yaml` — `central_root` (a leading `~`, here and in the registry, is your home directory, not the taskmgr home), a fallback `hook_timeout`, the hook packages applied to every store on this machine, and `machine_id`, `sync_interval` and `sync_warn_after` ([Publishing your stores](publishing.md)) |
 | The registry | `<central_root>/mapping.yaml` |
 | Central stores | `<central_root>/stores/<name>/` |
 | A store's own config | `<store>/config.yaml` — the ID prefix, `hook_timeout`, and this project's hook packages |

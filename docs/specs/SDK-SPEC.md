@@ -108,15 +108,18 @@ const FileExt        = ".md"         // the per-issue file extension
   ordinary store) **and** writes its registry entry `{path: projectPath, store: name}`
   in one operation (CONFIG-SPEC §5). `name` must match the store-name grammar
   (CONFIG-SPEC §3). Fails if the subfolder or a registry entry for that path already
-  exists.
+  exists. A path that is registered is reported before a name that is taken, and is not
+  `ErrStoreExists`: another name does not help a project that has a store.
 - **`MoveToCentral`** promotes an existing local store: it registers `name` for
   `projectPath` and moves `<projectPath>/.tasks` to `<central_root>/stores/<name>`,
   returning the store open at its new location (CONFIG-SPEC §5). The store's
   `config.yaml` moves verbatim, so the prefix and hooks survive. Returns `ErrNoStore`
   when there is no local store to promote, and `ErrStoreExists` when the name or the
   subfolder is taken. The registry entry is written **before** the files move, so an
-  interrupted promote leaves the local store working, and it is **rolled back** when the
-  move returns an error, so the call can be retried (CONFIG-SPEC §5).
+  interrupted promote on one filesystem leaves the local store working; between two,
+  resolution can fail until the store is moved back (CONFIG-SPEC §5). The entry is **rolled back** when the
+  move returns an error, so the call can be retried (CONFIG-SPEC §5). A `.tasks` that is
+  a symbolic link and a store that does not open are refused before anything is written.
 - **`RenameCentral`** renames the central store `oldName` to `newName` — the subfolder
   under `stores/` and the registry entry both — and returns the new store directory.
   The folder moves first and is **moved back** if the registry write fails. Returns
@@ -324,7 +327,7 @@ reach the configuration the store is already running with.
 the directory it resolves to and a status of `PackageOK`, `PackageMissing` or
 `PackageBroken` — the vocabulary the registry uses for its own entries (CONFIG-SPEC §3).
 It also reports a defect in a file's package *keys* rather than in one entry: a `use:`
-value that is not a list, or the withdrawn `hooks:` block ([HOOK-SPEC](HOOK-SPEC.md)
+value that is not a list, a repeated `use:` key, or the withdrawn `hooks:` block ([HOOK-SPEC](HOOK-SPEC.md)
 §3.4). Such a row is named for the key and carries the file's path. It never fails on an
 entry that will not load; reporting those is what it is for.
 
@@ -1251,12 +1254,17 @@ func (c *Config) UnmarshalYAML(node *yaml.Node) error
 func (g *GlobalConfig) UnmarshalYAML(node *yaml.Node) error
 func (r *PackageRef) UnmarshalYAML(node *yaml.Node) error
 func (r PackageRef) MarshalYAML() (any, error)
+
+func (c Config) UseError() error       // why Use cannot be edited, or nil
+func (g GlobalConfig) UseError() error
 ```
 
 They model the `use:` list by hand, so a hand-edited config file never fails the
-decode: a `use:` that is not a list, and the withdrawn `hooks:` key, are recorded
-as defects of the file; an entry that is not a mapping, or a bare `-`, is carried
-as a malformed entry, reported at the write and written back exactly as it was
+decode: a `use:` that is not a list, a repeated `use:` key, and the withdrawn `hooks:`
+key are recorded as defects of the file. With one of the first two, `Use` is empty,
+`UseError()` on the config returns the reason, and `UpdateConfig` and
+`UpdateGlobalConfig` refuse a write that carries entries. An entry that is not a
+mapping, or a bare `-`, is carried as a malformed entry, reported at the write and written back exactly as it was
 read. The two directions differ under any other YAML library, `gopkg.in/yaml.v3`
 included:
 
@@ -1299,6 +1307,7 @@ var (
     ErrGitMissing         // the process seam cannot find git on PATH
     ErrPublishBusy        // another publish or init holds the publish lock
     ErrStoreBusy          // a write of a store opened WithLockTimeout timed out on the write lock
+    ErrStoreMoved         // the store was moved while a write waited for the write lock
 )
 ```
 
@@ -1306,6 +1315,10 @@ var (
 (§1), of a store opened `WithLockTimeout` when another writer held the write lock for
 the whole timeout. The write wrote nothing and ran no hook, so the caller can try it
 again. The message names the store directory and the timeout.
+
+`ErrStoreMoved` is returned by the same calls when another process moved or renamed the
+store during the wait (TASK-STORAGE-SPEC §4.5). Nothing was written and no hook ran. The
+`Store` names a directory that is gone, so the caller resolves the store again.
 
 The five publishing sentinels are returned by `InitPublish` and `Publish` (§8). Each is
 wrapped in a message that names the directory and the command that fixes it, except `ErrPublishBusy`, which names the running publish's
@@ -1429,7 +1442,7 @@ func (e *HookDeniedError) Error() string
   unbounded writer, and the write returns `ErrStoreBusy` (§6)
   when `d` runs out first. The goroutine goes on waiting, because a `flock` wait cannot
   be cancelled, and releases both locks as soon as it holds them; until then it keeps
-  one goroutine and one open file. Polling with a non-blocking `flock` was rejected:
+  one goroutine and up to two open files. Polling with a non-blocking `flock` was rejected:
   each try reopens `.lock`, and a writer that blocks takes every hand-off before the
   next try, so the poller loses to it. A holder is another write, its pre-hooks
   (HOOK-SPEC §8), or a publish staging the central stores (§8).
@@ -1471,7 +1484,10 @@ ancestor; any other status is a failure.
 
 1. Read the machine ID. An invalid one is returned before anything is created.
 2. Resolve `remote` (§1 above) and create `<central_root>/stores/` when it is missing.
-3. When it holds no `.git`, run `git init`. Then, when `HEAD` is unborn — no commit yet —
+3. When it holds no `.git`, or one that `git rev-parse --git-dir` refuses, run
+   `git init`. Over a damaged repository, such as an interrupted `git init` leaves, it
+   adds what is missing and overwrites nothing. A repository that git still refuses after
+   it, such as one with an empty `HEAD` file, is an error that names the `.git`. Then, when `HEAD` is unborn — no commit yet —
    point it at `refs/heads/machine/<machine-id>` (`git symbolic-ref`, not
    `--initial-branch`, which needs git 2.28), whatever branch it names. An unborn `HEAD`
    has no commit to lose, so this also repairs an init that stopped after `git init` and
@@ -1518,7 +1534,12 @@ Running it again with the same remote changes nothing.
 3. **Stage under the locks, then commit.** `git add --all`, under the locks (below), which
    are released when it ends. When `git diff --cached --quiet` finds nothing staged, no
    commit is made. Otherwise one commit with the message `taskmgr sync: <machine-id>`,
-   with `--no-verify`.
+   with `--no-verify`. Between the add and the commit, an entry that the index holds as a
+   gitlink or a symbolic link fails the publish. git records a directory with a `.git` of
+   its own, and a commit in it, as the first and a linked file or directory as the second,
+   with exit `0`, and neither holds the files. A symbolic link inside
+   `<store>/packages/` is allowed: a package may link its own scripts. A store whose own
+   `.git` has no commit makes the add fail. Each message names the path and the fix.
 4. **Push.** `git push --no-verify origin
    refs/heads/machine/<machine-id>:refs/heads/machine/<machine-id>` — the full ref on both
    sides, because a tag named `machine/<machine-id>` makes the short name ambiguous and git
@@ -1585,7 +1606,9 @@ Of the options it reads only `WithClock`.
   zero `PublishCheck` and writes nothing. So does a config with both `sync_interval` and
   `sync_warn_after` at `0`, a home that cannot be located, and a per-user config that
   cannot be read: as on any read (CONFIG-SPEC §1), where sync is not set up nothing here
-  may fail, and where it is, every write and `Publish` report the config. The durations
+  may fail, and where it is, every write and `Publish` report the config. A `central_root`
+  whose stores are where versions up to v0.18 put them (CONFIG-SPEC §2) is an error only
+  when sync is set up there. The durations
   are parsed only once sync is set up.
 - **`LastSync`** is the publish state file's, on the terms of `PublishStatus`.
 - **`Stale`** is `sync_warn_after` above zero and either no `LastSync`, one more than
@@ -1691,6 +1714,9 @@ run goes through the process seam (ARCHITECTURE-SPEC §5), in `<central_root>/st
   `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the rest). A publish started from inside another
   repository's git hook inherits them, and they would point `git add` and `git commit` at
   that repository's index instead of the stores';
+- runs with `GIT_DIR` set to `<central_root>/stores/.git`. git then never searches the
+  parent directories for a repository. Without it, a damaged `.git` makes git use an
+  enclosing repository, such as one in the home directory, and publish everything in it;
 - runs without `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`. A publish started from a
   commit or rebase hook inherits the dates of that commit, and the snapshot would take
   them over instead of the clock's;

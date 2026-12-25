@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -62,6 +63,16 @@ func (e *ValidationError) Error() string {
 
 func invalid(field, format string, args ...any) *ValidationError {
 	return &ValidationError{Field: field, Message: fmt.Sprintf(format, args...)}
+}
+
+// timestampViolation refuses a time whose year in UTC does not have the four
+// digits of the stored form (§6), which no read would accept. The offset can
+// carry a valid RFC 3339 time out of the range.
+func timestampViolation(field string, t time.Time) *ValidationError {
+	if y := t.UTC().Year(); y < 0 || y > 9999 {
+		return invalid(field, "the year must be between 0000 and 9999 in UTC, got %d", y)
+	}
+	return nil
 }
 
 // hasControlChar reports whether s contains any Unicode control character
@@ -130,6 +141,15 @@ func fieldViolations(iss *Issue) []*ValidationError {
 	}
 	if iss.IsClosed() && iss.Closed.IsZero() {
 		add("closed", "closed issue must have a closed timestamp")
+	}
+
+	for _, f := range []struct {
+		name  string
+		value time.Time
+	}{{"created", iss.Created}, {"updated", iss.Updated}, {"closed", iss.Closed}} {
+		if v := timestampViolation(f.name, f.value); v != nil {
+			out = append(out, v)
+		}
 	}
 
 	// assignee, creator, agent, session: 0-128 chars; single line; no control characters.

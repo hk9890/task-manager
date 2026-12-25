@@ -87,6 +87,33 @@ func TestFrontmatter_MarshalUnmarshalRoundTrip(t *testing.T) {
 	}
 }
 
+func TestFrontmatter_AnyCloseReason_ReadsBack(t *testing.T) {
+	pieces := []string{"\t", " ", "\n", "\u2028", "\u2029", "\u0085", "x", "---", "#", "|2"}
+	for _, a := range pieces {
+		for _, b := range pieces {
+			for _, external := range []bool{false, true} {
+				reason := a + b + "mid\n" + b + "end" + b + a
+				now := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+				data, err := Marshal(&Issue{
+					ID: "agt-0042", Title: "t", Status: StatusClosed, Type: TypeTask,
+					Created: now, Updated: now, Closed: now, CloseReason: reason, bodyExternal: external,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := Unmarshal(data)
+				if err != nil {
+					t.Fatalf("reason %q does not read back: %v\n%s", reason, err, data)
+				}
+				// A last LF is the end of the frontmatter's last line, not text.
+				if want := strings.TrimRight(reason, "\n"+unicodeLineBreaks); strings.TrimRight(got.CloseReason, "\n"+unicodeLineBreaks) != want || got.bodyExternal != external {
+					t.Errorf("reason %q read back as %q (external %v)", want, got.CloseReason, got.bodyExternal)
+				}
+			}
+		}
+	}
+}
+
 func TestUnmarshal_OpenIssueNoClosed(t *testing.T) {
 	data, err := Marshal(&Issue{
 		ID: "agt-0001", Title: "open one", Status: StatusOpen, Type: TypeTask, Priority: 2,

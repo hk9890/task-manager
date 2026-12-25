@@ -43,25 +43,27 @@ const yamlIndent = 4
 // applyConfigToDoc renders cfg into old, a store config.yaml (which may be empty
 // for a new store), preserving unknown keys, key order, and comments.
 func applyConfigToDoc(old []byte, cfg Config) ([]byte, error) {
-	root, err := parseMappingDoc(old)
+	doc, err := parseConfigDoc(old)
 	if err != nil {
 		return nil, err
 	}
+	root := doc.root
 	setScalar(root, "prefix", cfg.Prefix)
 	setScalar(root, "hook_timeout", cfg.HookTimeout)
-	if err := setUse(root, cfg.Use, hasDefect(cfg.defects, useKey)); err != nil {
+	if err := setUse(root, cfg.Use); err != nil {
 		return nil, err
 	}
-	return encodeDoc(root)
+	return doc.encode()
 }
 
 // applyGlobalConfigToDoc is applyConfigToDoc for the per-user config
 // (CONFIG-SPEC §2).
 func applyGlobalConfigToDoc(old []byte, cfg GlobalConfig) ([]byte, error) {
-	root, err := parseMappingDoc(old)
+	doc, err := parseConfigDoc(old)
 	if err != nil {
 		return nil, err
 	}
+	root := doc.root
 	version := cfg.Version
 	if version == 0 {
 		version = 1
@@ -74,31 +76,41 @@ func applyGlobalConfigToDoc(old []byte, cfg GlobalConfig) ([]byte, error) {
 	setScalar(root, "machine_id", cfg.MachineID)
 	setScalar(root, "sync_interval", cfg.SyncInterval)
 	setScalar(root, "sync_warn_after", cfg.SyncWarnAfter)
-	if err := setUse(root, cfg.Use, hasDefect(cfg.defects, useKey)); err != nil {
+	if err := setUse(root, cfg.Use); err != nil {
 		return nil, err
 	}
-	return encodeDoc(root)
+	return doc.encode()
 }
 
-// parseMappingDoc returns the mapping node at the root of data, or a fresh empty
-// mapping when data holds no document (a new file). A document whose root is not
+// configDoc is a config file taken apart for an edit of its root mapping.
+type configDoc struct {
+	node *yaml.Node // the document; it holds the comments that belong to no key
+	root *yaml.Node // its mapping
+	text []byte     // the text of a file with no mapping yet: comments, or nothing
+}
+
+// parseConfigDoc parses data, giving a file that holds no document (a new file,
+// or one with comments only) a fresh empty mapping. A document whose root is not
 // a mapping is a parse error rather than something to overwrite: the file is not
 // a config, and silently replacing it would lose whatever it is.
-func parseMappingDoc(data []byte) (*yaml.Node, error) {
-	var doc yaml.Node
-	if len(data) > 0 {
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, fmt.Errorf("parse config: %w", err)
+func parseConfigDoc(data []byte) (configDoc, error) {
+	var node yaml.Node
+	if err := yaml.Unmarshal(data, &node); err != nil {
+		return configDoc{}, fmt.Errorf("parse config: %w", err)
+	}
+	if len(node.Content) == 0 {
+		root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		text := data
+		if len(text) > 0 && text[len(text)-1] != '\n' {
+			text = append(bytes.Clone(text), '\n')
 		}
+		return configDoc{node: &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{root}}, root: root, text: text}, nil
 	}
-	if doc.Kind == 0 || len(doc.Content) == 0 {
-		return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, nil
-	}
-	root := doc.Content[0]
+	root := node.Content[0]
 	if root.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("parse config: expected a YAML mapping at the top level")
+		return configDoc{}, fmt.Errorf("parse config: expected a YAML mapping at the top level")
 	}
-	return root, nil
+	return configDoc{node: &node, root: root}, nil
 }
 
 // findKey returns the index of key's *value* node within a mapping's Content, or
@@ -158,12 +170,18 @@ func setScalar(mapping *yaml.Node, key, value string) {
 // entry that did change is re-encoded and loses them, which is the honest
 // outcome — the writer has no way to merge a field it cannot see.
 //
-// defective says the file's `use:` value is not a list at all, so nothing here
-// models it. The key is then left exactly as it stands: rendering an empty model
-// over it would delete a line the author wrote, from a write aimed at some
-// unrelated key, which is the one thing this file exists to prevent.
-func setUse(mapping *yaml.Node, refs []PackageRef, defective bool) error {
-	if defective {
+// A file whose `use:` is not one list holds a value nothing here models. That is
+// read from the document, not from the config to write: a caller may have built
+// that one itself. The key is then left exactly as it stands: rendering an empty
+// model over it would delete a line the author wrote, from a write aimed at some
+// unrelated key, which is the one thing this file exists to prevent. A write that
+// does carry entries is refused, because it has no list to put them in.
+func setUse(mapping *yaml.Node, refs []PackageRef) error {
+	_, _, defects := decodeConfigPackages(mapping)
+	if unreadable := useError(defects); unreadable != nil {
+		if len(refs) > 0 {
+			return unreadable
+		}
 		return nil
 	}
 	if len(refs) == 0 {
@@ -222,11 +240,11 @@ func matchUseNode(oldNodes []*yaml.Node, used []bool, ref PackageRef) *yaml.Node
 	return nil
 }
 
-func encodeDoc(root *yaml.Node) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
+func (d configDoc) encode() ([]byte, error) {
+	buf := bytes.NewBuffer(bytes.Clone(d.text))
+	enc := yaml.NewEncoder(buf)
 	enc.SetIndent(yamlIndent)
-	if err := enc.Encode(root); err != nil {
+	if err := enc.Encode(d.node); err != nil {
 		return nil, err
 	}
 	if err := enc.Close(); err != nil {

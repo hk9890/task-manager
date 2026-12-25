@@ -17,7 +17,12 @@ taskmgr <command> [subcommand] [args] [flags]
 |---|---|---|
 | `--json` | off | Emit machine-readable JSON instead of the human table/detail view. |
 | `-C, --dir <path>` | cwd | Start directory for locating the store; `.tasks` is found by walking up. |
-| `--store-name <name>` | — | Override resolution: operate on the central store with this registry name. |
+| `--store-name <name>` | — | Override resolution: operate on the central store with this registry name. An empty value exits `1`: it is a variable that was not set, and read as no flag it would run the command on the store of the directory. |
+
+A flag that takes a list — `--label`, `--blocked-by`, `--related`, `--add-label`,
+`--remove-label`, `--set-labels`, `--fields`, and `--status` and `--type` of a query — may
+be repeated, and one value may hold several items, separated by commas or line breaks. So the output of a command with one id
+per line is a valid value.
 
 ### Environment variables
 
@@ -258,8 +263,11 @@ Create a new store for the current project — centrally by default, or locally 
   registered store has a name, and only a named store has [links](#links).
   It is refused where a local store resolves from the project: that store wins
   resolution, so the central one would never answer, and the error names
-  `store move --central` instead. Where the name was derived from the directory and is
-  invalid or taken, the error names `--store-name` and `--local`.
+  `store move --central` instead. A local store that does not open refuses it too, with
+  the reason, because it still wins resolution. Where the name was derived from the
+  directory and is invalid or taken by another project, the error names `--store-name`,
+  `--local` and, for a project that moved, `store move --relink`. A project that already
+  has an entry gets an error that says so, without that advice.
 - **Local (`--local`):** creates the `.tasks/` store directory and its `config.yaml`
   in the current project. Fails if a local store already exists. A local store has no
   registry name, so `--store-name` is refused rather than dropped.
@@ -441,7 +449,8 @@ one of them has already claimed is reported here — as the `shadowed` warning b
 not left to surface at the next mutation. A package that is merely **not installed yet**
 is written and reported as a warning: a store's config travels in git, so it legitimately
 names a package the machine writing it does not have. An entry that duplicates one
-already in the file exits `1`.
+already in the file exits `1`. So does a file whose `use:` is not one list (HOOK-SPEC
+§3.4), for `rm` too: neither can edit it, and the error names the repair.
 
 - **Output:** the entry and what it resolves to (`packageDTO` in JSON, §6). A package
   that is not installed, or whose name an earlier entry already provides, adds a warning
@@ -481,7 +490,7 @@ an entry. An entry whose package name or directory an earlier one already claime
 reported `shadowed` (HOOK-SPEC §3.5 rule 3) rather than omitted.
 
 A defect in a file's package *keys* rather than in one entry — a `use:` value that is not
-a list, or the withdrawn `hooks:` block — is listed here too, `broken`, named for the key
+a list, a `use:` key that is there more than once, or the withdrawn `hooks:` block — is listed here too, `broken`, named for the key
 and pathed at the file (HOOK-SPEC §3.4). Those defects stop every mutation, so this
 listing is where the reader finds out why.
 
@@ -531,6 +540,16 @@ meaning here; passing it exits `1` rather than being ignored.
 `git` must be on `PATH`. Its absence is reported as such, and git's own stderr is carried
 into any failure — an unreachable host, a missing key and a diverged branch are all its
 message to give.
+
+The git these commands run works on the package repository only, also when a git hook
+starts the command: it runs without the variables git gives a hook to name the hook's
+repository, and it does not search the directories above a clone for one. git does not ask
+for a login at the terminal or in a dialog: it runs with `GIT_TERMINAL_PROMPT=0`, without
+`SSH_ASKPASS`, and with `SSH_ASKPASS_REQUIRE` and `GCM_INTERACTIVE` at `never`, so a
+repository that needs one fails at once with git's message. Two prompts remain. A program
+in `GIT_ASKPASS` or `core.askPass` runs, because it can answer without a person. ssh can
+ask at a terminal for a passphrase or a new host key: to stop that, taskmgr would have to
+replace the user's ssh command.
 
 #### `taskmgr package repo add <url> [--as <name>]`
 
@@ -1040,12 +1059,17 @@ The envelope is a JSON object (timestamps RFC3339):
   without `closed_at` takes `updated_at`.
 - **Validation is strict and atomic**: the whole envelope — fields, references,
   and every comment — is validated before anything is written, so control
-  characters, bad enums, or dangling edges reject the record wholesale. The adapter
-  is responsible for sanitizing source data to fit the model.
+  characters, bad enums, or dangling edges reject the record wholesale. So does a key
+  the envelope does not have, in a comment too: dropped without a word, a misspelt edge or
+  timestamp would be missing from an issue that may be immutable. The adapter is
+  responsible for sanitizing source data to fit the model.
 - **Output:** `{"source_id", "id", "store"}` for a single import; with `--batch`, a
   JSON array of `{"source_id", "id", "store", "error"}` (one per record, `[]` for an
   empty stream) and a
-  **exit `1` if any record failed** (the others still land). `store` is the
+  **exit `1` if any record failed** (the others still land). A record that is JSON but
+  not an envelope, such as one with a string for `priority`, fails alone. Input that is
+  not JSON ends the stream, because no next record can be found after it: the array of the
+  records before it still prints, and the error names the last of them. `store` is the
   registry name the records landed in, omitted for a local store (§6), so the
   source-ID → taskmgr-ID map an adapter builds says which store it maps into.
 

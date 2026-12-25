@@ -17,7 +17,9 @@
 package tasks
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -486,68 +488,311 @@ func TestRelinkCentral_RefusesDanglingEntry(t *testing.T) {
 	}
 }
 
-// TestMoveStoreDir_NeverPublishesAHalfBuiltStore pins that the destination is
-// created by one atomic rename.
-//
-// The registry entry is live before the files move, so anything visible at the
-// destination is resolvable. Copying into place publishes it a file at a time,
-// and the moment config.yaml lands another process opens the half-copied folder
-// as a finished store and writes into it — under a lock file that is not the one
-// the promote holds.
-func TestMoveStoreDir_NeverPublishesAHalfBuiltStore(t *testing.T) {
-	m := vfs.NewMem()
-	makeStore(t, m, "/dev/proj", "/dev/proj/.tasks", "prj")
-	dst := storeDirFor("demo")
-	staging := filepath.Join(filepath.Dir(dst), stagingPrefix+"demo")
+// crossFS is a Mem on which the central root is a filesystem of its own: no tree
+// moves in or out of it by a rename.
+type crossFS struct {
+	*vfs.Mem
+	keep string // a tree RemoveAll cannot remove
+}
 
-	// Fail the publishing rename: the tree is fully staged, nothing is at dst.
-	m.FailOn("MoveTree", staging, errors.New("simulated crash"))
-	if _, err := moveToCentralWith("/dev/proj", "demo", m, fakeEnv(nil), nil); err == nil {
-		t.Fatal("expected the injected fault to fail the promote")
+func (f crossFS) MoveTree(src, dst string) error {
+	if isAncestorOrEqual(testCentral, src) != isAncestorOrEqual(testCentral, dst) {
+		return vfs.ErrCrossDevice
 	}
-	if _, err := m.Stat(filepath.Join(dst, ConfigFileName)); !vfs.IsNotExist(err) {
-		t.Errorf("a half-built store was published at %s", dst)
-	}
+	return f.Mem.MoveTree(src, dst)
+}
 
-	// The entry is rolled back, so the project does not resolve to a store that
-	// is not there.
-	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil); !errors.Is(err, ErrNoStore) {
-		t.Errorf("err = %v, want the entry rolled back", err)
+func (f crossFS) RemoveAll(path string) error {
+	if path == f.keep {
+		return errors.New("permission denied")
+	}
+	return f.Mem.RemoveAll(path)
+}
+
+func newCrossFS(t *testing.T) (fs crossFS, staging string) {
+	t.Helper()
+	fs = crossFS{Mem: vfs.NewMem()}
+	makeStore(t, fs.Mem, "/dev/proj", "/dev/proj/.tasks", "prj")
+	if err := fs.WriteAtomic("/dev/proj/.tasks/prj-abc123.md", []byte("issue"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return fs, filepath.Join(testCentral, storesSubdir, stagingPrefix+"demo")
+}
+
+func TestMoveToCentral_CrossDevice_MovesTheWholeStore(t *testing.T) {
+	fs, staging := newCrossFS(t)
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); err != nil {
+		t.Fatalf("moveToCentral: %v", err)
+	}
+	if got, err := fs.ReadFile(filepath.Join(storeDirFor("demo"), "prj-abc123.md")); err != nil || string(got) != "issue" {
+		t.Errorf("issue in the central store = %q, %v", got, err)
+	}
+	for _, gone := range []string{"/dev/proj/.tasks", "/dev/proj/.tasks" + movedSuffix, staging} {
+		if _, err := fs.Stat(gone); !vfs.IsNotExist(err) {
+			t.Errorf("%s is still there after the move: %v", gone, err)
+		}
 	}
 }
 
-// TestMoveToCentral_RetryAfterAPartialCopy pins that a leftover from a failed
-// promote does not wedge the command.
-//
-// A partial copy left at the destination fails every retry with ErrStoreExists —
-// under the same name (taken) and under any other (the project path is taken) —
-// until the user works out that they have to delete it by hand. Staging keeps
-// the leftover out of the destination's way, and the next attempt clears it.
-func TestMoveToCentral_RetryAfterAPartialCopy(t *testing.T) {
+// Each step that can fail before the store is published leaves it whole and in
+// use at the project, and the same command works when the cause is gone.
+func TestMoveToCentral_CrossDevice_FailedStep_LeavesTheStoreAndAllowsARetry(t *testing.T) {
+	boom := errors.New("simulated failure")
+	for name, inject := range map[string]func(fs crossFS, staging string){
+		"copy":      func(fs crossFS, _ string) { fs.FailOn("CopyTree", "/dev/proj/.tasks", boom) },
+		"set aside": func(fs crossFS, _ string) { fs.FailOn("MoveTree", "/dev/proj/.tasks", boom) },
+		"publish":   func(fs crossFS, staging string) { fs.FailOn("MoveTree", staging, boom) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, staging := newCrossFS(t)
+			inject(fs, staging)
+			if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); !errors.Is(err, boom) {
+				t.Fatalf("err = %v, want the injected failure", err)
+			}
+			_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil)
+			if err != nil || info.Kind != ResolvedLocal {
+				t.Fatalf("resolve = %+v, %v; want the local store", info, err)
+			}
+			if _, err := fs.Stat("/dev/proj/.tasks/prj-abc123.md"); err != nil {
+				t.Errorf("the issue left the project: %v", err)
+			}
+			if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); err != nil {
+				t.Errorf("retry: %v", err)
+			}
+		})
+	}
+}
+
+// Old files that cannot be removed do not undo a move that is complete.
+func TestMoveToCentral_CrossDevice_UnremovableSource_SucceedsAndLogsTheLeftover(t *testing.T) {
+	fs, _ := newCrossFS(t)
+	fs.keep = "/dev/proj/.tasks" + movedSuffix
+	var buf bytes.Buffer
+	lg := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), []Option{WithLogger(lg)}); err != nil {
+		t.Fatalf("moveToCentral: %v", err)
+	}
+	if rec := find(records(t, &buf), "store_move_leftover"); rec == nil || rec["path"] != fs.keep {
+		t.Errorf("store_move_leftover record = %v, want one naming %s", rec, fs.keep)
+	}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("demo") {
+		t.Errorf("resolve = %+v, %v; want the central store", info, err)
+	}
+}
+
+// A staging directory this run did not make may hold the only copy of a store.
+func TestMoveToCentral_CrossDevice_ForeignStaging_RefusedAndKept(t *testing.T) {
+	fs, staging := newCrossFS(t)
+	if err := fs.MkdirAll(staging, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(staging, "old-aaa111.md")
+	if err := fs.WriteAtomic(old, []byte("another project's issue"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); err == nil || !strings.Contains(err.Error(), staging) {
+		t.Errorf("err = %v, want a refusal that names %s", err, staging)
+	}
+	if _, err := fs.Stat(old); err != nil {
+		t.Errorf("the staged copy was deleted: %v", err)
+	}
+}
+
+// killedPromote leaves the state of a promote that was killed with the registry
+// entry written: before the store was set aside, or after.
+func killedPromote(t *testing.T, setAside bool) (fs crossFS, staging string) {
+	t.Helper()
+	fs, staging = newCrossFS(t)
+	writeRegistry(t, fs.Mem, testCentral, registryEntry{Path: "/dev/proj", Store: "demo"})
+	if err := fs.MkdirAll(filepath.Dir(staging), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.CopyTree("/dev/proj/.tasks", staging); err != nil {
+		t.Fatal(err)
+	}
+	if setAside {
+		if err := fs.MoveTree("/dev/proj/.tasks", "/dev/proj/.tasks"+movedSuffix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return fs, staging
+}
+
+func TestMoveToCentral_KilledDuringTheCopy_RetryNamesTheStagingThenWorks(t *testing.T) {
+	fs, staging := killedPromote(t, false)
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); err == nil || !strings.Contains(err.Error(), staging) {
+		t.Fatalf("retry = %v, want a refusal that names %s", err, staging)
+	}
+	if err := fs.RemoveAll(staging); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); err != nil {
+		t.Errorf("retry without the staging directory: %v", err)
+	}
+}
+
+func TestResolve_PromoteKilledBeforeThePublish_NamesBothCopies(t *testing.T) {
+	fs, staging := killedPromote(t, true)
+	aside := "/dev/proj/.tasks" + movedSuffix
+	for name, opts := range map[string]ResolveOptions{"directory": {WorkDir: "/dev/proj"}, "store name": {StoreName: "demo"}} {
+		_, _, err := resolveWith(opts, fs, fakeEnv(nil), nil)
+		if err == nil || errors.Is(err, ErrNoStore) || !strings.Contains(err.Error(), aside) || !strings.Contains(err.Error(), staging) {
+			t.Errorf("resolve by %s = %v, want an error that names %s and %s", name, err, aside, staging)
+		}
+	}
+}
+
+// A finished promote can leave .tasks.moved with a part of the old files. When the
+// central store goes missing later, they must not be offered as the whole store.
+func TestResolve_LeftoverOfAFinishedPromote_IsNotAnInterruptedMove(t *testing.T) {
+	fs, staging := killedPromote(t, true)
+	if err := fs.RemoveAll(staging); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil); !errors.Is(err, ErrNoStore) {
+		t.Errorf("resolve = %v, want ErrNoStore", err)
+	}
+}
+
+// stuckFS fails the publish of the copy and every rename back to the project.
+type stuckFS struct{ crossFS }
+
+func (f stuckFS) MoveTree(src, dst string) error {
+	if strings.Contains(src, stagingPrefix) || dst == "/dev/proj/.tasks" {
+		return errors.New("read-only file system")
+	}
+	return f.crossFS.MoveTree(src, dst)
+}
+
+func TestMoveToCentral_StoreCannotBePutBack_KeepsTheEntryThatNamesIt(t *testing.T) {
+	cross, staging := newCrossFS(t)
+	fs := stuckFS{cross}
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); !errors.Is(err, errNotRestored) {
+		t.Fatalf("move = %v, want errNotRestored", err)
+	}
+	_, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil)
+	if err == nil || errors.Is(err, ErrNoStore) || !strings.Contains(err.Error(), staging) {
+		t.Errorf("resolve = %v, want the interrupted move named", err)
+	}
+	if _, err := initCentralWith("/dev/proj", "demo", "", fs, fakeEnv(nil), nil); err == nil {
+		t.Error("init made an empty store beside the two copies")
+	}
+}
+
+// setAsideFS sets the store aside, reports a failure, and cannot rename it back.
+type setAsideFS struct{ crossFS }
+
+func (f setAsideFS) MoveTree(src, dst string) error {
+	if dst == "/dev/proj/.tasks" {
+		return errors.New("read-only file system")
+	}
+	err := f.crossFS.MoveTree(src, dst)
+	if err == nil && src == "/dev/proj/.tasks" {
+		err = errors.New("fsync failed")
+	}
+	return err
+}
+
+func TestMoveToCentral_SetAsideNotDurableNorUndone_KeepsBothCopies(t *testing.T) {
+	cross, staging := newCrossFS(t)
+	if _, err := moveToCentralWith("/dev/proj", "demo", setAsideFS{cross}, fakeEnv(nil), nil); !errors.Is(err, errNotRestored) {
+		t.Fatalf("move = %v, want errNotRestored", err)
+	}
+	for _, dir := range []string{staging, "/dev/proj/.tasks" + movedSuffix} {
+		if _, err := cross.Stat(filepath.Join(dir, "prj-abc123.md")); err != nil {
+			t.Errorf("the copy at %s is not whole: %v", dir, err)
+		}
+	}
+}
+
+// oneWayFS renames a central store, reports a failure, and cannot rename it back.
+type oneWayFS struct{ *vfs.Mem }
+
+func (f oneWayFS) MoveTree(src, dst string) error {
+	if dst == storeDirFor("old") {
+		return errors.New("read-only file system")
+	}
+	return errors.Join(f.Mem.MoveTree(src, dst), errors.New("fsync failed"))
+}
+
+func TestRenameCentral_CannotBeUndone_EntryFollowsTheStore(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/dev/proj", Store: "old"})
+	makeStore(t, m, "/dev/proj", storeDirFor("old"), "prj")
+	if _, err := renameCentralWith("old", "new", oneWayFS{m}, fakeEnv(nil)); !errors.Is(err, errNotRestored) {
+		t.Fatalf("rename = %v, want errNotRestored", err)
+	}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("new") {
+		t.Errorf("resolve = %+v, %v; want the store under its new name", info, err)
+	}
+}
+
+// undurableFS does the rename of the tree at from and then reports a failure, as
+// a rename whose directory cannot be synced does.
+type undurableFS struct {
+	crossFS
+	from string
+	err  error
+}
+
+func (f *undurableFS) MoveTree(src, dst string) error {
+	err := f.crossFS.MoveTree(src, dst)
+	if err == nil && src == f.from && f.err != nil {
+		err, f.err = f.err, nil
+	}
+	return err
+}
+
+func TestMoveToCentral_RenameDoneButNotDurable_PutsTheStoreBack(t *testing.T) {
+	boom := errors.New("fsync failed")
+	cross, staging := newCrossFS(t)
+	for _, from := range []string{"/dev/proj/.tasks", staging} {
+		fs := &undurableFS{crossFS: cross, from: from, err: boom}
+		if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); !errors.Is(err, boom) {
+			t.Fatalf("move with a failure on %s = %v, want the failure", from, err)
+		}
+		_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil)
+		if err != nil || info.Kind != ResolvedLocal {
+			t.Errorf("after a failure on %s, resolve = %+v, %v; want the local store", from, info, err)
+		}
+	}
+}
+
+func TestMoveToCentral_StoreThatDoesNotOpen_RefusedBeforeAnyWrite(t *testing.T) {
 	m := vfs.NewMem()
 	makeStore(t, m, "/dev/proj", "/dev/proj/.tasks", "prj")
-	staging := filepath.Join(testCentral, storesSubdir, stagingPrefix+"demo")
-
-	// Seed the debris a died-part-way copy leaves behind.
-	if err := m.MkdirAll(staging, 0o755); err != nil {
+	if err := m.Remove("/dev/proj/.tasks/" + ConfigFileName); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.WriteAtomic(filepath.Join(staging, "prj-old111.md"), []byte("stale"), 0o644); err != nil {
-		t.Fatal(err)
+	if _, err := moveToCentralWith("/dev/proj", "demo", m, fakeEnv(nil), nil); err == nil {
+		t.Error("a store with no config was moved")
 	}
+	if _, err := m.Stat("/dev/proj/.tasks"); err != nil {
+		t.Errorf("the store left the project: %v", err)
+	}
+}
 
-	s, err := moveToCentralWith("/dev/proj", "demo", m, fakeEnv(nil), nil)
-	if err != nil {
-		t.Fatalf("a leftover staging directory must not block a retry: %v", err)
+// linkedFS resolves the project's .tasks as a symbolic link to elsewhere.
+type linkedFS struct{ *vfs.Mem }
+
+func (f linkedFS) EvalSymlinks(path string) (string, error) {
+	if path == "/dev/proj/.tasks" {
+		return "/dev/main/.tasks", nil
 	}
-	if s.Dir() != storeDirFor("demo") {
-		t.Errorf("store dir = %q, want %q", s.Dir(), storeDirFor("demo"))
+	return f.Mem.EvalSymlinks(path)
+}
+
+func TestMoveToCentral_SymlinkedStore_RefusedBeforeAnyWrite(t *testing.T) {
+	m := vfs.NewMem()
+	makeStore(t, m, "/dev/proj", "/dev/proj/.tasks", "prj")
+	_, err := moveToCentralWith("/dev/proj", "demo", linkedFS{m}, fakeEnv(nil), nil)
+	if err == nil || !strings.Contains(err.Error(), "/dev/main/.tasks") {
+		t.Errorf("err = %v, want the link refused, naming its target", err)
 	}
-	if _, err := m.Stat(filepath.Join(staging, "prj-old111.md")); !vfs.IsNotExist(err) {
-		t.Error("the stale staging tree should have been cleared, not carried into the new store")
-	}
-	if _, err := m.Stat(filepath.Join(storeDirFor("demo"), "prj-old111.md")); !vfs.IsNotExist(err) {
-		t.Error("stale debris was published into the promoted store")
+	if entries, err := loadRegistry(m, testCentral, testHome); err != nil || len(entries) != 0 {
+		t.Errorf("registry = %+v, %v; want no entry", entries, err)
 	}
 }
 

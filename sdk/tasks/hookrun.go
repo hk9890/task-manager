@@ -153,7 +153,7 @@ func (s *Store) hookRow(newIss *Issue, idx map[string]*Issue) (*issueRow, error)
 		}
 	}
 	idx[newIss.ID] = newIss // overlay the candidate
-	return newIssueRow(newIss, idx, s.closedStatFn()), nil
+	return newIssueRow(newIss, idx, s.closedStatFn())
 }
 
 // selectHooks filters candidates to those whose `when` matches newIss, in

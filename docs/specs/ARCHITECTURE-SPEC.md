@@ -96,7 +96,7 @@ github.com/hk9890/task-manager            root module — the taskmgr CLI (cobra
 |---|---|---|
 | `tasks` (facade) | imperative shell | Public API for consumers: `Store` CRUD, `Marshal`/`Unmarshal`, locking. Composes pure core with the vfs seam. |
 | `tasks/internal/query` | pure | Filter-expression language (QUERY-SPEC). Compiles a query to a `Predicate` over a `Row` interface; no disk, no `tasks` import. |
-| `tasks/internal/vfs` | disk seam | One of three packages that call `os`/`syscall`. `FS` interface + `osFS` (real: `WriteAtomic`, `WriteInPlace` (a lock file's content, no rename), `Append`, `flock` (`Lock` blocks, `TryLock` does not), `Remove`/`RemoveAll`, `MoveTree` incl. its cross-device copy fallback, `Watch` over `fsnotify`) + `Mem` (in-memory, for tests). |
+| `tasks/internal/vfs` | disk seam | One of three packages that call `os`/`syscall`. `FS` interface + `osFS` (real: `WriteAtomic`, `WriteInPlace` (a lock file's content, no rename), `Append`, `flock` (`Lock` blocks, `TryLock` does not; `LockDir` and `TryLockDir` lock a store directory with its lock file), `Remove`/`RemoveAll`, `MoveTree` (a rename; `ErrCrossDevice` between filesystems), `CopyTree`, `Watch` over `fsnotify`) + `Mem` (in-memory, for tests). |
 | `tasks/internal/exec` | process seam | Another `os`/`syscall` package: runs the processes the engine spawns — hooks (HOOK-SPEC; kill semantics §7.1) and git for publishing the central stores (SDK-SPEC §8). `Runner` interface + OS runner + `Fake` (scripted, for tests). |
 | `tasks/internal/env` | environment seam | The third `os`/`syscall` package: reads the user environment (CONFIG-SPEC) — `UserHomeDir`, `Getenv`, `Hostname`, `Getpid` — to locate the taskmgr home for store resolution and for the machine-wide hook packages a write inherits (HOOK-SPEC §3.5). `Environment` interface + OS impl + `Fake` (for hermetic tests, no real `HOME`). |
 | `tasks/internal/storetest` | test support | Fixture builder: constructs a populated store into `vfs.Mem` (L2) or a real `t.TempDir()` (L3) from a declarative spec, plus `RawFixture` for raw on-disk bytes. Reaches disk through the `vfs` seam, and is held to the seam rule like any other package. |
@@ -147,7 +147,7 @@ store — which is the property that makes L1 testing impossible.
 | `overflow.go` | The body-overflow rule: the split/join watermarks (`layoutFor`) and rendering an issue into its `.md` and sidecar halves (`renderForWrite`). Decides from a byte count and a bool; the I/O is in `content.go`. |
 | `validate.go` | Single-issue field invariants. |
 | `batch.go` | The rules of a `CreateBatch` set: local refs to allocated IDs and the referenced-first write order. `store.go` writes the set. |
-| `ready.go` | The graph rules: open-blocker computation, cycle detection (blockers, and the parent chain of a set), sort and window. Plain functions over an issue index and an "is this closed?" predicate; the methods that supply both are in `list.go`. |
+| `ready.go` | The graph rules: open-blocker computation, cycle detection (blockers, and the parent chain of a set), sort and window. Plain functions over an issue index and an "is this closed?" predicate; the methods that supply both are in `store.go`. |
 | `link.go` | The link grammar (CLI-SPEC "Links"): `ParseLink`, `Link.String`, `Link.Filter`, `QueryLink`, and the exact-then-case-fold match of a link's store name against the registered names; no FS. |
 | `resolve.go` | Canonical path matching and store-resolution precedence (CONFIG-SPEC §4): lexical canonicalization, ancestor/longest-prefix match, local-then-central decision; no FS. |
 | `transition.go` | Classifies an old/new `Issue` pair into a transition and derives its `pre-`/`post-` event names; issue cloning and equality. |
@@ -203,7 +203,7 @@ Every mutation follows the same path, which is where the "one writer" guarantee 
 enforced:
 
 1. **Acquire the store lock** — an in-process mutex, then an exclusive `flock` on
-   `.tasks/.lock`; concurrent writers serialize here, whether goroutines in one
+   the store directory and `.lock` in it (TASK-STORAGE-SPEC §4.5); concurrent writers serialize here, whether goroutines in one
    process or separate processes. A store opened `WithLockTimeout` leaves here with
    `ErrStoreBusy` and writes nothing when the wait runs out ([SDK-SPEC](SDK-SPEC.md) §7).
 2. **Apply** the change to an in-memory `Issue`.

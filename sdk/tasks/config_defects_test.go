@@ -137,6 +137,50 @@ func TestUpdateConfig_LeavesAUseValueItCannotModel(t *testing.T) {
 	}
 }
 
+// A merge of two branches that each add a package can leave two `use:` keys.
+// Reading either list alone would drop the gates of the other.
+func TestStoreConfig_RepeatedUseKey_FailsMutationsAndIsNotRewritten(t *testing.T) {
+	s, fs := chainStore(t)
+	seedStoreConfig(t, fs, s, "prefix: tst\nuse:\n    - name: gate\nhook_timeout: 2s\nuse:\n    - name: note\n")
+
+	if _, err := s.All(); err != nil {
+		t.Errorf("reads must be unaffected: %v", err)
+	}
+	if _, err := s.Create(CreateInput{Title: "x"}); err == nil || !strings.Contains(err.Error(), "more than once") {
+		t.Errorf("Create = %v, want the repeated key refused", err)
+	}
+	if infos, _ := s.Packages(); len(infos) != 1 || infos[0].Name != "use:" || infos[0].Status != PackageBroken {
+		t.Errorf("package list must report the key: %+v", infos)
+	}
+
+	if err := s.UpdateConfig(func(c *Config) error { c.HookTimeout = "5s"; return nil }); err != nil {
+		t.Fatalf("an unrelated key must stay writable: %v", err)
+	}
+	if got := readStoreConfig(t, fs, s); !strings.Contains(got, "name: gate") || !strings.Contains(got, "name: note") {
+		t.Errorf("an unrelated write dropped a list:\n%s", got)
+	}
+
+	// A caller's own Config knows nothing of the defect; the file does.
+	if err := s.SetConfig(Config{Prefix: "tst", HookTimeout: "6s"}); err != nil {
+		t.Errorf("SetConfig without entries: %v", err)
+	}
+	if err := s.SetConfig(Config{Prefix: "tst", Use: []PackageRef{{Name: "third"}}}); err == nil {
+		t.Error("SetConfig with entries was accepted: there is no one list to put them in")
+	}
+	if got := readStoreConfig(t, fs, s); !strings.Contains(got, "name: gate") || !strings.Contains(got, "name: note") {
+		t.Errorf("SetConfig dropped a list:\n%s", got)
+	}
+
+	before := readStoreConfig(t, fs, s)
+	err := s.UpdateConfig(func(c *Config) error { c.Use = append(c.Use, PackageRef{Name: "third"}); return nil })
+	if err == nil || !strings.Contains(err.Error(), "repaired") {
+		t.Errorf("adding a package = %v, want a refusal: there is no one list to add it to", err)
+	}
+	if got := readStoreConfig(t, fs, s); got != before {
+		t.Errorf("a refused write changed the file:\n%s", got)
+	}
+}
+
 // yaml.v3 drops a null sequence element before any Unmarshaler runs, so an empty
 // `-` was absent from the model and then deleted from the file by the next
 // unrelated write. It is carried as a malformed entry instead.

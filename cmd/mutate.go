@@ -520,9 +520,9 @@ func init() {
 	uf.IntVar(&updateFlags.priority, "priority", 0, "new priority 0..4")
 	uf.StringVar(&updateFlags.assignee, "assignee", "", "new assignee")
 	uf.StringVar(&updateFlags.parent, "parent", "", "new parent issue ID")
-	uf.StringSliceVar(&updateFlags.addLabels, "add-label", nil, "add a label (repeatable)")
-	uf.StringSliceVar(&updateFlags.removeLabels, "remove-label", nil, "remove a label (repeatable)")
-	uf.StringSliceVar(&updateFlags.setLabels, "set-labels", nil, "replace the label set")
+	listVar(uf, &updateFlags.addLabels, "add-label", "add a label (repeatable)")
+	listVar(uf, &updateFlags.removeLabels, "remove-label", "remove a label (repeatable)")
+	listVar(uf, &updateFlags.setLabels, "set-labels", "replace the label set")
 	uf.BoolVar(&updateFlags.clearLabels, "clear-labels", false, "remove all labels")
 
 	closeCmd.Flags().StringVar(&closeFlags.reason, "reason", "", "reason for closing")
