@@ -703,7 +703,7 @@ type UpdateInput struct {
     SetLabels    []string  // replace the whole set
     AddLabels    []string
     RemoveLabels []string
-    ClearLabels  bool
+    ClearLabels  bool      // start from no labels; Set, Add and Remove then apply
 }
 
 type ImportInput struct {

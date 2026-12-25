@@ -774,6 +774,20 @@ func TestMoveToCentral_StoreThatDoesNotOpen_RefusedBeforeAnyWrite(t *testing.T) 
 	}
 }
 
+// A local store above the project wins resolution, so the promoted store would
+// not answer in its own project.
+func TestMoveToCentral_BelowAnotherLocalStore_Refused(t *testing.T) {
+	m := vfs.NewMem()
+	makeStore(t, m, "/mono", "/mono/.tasks", "mon")
+	makeStore(t, m, "/mono/api", "/mono/api/.tasks", "api")
+	if _, err := moveToCentralWith("/mono/api", "api", m, fakeEnv(nil), nil); err == nil || !strings.Contains(err.Error(), "/mono/.tasks") {
+		t.Errorf("promote below a local store = %v, want a refusal that names it", err)
+	}
+	if _, err := m.Stat("/mono/api/.tasks"); err != nil {
+		t.Errorf("a refused promote moved the store: %v", err)
+	}
+}
+
 // linkedFS resolves the project's .tasks as a symbolic link to elsewhere.
 type linkedFS struct{ *vfs.Mem }
 
@@ -828,6 +842,8 @@ func TestRelinkCentral_RefusesAnUnfinishedStore(t *testing.T) {
 // a registered one only in case is refused wherever a name is chosen.
 func TestNewStoreName_RefusesACaseOnlyTwin(t *testing.T) {
 	m := vfs.NewMem()
+	mkProject(t, m, "/dev/a")
+	mkProject(t, m, "/dev/b")
 	if _, err := initCentralWith("/dev/a", "Proj", "", m, fakeEnv(nil), nil); err != nil {
 		t.Fatalf("init Proj: %v", err)
 	}

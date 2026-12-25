@@ -630,6 +630,11 @@ func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environm
 		return nil, err
 	}
 	project := canonicalize(fs, projectPath, home, croot)
+	// As for a relink: a typo would leave a live entry that points at nothing and
+	// holds the name, and no command removes an entry.
+	if fi, err := fs.Stat(project); err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("project directory does not exist: %s", project)
+	}
 
 	// Serialize registry writes under the central-root lock (CONFIG-SPEC §3/§5).
 	unlock, err := lockCentral(fs, croot)
@@ -657,7 +662,8 @@ func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environm
 	s.name = name
 
 	if err := saveRegistry(fs, croot, append(entries, registryEntry{Path: project, Store: name})); err != nil {
-		return nil, err
+		// The new store has no entry, and its folder would refuse the retry.
+		return nil, errors.Join(err, fs.RemoveAll(dir))
 	}
 	return s, nil
 }
@@ -752,6 +758,12 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 	}
 	if _, err := openData(project, src, fs, e, opts); err != nil {
 		return nil, err
+	}
+	// Without its own .tasks the project would resolve to a store above it.
+	if _, outer, found, err := findLocalStore(fs, filepath.Dir(project)); err != nil {
+		return nil, err
+	} else if found {
+		return nil, fmt.Errorf("the local store %s is above this project and would answer here once this store is central, because a local store wins; move that one first", outer)
 	}
 
 	unlock, err := lockCentral(fs, croot)

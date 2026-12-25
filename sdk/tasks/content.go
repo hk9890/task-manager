@@ -25,7 +25,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
@@ -136,6 +135,16 @@ func (s *Store) writeFiles(iss *Issue, writeMD func(md []byte) error) error {
 	if err := s.validateWrite(iss); err != nil {
 		return err
 	}
+	// Marshal writes no inline comments, so those of a file from before the
+	// sidecar have to move there first, or this write deletes them.
+	switch path, err := s.issueFilePath(iss.ID); {
+	case err == nil:
+		if err := s.migrateInlineComments(path); err != nil {
+			return fmt.Errorf("migrate inline comments: %w", err)
+		}
+	case !errors.Is(err, ErrNotFound):
+		return err
+	}
 	prevExternal, err := s.previousLayout(iss.ID)
 	if err != nil {
 		return err
@@ -204,7 +213,7 @@ func (s *Store) resolveBody(iss *Issue) error {
 		}
 		return err
 	}
-	iss.Description = strings.TrimSpace(string(data))
+	iss.Description = trimBody(string(data))
 	iss.bodyExternal = false
 	return nil
 }

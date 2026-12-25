@@ -133,7 +133,7 @@ func Marshal(iss *Issue) ([]byte, error) {
 	out.Write(indentTabBlocks(buf.Bytes()))
 	out.WriteString(fence + "\n")
 
-	body := strings.TrimSpace(iss.Description)
+	body := trimBody(iss.Description)
 	if body != "" {
 		out.WriteString("\n")
 		out.WriteString(body)
@@ -216,7 +216,7 @@ func unmarshalWithLegacy(data []byte) (*Issue, []legacyComment, error) {
 		Created:      fm.Created,
 		Updated:      fm.Updated,
 		CloseReason:  fm.CloseReason,
-		Description:  strings.TrimSpace(body),
+		Description:  trimBody(body),
 		bodyExternal: fm.BodyExternal,
 	}
 	if fm.Closed != nil {

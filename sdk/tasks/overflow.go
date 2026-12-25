@@ -60,11 +60,34 @@ const (
 // split above MaxInlineBody, re-join only below joinInlineBody, and keep the
 // current layout in between.
 func layoutFor(body string, prevExternal bool) bool {
-	n := len(strings.TrimSpace(body))
+	n := len(trimBody(body))
 	if prevExternal {
 		return n >= joinInlineBody
 	}
 	return n > MaxInlineBody
+}
+
+// trimBody returns body as it is stored: without the blank lines at its start and
+// its end, and otherwise as given (TASK-STORAGE-SPEC §4.3). The first line keeps
+// its indentation, which gives a Markdown list or code block its meaning.
+func trimBody(body string) string {
+	for {
+		first, rest, more := strings.Cut(body, "\n")
+		if strings.TrimSpace(first) != "" {
+			break
+		}
+		if !more {
+			return ""
+		}
+		body = rest
+	}
+	for {
+		i := strings.LastIndexByte(body, '\n')
+		if strings.TrimSpace(body[i+1:]) != "" {
+			return strings.TrimSuffix(body, "\r")
+		}
+		body = body[:i]
+	}
 }
 
 // renderForWrite computes the on-disk representation of iss.
@@ -81,7 +104,7 @@ func renderForWrite(iss *Issue, prevExternal bool) (md, sidecar []byte, dropSide
 	out := *iss // shallow copy: Marshal only reads
 	out.bodyExternal = external
 	if external {
-		sidecar = []byte(strings.TrimSpace(iss.Description))
+		sidecar = []byte(trimBody(iss.Description))
 		out.Description = ""
 	} else {
 		// Was external, is not any more: the sidecar is stale once the .md lands.

@@ -1090,7 +1090,7 @@ Apply a partial update.
 | `--add-label <l>` | Add a label; repeatable. |
 | `--remove-label <l>` | Remove a label; repeatable. |
 | `--set-labels <l,…>` | Replace the entire label set. |
-| `--clear-labels` | Remove all labels. |
+| `--clear-labels` | Remove all labels, before `--set-labels`, `--add-label` and `--remove-label` apply. |
 
 - Setting `--status closed` transitions the issue to closed (stamps the close time
   and moves it to the cold partition) but records **no** reason — use `close

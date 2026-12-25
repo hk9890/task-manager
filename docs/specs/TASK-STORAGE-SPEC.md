@@ -368,13 +368,13 @@ deleted: true
    Where each file lives on close is §5.
 
 7. **Migrating inline comments is idempotent.** A pre-sidecar task file carried
-   its comments inline in the frontmatter. A comment write (add, edit, delete) on
-   such an issue moves them: it appends each one to the sidecar, then rewrites the
+   its comments inline in the frontmatter. The first write to such an issue, a comment
+   write or any other, moves them: it appends each one to the sidecar, then rewrites the
    `.md` without the inline list. Those two halves are **separately durable and have
    no barrier between them** — the sidecar grows by append (rule 1) and the
    `.md` by temp-file + rename (§6) — so an interruption between them leaves the
    sidecar migrated while the `.md` still holds the inline list, and the next
-   comment write migrates again.
+   write migrates again.
 
    The migration must therefore be repeatable without duplicating anything:
 
@@ -502,6 +502,9 @@ An issue is **active** while its file lives in the store's hot directory and
   `closed/` first, then edits it in the hot directory (see below).
 - **Reopening** moves the file back to the hot directory, clears `closed` /
   `close_reason`, sets `status: open`, bumps `updated`, and re-enables writes.
+- **`status: closed` in the hot directory** is what a hand edit leaves, or a close that
+  stopped before its move. Such an issue counts as closed. Reopening it changes the file
+  where it lies, and closing it moves it and sets a missing `closed`.
 
 > **Why partition at all**, and why on open against closed only, is
 > [decision 0004](../decisions/0004-a-store-partitions-issues-into-open-and-closed-only.md).
@@ -521,7 +524,7 @@ An issue is **active** while its file lives in the store's hot directory and
   indentation without it. A reader accepts a `close_reason` or a comment `body` that lacks
   the indicator, because earlier versions wrote them so.
 - **Atomic on disk:** every file write is temp-file + `fsync` + `rename` over the
-  target, followed by an `fsync` of the parent directory so the new directory
+  target, which keeps its permissions, followed by an `fsync` of the parent directory so the new directory
   entry (the rename, or a newly created file) is itself durable across a crash —
   a reader never observes a torn file, and a survived rename never reverts. The
   **one** exception is the comment sidecar (§4.4), which is append-only — grown
