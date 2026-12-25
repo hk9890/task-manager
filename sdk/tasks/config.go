@@ -336,7 +336,7 @@ func findCentralRoot(fs vfs.FS, cfg GlobalConfig, e env.Environment, home string
 	if _, err := fs.Stat(filepath.Join(old, registryFileName)); err != nil {
 		return croot, nil
 	}
-	return "", fmt.Errorf("central_root %q is %s, which holds no stores; an earlier version read it as %s, and your stores are there: run 'taskmgr config set central_root %s --global' to keep them there, or move that directory to %s",
+	return "", fmt.Errorf("central_root %q is %s, which holds no stores; an earlier version read it as %s, and your stores are there: run 'taskmgr config set central_root %s --global' to keep them there, or move mapping.yaml and stores from there to %s",
 		cfg.CentralRoot, croot, old, old, croot)
 }
 

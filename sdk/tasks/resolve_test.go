@@ -337,7 +337,7 @@ func TestResolve_StoreLeavesDuringTheOpen_ResolvesAgain(t *testing.T) {
 
 // The holder of the central-root lock can wait for a store whose hook runs this
 // very command, so the wait has an end.
-func TestResolve_CentralLockHeldThroughout_KeepsTheFirstAnswer(t *testing.T) {
+func TestResolve_CentralLockHeldThroughout_GivesUpWithoutAnAnswer(t *testing.T) {
 	m := vfs.NewMem()
 	writeRegistry(t, m, testCentral, registryEntry{Path: "/w", Store: "mono"}, registryEntry{Path: "/w/app", Store: "gone"})
 	makeStore(t, m, "/w", storeDirFor("mono"), "mon")
@@ -346,9 +346,37 @@ func TestResolve_CentralLockHeldThroughout_KeepsTheFirstAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = unlock() }()
-	_, info, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, m, fakeEnv(nil), nil)
-	if err != nil || info.StorePath != storeDirFor("mono") {
-		t.Errorf("resolve = %+v, %v; want the ancestor's store", info, err)
+	for name, opts := range map[string]ResolveOptions{"directory": {WorkDir: "/w/app"}, "store name": {StoreName: "gone"}} {
+		if _, info, err := resolveWith(opts, m, fakeEnv(nil), nil); !errors.Is(err, errCentralStoresBusy) {
+			t.Errorf("resolve by %s = %+v, %v; want errCentralStoresBusy", name, info, err)
+		}
+	}
+}
+
+// busyFS holds the central-root lock for a number of tries, then finishes the
+// move that held it.
+type busyFS struct {
+	*vfs.Mem
+	tries  *int
+	finish func()
+}
+
+func (f busyFS) TryLock(path string) (func() error, bool, error) {
+	if *f.tries--; *f.tries > 0 {
+		return nil, false, nil
+	}
+	f.finish()
+	return f.Mem.TryLock(path)
+}
+
+func TestResolve_StoreBeingMovedForAWhile_WaitsForIt(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/w/app", Store: "app"})
+	tries := 4
+	fs := busyFS{Mem: m, tries: &tries, finish: func() { makeStore(t, m, "/w/app", storeDirFor("app"), "app") }}
+	_, info, err := resolveWith(ResolveOptions{StoreName: "app"}, fs, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("app") {
+		t.Errorf("resolve = %+v, %v; want the store once the move is done", info, err)
 	}
 }
 
@@ -363,6 +391,12 @@ func TestResolve_StoresWhereAnEarlierVersionReadTheTilde_NamesBothPlaces(t *test
 	}
 	_, _, resolveErr := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
 	_, initErr := initCentralWith("/dev/other", "other", "", m, fakeEnv(nil), nil)
+	if check, err := checkPublishWith(m, fakeEnv(nil)); err != nil || check != (PublishCheck{}) {
+		t.Errorf("sync check where sync is not set up = %+v, %v; want nothing", check, err)
+	}
+	if err := m.MkdirAll(old+"/stores/.git", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	_, checkErr := checkPublishWith(m, fakeEnv(nil))
 	for name, err := range map[string]error{"resolve": resolveErr, "init": initErr, "sync check": checkErr} {
 		if err == nil || errors.Is(err, ErrNoStore) || !strings.Contains(err.Error(), old) || !strings.Contains(err.Error(), testHome+"/tasks") {

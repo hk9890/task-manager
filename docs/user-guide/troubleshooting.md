@@ -47,8 +47,8 @@ there keeps the entry claiming its project.
 ## `central_root "~/…" is …, which holds no stores`
 
 Your `central_root` starts with `~`. Versions up to v0.18 read that as `~/.taskmgr`, so your
-stores are below it. Run the `config set` the message prints to keep them there, or move the
-directory to the new place it names. Do not run `taskmgr init`: it would start an empty store.
+stores are below it. Run the `config set` the message prints to keep them there, or move
+`mapping.yaml` and `stores/` to the new place it names. Do not run `taskmgr init`: it would start an empty store.
 
 ## `the move of this project's store to central store "<name>" was interrupted`
 

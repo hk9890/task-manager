@@ -288,8 +288,9 @@ caller-provided resolution origin — for the CLI, `--dir`/`-C` if given, else t
    nothing else matches, resolution tries the registry lock (§3), which a move holds, and
    resolves again until the store is there or the lock is free. It does the same when the
    store it chose, `--store-name` included, is missing, unfinished or gone at the moment it
-   is opened. After 500 ms it keeps the answer it has: the holder may wait for a store whose
-   pre-hook runs this very command. Without the wait
+   is opened. After 500 ms it fails and says that the central stores are being changed: the
+   holder may wait for a store whose pre-hook runs this very command, and an answer from a
+   registry in motion could name the wrong store. Without the wait
    a command that runs during a rename would write to an ancestor's store. Where the lock
    cannot be taken, such as on a read-only central root, the first result stands. No other
    read takes a lock.
@@ -332,7 +333,8 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
 - **Rename a central store** — rename the subfolder under `stores/` and update the
   entry's `store` field (`store move --rename`). Always within one filesystem, so the
   folder move is a plain rename. The folder moves first; if the registry write fails
-  the folder is moved back, leaving the untouched entry still pointing at it.
+  the folder is moved back, leaving the untouched entry still pointing at it. A folder
+  that cannot be moved back keeps the new name, and the entry follows it.
 - **Re-link a moved project** — update an entry's `path` to the project's new location
   (`store move --relink`). A pure registry edit, held to the same checks as the writers
   that create entries. It refuses when the store subfolder is not a **finished** store —
@@ -360,7 +362,8 @@ steps, holding the store's write lock and the registry lock:
 
 A failure in steps 1 to 3 removes the copy, puts `.tasks` back and rolls the entry back, so
 the command can be run again. Where `.tasks` cannot be put back, the entry and both copies
-stay, and the project is in the state of a promote killed between steps 2 and 3 (below). The move is complete after step 3. When step 4 cannot delete
+stay, and the project is in the state of a promote killed between steps 2 and 3 (below), or
+after step 3 when the copy already has its final name. The move is complete after step 3. When step 4 cannot delete
 every old file, the promote succeeds and logs `store_move_leftover` at warn with the path.
 Deleting the source in place was rejected: a deletion that stops half-way leaves no whole
 store in the project, and it unlinks the lock file while a writer can still arrive.

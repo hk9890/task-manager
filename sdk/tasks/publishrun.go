@@ -416,7 +416,13 @@ func checkPublishWith(fs vfs.FS, e env.Environment, opts ...Option) (PublishChec
 		return PublishCheck{}, nil
 	}
 	if p.croot, err = findCentralRoot(fs, cfg, e, home); err != nil {
-		return PublishCheck{}, err
+		// Stores at the place an earlier version used are reported only where
+		// sync is set up for them.
+		old := filepath.Join(lexCanon(cfg.CentralRoot, home, home), storesSubdir, ".git")
+		if _, statErr := fs.Stat(old); statErr == nil {
+			return PublishCheck{}, err
+		}
+		return PublishCheck{}, nil
 	}
 	p.dir = filepath.Join(p.croot, storesSubdir)
 	if _, err := fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {

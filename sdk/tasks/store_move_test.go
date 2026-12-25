@@ -680,6 +680,55 @@ func TestMoveToCentral_StoreCannotBePutBack_KeepsTheEntryThatNamesIt(t *testing.
 	}
 }
 
+// setAsideFS sets the store aside, reports a failure, and cannot rename it back.
+type setAsideFS struct{ crossFS }
+
+func (f setAsideFS) MoveTree(src, dst string) error {
+	if dst == "/dev/proj/.tasks" {
+		return errors.New("read-only file system")
+	}
+	err := f.crossFS.MoveTree(src, dst)
+	if err == nil && src == "/dev/proj/.tasks" {
+		err = errors.New("fsync failed")
+	}
+	return err
+}
+
+func TestMoveToCentral_SetAsideNotDurableNorUndone_KeepsBothCopies(t *testing.T) {
+	cross, staging := newCrossFS(t)
+	if _, err := moveToCentralWith("/dev/proj", "demo", setAsideFS{cross}, fakeEnv(nil), nil); !errors.Is(err, errNotRestored) {
+		t.Fatalf("move = %v, want errNotRestored", err)
+	}
+	for _, dir := range []string{staging, "/dev/proj/.tasks" + movedSuffix} {
+		if _, err := cross.Stat(filepath.Join(dir, "prj-abc123.md")); err != nil {
+			t.Errorf("the copy at %s is not whole: %v", dir, err)
+		}
+	}
+}
+
+// oneWayFS renames a central store, reports a failure, and cannot rename it back.
+type oneWayFS struct{ *vfs.Mem }
+
+func (f oneWayFS) MoveTree(src, dst string) error {
+	if dst == storeDirFor("old") {
+		return errors.New("read-only file system")
+	}
+	return errors.Join(f.Mem.MoveTree(src, dst), errors.New("fsync failed"))
+}
+
+func TestRenameCentral_CannotBeUndone_EntryFollowsTheStore(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/dev/proj", Store: "old"})
+	makeStore(t, m, "/dev/proj", storeDirFor("old"), "prj")
+	if _, err := renameCentralWith("old", "new", oneWayFS{m}, fakeEnv(nil)); !errors.Is(err, errNotRestored) {
+		t.Fatalf("rename = %v, want errNotRestored", err)
+	}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("new") {
+		t.Errorf("resolve = %+v, %v; want the store under its new name", info, err)
+	}
+}
+
 // undurableFS does the rename of the tree at from and then reports a failure, as
 // a rename whose directory cannot be synced does.
 type undurableFS struct {

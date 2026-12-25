@@ -379,10 +379,11 @@ func resolveLinkWith(l Link, fs vfs.FS, e env.Environment, sopts []Option) (*Sto
 // moment, as a dangling entry has none. Skipping it would hand the project an
 // ancestor's store. So when a store that is not whole decides the result,
 // resolution tries the central-root lock, which every such move holds, and
-// resolves again, until the store is there or the lock is free. It gives up
-// after moveWaitMax and keeps the answer it has: the holder may itself wait for
-// a store whose hook runs this command. Where the lock cannot be taken, such as
-// on a read-only central root, the first answer stands.
+// resolves again, until the store is there or the lock is free. It gives up with
+// an error after moveWaitMax: the holder may itself wait for a store whose hook
+// runs this command, and an answer from a registry in motion could name the
+// wrong store. Where the lock cannot be taken, such as on a read-only central
+// root, the first answer stands.
 func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Option) (*Store, ResolveInfo, error) {
 	s, info, gone, err := resolveOnce(opts, fs, e, sopts)
 	for start := time.Now(); gone != nil; {
@@ -393,7 +394,7 @@ func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Opti
 		if free {
 			_ = unlock()
 		} else if time.Since(start) >= moveWaitMax {
-			break
+			return nil, ResolveInfo{}, errCentralStoresBusy
 		} else {
 			time.Sleep(moveWaitRetry)
 		}
@@ -415,9 +416,13 @@ func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Opti
 	return s, info, err
 }
 
+// errCentralStoresBusy is a resolution that a store without a folder decides,
+// while another process moves or changes the central stores.
+var errCentralStoresBusy = errors.New("another taskmgr is moving or changing the central stores, and the store for this command is not in its place; try again")
+
 // moveWaitMax bounds the wait of a resolution for a store that is being moved,
-// which has no folder for a few milliseconds, and moveWaitRetry is the pause
-// between two tries.
+// and moveWaitRetry is the pause between two tries. A rename takes milliseconds;
+// a promote that copies to another filesystem can take longer than the limit.
 const (
 	moveWaitMax   = 500 * time.Millisecond
 	moveWaitRetry = 10 * time.Millisecond
@@ -878,7 +883,11 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 	if _, err := fs.Stat(dst); err == nil {
 		return "", fmt.Errorf("%w: %s", ErrStoreExists, dst)
 	}
-	if _, err := moveStoreDir(fs, src, dst); err != nil {
+	if _, err := moveStoreDir(fs, src, dst); errors.Is(err, errNotRestored) {
+		// The store is at dst: the entry follows it, or no command finds it.
+		entries[idx].Store = newName
+		return "", errors.Join(err, saveRegistry(fs, croot, entries))
+	} else if err != nil {
 		return "", err
 	}
 

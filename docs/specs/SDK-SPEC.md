@@ -1606,7 +1606,9 @@ Of the options it reads only `WithClock`.
   zero `PublishCheck` and writes nothing. So does a config with both `sync_interval` and
   `sync_warn_after` at `0`, a home that cannot be located, and a per-user config that
   cannot be read: as on any read (CONFIG-SPEC §1), where sync is not set up nothing here
-  may fail, and where it is, every write and `Publish` report the config. The durations
+  may fail, and where it is, every write and `Publish` report the config. A `central_root`
+  whose stores are where versions up to v0.18 put them (CONFIG-SPEC §2) is an error only
+  when sync is set up there. The durations
   are parsed only once sync is set up.
 - **`LastSync`** is the publish state file's, on the terms of `PublishStatus`.
 - **`Stale`** is `sync_warn_after` above zero and either no `LastSync`, one more than
