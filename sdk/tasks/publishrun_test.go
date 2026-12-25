@@ -233,6 +233,10 @@ func (l lockLog) TryLock(path string) (func() error, bool, error) {
 	return l.logged(name, unlock), true, nil
 }
 
+func (l lockLog) TryLockDir(dir, name string) (func() error, bool, error) {
+	return l.TryLock(filepath.Join(dir, name))
+}
+
 // publishFixture registers two central stores, out of name order, on a Mem
 // whose machine is "laptop" by hostname, and returns the publish seams with a
 // fakeGit over them. initialized makes the stores directory an initialized

@@ -97,6 +97,18 @@ type FS interface {
 	// platform contract is Lock's.
 	TryLock(path string) (unlock func() error, ok bool, err error)
 
+	// LockDir is Lock for the directory dir and the file name inside it, both
+	// held as one lock. The lock on the directory survives the deletion of the
+	// file, which a clean-up of untracked files does, and moves with the
+	// directory. The lock on the file keeps out a holder that knows only the
+	// file; it is also the whole lock where the filesystem cannot lock a
+	// directory. When dir was moved or removed during the wait, LockDir holds
+	// nothing and returns ErrDirMoved.
+	LockDir(dir, name string) (unlock func() error, err error)
+
+	// TryLockDir is LockDir without the wait, on TryLock's terms.
+	TryLockDir(dir, name string) (unlock func() error, ok bool, err error)
+
 	// Getwd returns the current working directory.
 	Getwd() (string, error)
 
@@ -120,6 +132,9 @@ type FS interface {
 
 // ErrCrossDevice is a MoveTree between two filesystems, which no rename can do.
 var ErrCrossDevice = errors.New("source and destination are on different filesystems")
+
+// ErrDirMoved is a LockDir whose directory left its path during the wait.
+var ErrDirMoved = errors.New("directory was moved")
 
 // IsNotExist reports whether err represents a "file not found" condition,
 // matching os.ErrNotExist. Callers use this instead of os.IsNotExist so that

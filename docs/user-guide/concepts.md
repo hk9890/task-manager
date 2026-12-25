@@ -137,5 +137,5 @@ into `closed/`, which git records as a rename, so history survives.
 - **`taskmgr` should be the only writer.** It validates every field and takes a lock before
   writing, so nothing malformed or half-written lands. If you edit a file by hand, keep
   its YAML valid: one file that does not parse makes every `list`, `ready` and `blocked`
-  in the store fail. Keep its `id` equal to its filename too. Nothing checks this: `list`
-  shows the `id`, but a command given that `id` does not find the file.
+  in the store fail. So does a file whose `id` is not its filename, such as a copy of an
+  issue file: correct the `id` line, or rename or remove the file the message names.

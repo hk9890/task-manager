@@ -35,3 +35,9 @@ func (fs osFS) TryLock(path string) (func() error, bool, error) {
 	_, err := fs.Lock(path)
 	return nil, false, err
 }
+
+// LockDir fails closed for the same reason as Lock.
+func (fs osFS) LockDir(dir, _ string) (func() error, error) { return fs.Lock(dir) }
+
+// TryLockDir fails closed for the same reason as Lock.
+func (fs osFS) TryLockDir(dir, _ string) (func() error, bool, error) { return fs.TryLock(dir) }

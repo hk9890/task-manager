@@ -73,12 +73,15 @@ type issueRow struct {
 // The rule itself is isReady/isBlocked in ready.go, shared with Store.Ready and
 // Store.Blocked — they are the same question asked through a different surface,
 // so they must not be able to disagree.
-func newIssueRow(iss *Issue, idx map[string]*Issue, closedStat func(string) bool) *issueRow {
+func newIssueRow(iss *Issue, idx map[string]*Issue, closed closedStat) (*issueRow, error) {
 	var open []string
 	if !iss.Status.IsClosed() {
-		open = openBlockers(idx, closedStat, iss)
+		var err error
+		if open, err = openBlockers(idx, closed, iss); err != nil {
+			return nil, err
+		}
 	}
-	return &issueRow{iss: iss, isReady: isReady(iss, open), isBlocked: isBlocked(iss, open)}
+	return &issueRow{iss: iss, isReady: isReady(iss, open), isBlocked: isBlocked(iss, open)}, nil
 }
 
 // Field implements query.Row.

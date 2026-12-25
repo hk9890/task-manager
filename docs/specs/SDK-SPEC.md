@@ -1301,6 +1301,7 @@ var (
     ErrGitMissing         // the process seam cannot find git on PATH
     ErrPublishBusy        // another publish or init holds the publish lock
     ErrStoreBusy          // a write of a store opened WithLockTimeout timed out on the write lock
+    ErrStoreMoved         // the store was moved while a write waited for the write lock
 )
 ```
 
@@ -1308,6 +1309,10 @@ var (
 (§1), of a store opened `WithLockTimeout` when another writer held the write lock for
 the whole timeout. The write wrote nothing and ran no hook, so the caller can try it
 again. The message names the store directory and the timeout.
+
+`ErrStoreMoved` is returned by the same calls when another process moved or renamed the
+store during the wait (TASK-STORAGE-SPEC §4.5). Nothing was written and no hook ran. The
+`Store` names a directory that is gone, so the caller resolves the store again.
 
 The five publishing sentinels are returned by `InitPublish` and `Publish` (§8). Each is
 wrapped in a message that names the directory and the command that fixes it, except `ErrPublishBusy`, which names the running publish's
@@ -1431,7 +1436,7 @@ func (e *HookDeniedError) Error() string
   unbounded writer, and the write returns `ErrStoreBusy` (§6)
   when `d` runs out first. The goroutine goes on waiting, because a `flock` wait cannot
   be cancelled, and releases both locks as soon as it holds them; until then it keeps
-  one goroutine and one open file. Polling with a non-blocking `flock` was rejected:
+  one goroutine and up to two open files. Polling with a non-blocking `flock` was rejected:
   each try reopens `.lock`, and a writer that blocks takes every hand-off before the
   next try, so the poller loses to it. A holder is another write, its pre-hooks
   (HOOK-SPEC §8), or a publish staging the central stores (§8).

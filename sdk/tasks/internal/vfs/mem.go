@@ -515,6 +515,17 @@ func (m *Mem) TryLock(path string) (func() error, bool, error) {
 	return func() error { lmu.Unlock(); return nil }, true, nil
 }
 
+// LockDir is Lock on the file name in dir. Mem moves no lock with a directory,
+// so ErrDirMoved comes from the real filesystem only.
+func (m *Mem) LockDir(dir, name string) (func() error, error) {
+	return m.Lock(filepath.Join(dir, name))
+}
+
+// TryLockDir is TryLock on the file name in dir.
+func (m *Mem) TryLockDir(dir, name string) (func() error, bool, error) {
+	return m.TryLock(filepath.Join(dir, name))
+}
+
 // lockMutex returns the in-process mutex for path, after the fault and
 // parent-directory checks op shares with every other method.
 func (m *Mem) lockMutex(op, path string) (*sync.Mutex, error) {

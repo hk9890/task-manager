@@ -489,6 +489,9 @@ func validateCommentDoc(c Comment) error {
 	if !c.Deleted && strings.TrimSpace(c.Body) == "" {
 		return invalid("body", "comment must have a non-empty body or deleted:true")
 	}
+	if v := timestampViolation("created", c.Created); v != nil {
+		return v
+	}
 	for _, f := range []struct{ name, value string }{
 		{"author", c.Author},
 		{"agent", c.Agent},

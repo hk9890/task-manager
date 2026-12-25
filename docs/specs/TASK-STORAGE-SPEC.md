@@ -219,7 +219,7 @@ Drilling a related issue should navigate fully, not just update the rail.
 
 | Field | Constraint |
 |---|---|
-| `id` | `^[a-z][a-z0-9]*-[0-9a-z]+$`, max 64; equals the filename stem. |
+| `id` | `^[a-z][a-z0-9]*-[0-9a-z]+$`, max 64; equals the filename stem. A file that holds another id fails every read of it, a scan included, as one that does not parse does: a write takes its path from `id`, so a change to a copied file would overwrite the original, and a scan would answer for the original from the copy. |
 | `title` | 1–200 chars after trim; single line (no `LF`); no control characters. |
 | `status` | exactly one of `open`, `in_progress`, `blocked`, `deferred`, `closed`. |
 | `type` | exactly one of `task`, `bug`, `feature`, `epic`, `chore`, `doc`. |
@@ -232,7 +232,7 @@ Drilling a related issue should navigate fully, not just update the rail.
 | `parent` | a valid ID (§3); must reference an existing issue; not self; no cycles. |
 | `blocked_by` | 0–256 items; each a valid ID; unique; no self; no cycles. |
 | `related` | 0–256 items; each a valid ID; unique; no self. |
-| `created` / `updated` / `closed` | `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` (§6). |
+| `created` / `updated` / `closed` | `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` (§6). The year has four digits after the conversion to UTC; the same holds for a comment's `created`. |
 | `close_reason` | 0–4096 chars; may be multi-line (block scalar). |
 | `body_external` | bool; omitted when false. Written by the store only (§4.6); never set by a caller. |
 | body (description) | Unbounded, but **at most 65536 bytes are stored in this file** — beyond that it moves to the content sidecar (§4.6). Verbatim markdown; trimmed of leading/trailing blank lines only. |
@@ -406,6 +406,14 @@ deleted: true
 | **Role** | Advisory exclusive write lock for the store (§7). Every write takes its `flock`, comment appends included. Not an issue; never parsed. |
 | **Format** | Empty; only its `flock` state matters. |
 
+A writer takes a `flock` on the store directory first, then the one on `.lock`, and holds
+both. In a local store `.lock` is an untracked file, so `git clean -fd` deletes it while a
+writer holds it, and the next writer would lock a new file. The directory cannot be
+deleted that way. After the wait the writer checks that the store's path still names the
+directory it locked; when the store was moved meanwhile, the write fails with
+`ErrStoreMoved` and writes nothing. The lock on `.lock` stays, for a version that takes
+only that one and for a filesystem that cannot lock a directory, such as NFS.
+
 ### 4.6 Content sidecar — `content/<id>`
 
 | | |
@@ -524,7 +532,7 @@ An issue is **active** while its file lives in the store's hot directory and
 ## 7. Concurrency & durability
 
 - **Single writer.** Every write holds the store lock: an in-process mutex, then the
-  `.lock` `flock` (§4.5). [ARCHITECTURE-SPEC.md](ARCHITECTURE-SPEC.md) §7 states the
+  `flock` on the store directory and on `.lock` (§4.5). [ARCHITECTURE-SPEC.md](ARCHITECTURE-SPEC.md) §7 states the
   invariant; [SDK-SPEC.md](SDK-SPEC.md) §7 states the bounded wait. Each file write
   follows §6.
 - **Reads are lock-free.** Atomic renames (§6) make this safe. A scan of the hot
@@ -561,7 +569,8 @@ There is no same-type constraint: any issue may parent or block any other.
 - **Ready** = `status: open` issues **of a work type** whose every `blocked_by`
   is closed. A blocker that exists in `closed/` counts as resolved; a reference
   that exists in neither the hot directory nor `closed/` is a dangling reference
-  and is a validation error, not silently treated as satisfied. A stored value
+  and is a validation error, not silently treated as satisfied. A `closed/` that cannot
+  be read answers neither way, so the read or write fails with that error. A stored value
   that is not a valid ID (§3) is dangling too: a reader resolves it to a file no
   more than a writer does (§10). Ordering: priority (most urgent first), then
   oldest `created`, then ID.
@@ -574,8 +583,9 @@ There is no same-type constraint: any issue may parent or block any other.
   `blocked` query predicates ([QUERY-SPEC.md](QUERY-SPEC.md) §2) give the same answer as the
   corresponding read methods. Documents are excluded from these two views only —
   they remain fully visible to `list`, `search`, and every filter expression.
-- **Cycles** in `blocked_by` are rejected at write time (DFS back-edge detection), and
-  so is a cycle in the `parent` chain. Both walks cover the hot directory only: an
+- **Cycles** in `blocked_by` are rejected at write time, and so is a cycle in the `parent`
+  chain. Only a cycle through the issue being written counts: an issue may be blocked by
+  one that lies on a stored cycle of others. Both walks cover the hot directory only: an
   edge into `closed/` ends the walk, so a cycle that runs through a closed issue is
   accepted while that issue is closed. A file edited by hand can hold
   a cycle too. A reader must end its walk on one.
@@ -601,6 +611,9 @@ A writer rejects, before anything touches disk:
   hot directory nor `closed/`;
 - dependency cycles;
 - an issue ID whose prefix does not match the store's configured `prefix`;
+- an allocated ID in a store whose configured `prefix` gives no valid ID (§3). Such a store
+  still opens for reading. A prefix over the §4.2 length that still gives valid IDs is
+  accepted here, because an early version created such stores;
 - a comment body that would serialize as a double-quoted (escaped) scalar;
 - a comment body over 65536 bytes — comments do not overflow (§4.6 rule 5);
 - a comment with neither a `body` nor `deleted: true`;

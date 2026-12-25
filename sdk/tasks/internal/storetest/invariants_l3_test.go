@@ -101,12 +101,13 @@ func TestL3_Invariants_DetectsSplitBrain(t *testing.T) {
 	wantViolation(t, check(t, s), "split-brain")
 }
 
-// Invariant 2: two files in one partition carrying the same ID. The scan keys on
-// the frontmatter, not the filename, so this is what a copied file looks like.
+// Invariant 2: two files in one partition carrying the same ID, which is what a
+// copied file looks like. The engine refuses to scan a hot directory in this
+// state, so the checker's own scan of closed/ is where it can still see it.
 func TestL3_Invariants_DetectsDuplicateIDsInAPartition(t *testing.T) {
 	s := openStore(t, func(rf *RawFixture) {
-		rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
-		rf.WriteIssue("tst-0002.md", issueMD("tst-0001", "open"))
+		rf.WriteIssue("closed/tst-0001.md", issueMD("tst-0001", "closed"))
+		rf.WriteIssue("closed/tst-0002.md", issueMD("tst-0001", "closed"))
 	})
 
 	wantViolation(t, check(t, s), "duplicate ID")

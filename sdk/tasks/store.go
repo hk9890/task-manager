@@ -73,6 +73,10 @@ var (
 	// another writer held the write lock for the whole timeout. Nothing was
 	// written; the write can be tried again.
 	ErrStoreBusy = errors.New("store busy")
+	// ErrStoreMoved is returned by a write that waited for the write lock while
+	// another process moved or renamed the store. Nothing was written; the store
+	// has to be resolved again.
+	ErrStoreMoved = errors.New("store was moved")
 )
 
 var prefixRe = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
@@ -581,6 +585,30 @@ func (s *Store) isInClosed(id string) (bool, error) {
 	return path == s.closedFilePath(id), err
 }
 
+// closedStatFn returns a function that checks whether an issue ID exists in the
+// closed/ partition using a cheap vfs.Stat (no parse). The returned function is
+// safe to call multiple times; each call performs one Stat.
+//
+// A value outside the ID grammar is in no partition and is never looked up:
+// joined onto closed/, a stored "../<open-id>" names the open issue's own file,
+// and the blocker would count as resolved while it is open.
+//
+// Only a missing file means "not closed". Any other failure is returned: a
+// closed/ that cannot be read would otherwise turn each closed blocker into an
+// open one.
+func (s *Store) closedStatFn() closedStat {
+	return func(id string) (bool, error) {
+		if !validIssueID(id) {
+			return false, nil
+		}
+		_, err := s.fs.Stat(s.closedFilePath(id))
+		if vfs.IsNotExist(err) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+}
+
 // getMutable loads an issue and rejects in-place edits to closed issues.
 // Returns ErrImmutable (wrapped with the id) when the issue lives in closed/
 // (TASK-STORAGE-SPEC §5). Caller holds the lock.
@@ -641,7 +669,7 @@ func (s *Store) getUnresolved(id string) (*Issue, error) {
 	}
 	data, err := s.fs.ReadFile(s.filePath(id))
 	if err == nil {
-		return parseIssue(id, data)
+		return parseIssue(id, id, data)
 	}
 	if !vfs.IsNotExist(err) {
 		return nil, err
@@ -653,14 +681,20 @@ func (s *Store) getUnresolved(id string) (*Issue, error) {
 		}
 		return nil, err
 	}
-	return parseIssue(id, data)
+	return parseIssue(id, id, data)
 }
 
-// parseIssue unmarshals an issue file, naming the id in the parse error.
-func parseIssue(id string, data []byte) (*Issue, error) {
+// parseIssue unmarshals the issue file named after id, naming the file label in
+// the error. The file must hold that issue: a write takes its path from the id
+// in the frontmatter, so a change to a copied file would overwrite the
+// original, and a scan would answer for the original from the copy.
+func parseIssue(id, label string, data []byte) (*Issue, error) {
 	iss, err := Unmarshal(data)
 	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", id, err)
+		return nil, fmt.Errorf("parse %s: %w", label, err)
+	}
+	if iss.ID != id {
+		return nil, fmt.Errorf("parse %s: the file holds the id %q, not its own name; correct the id line, or rename or remove the file", label, iss.ID)
 	}
 	return iss, nil
 }
@@ -689,9 +723,9 @@ func (s *Store) loadIssuesFromDir(dir, errPrefix string) ([]*Issue, error) {
 		if err != nil {
 			return nil, err
 		}
-		iss, err := Unmarshal(data)
+		iss, err := parseIssue(strings.TrimSuffix(name, FileExt), errPrefix+name, data)
 		if err != nil {
-			return nil, fmt.Errorf("parse %s%s: %w", errPrefix, name, err)
+			return nil, err
 		}
 		issues = append(issues, iss)
 	}
@@ -743,11 +777,25 @@ func (s *Store) allClosed() ([]*Issue, error) {
 // existing names as defence in depth so an ID never collides within one store.
 // If closed/ does not yet exist, it is treated as empty (TASK-STORAGE-SPEC §3).
 func (s *Store) nextID() (string, error) {
+	if err := s.checkPrefix(); err != nil {
+		return "", err
+	}
 	names, err := s.issueFileNames()
 	if err != nil {
 		return "", err
 	}
 	return newIDFromNames(s.cfg.Prefix, names), nil
+}
+
+// checkPrefix refuses to allocate an ID from a configured prefix that gives no
+// valid one: no read would accept the ID, and a prefix with a path separator
+// would put the file outside the store. Init refuses more, a prefix over
+// maxPrefixLen; an older version accepted one, and its store stays writable.
+func (s *Store) checkPrefix() error {
+	if validIssueID(s.cfg.Prefix + "-" + strings.Repeat("0", idTokenLen)) {
+		return nil
+	}
+	return fmt.Errorf("%s: invalid prefix %q: it gives no valid issue ID", filepath.Join(s.dir, ConfigFileName), s.cfg.Prefix)
 }
 
 // issueFileNames lists the entry names of the hot directory and of closed/: the
@@ -820,6 +868,9 @@ func (s *Store) allocateIDs(entries []BatchEntry) (ids []string, failed int, err
 		switch {
 		case id == "":
 			if taken == nil {
+				if err := s.checkPrefix(); err != nil {
+					return nil, -1, err
+				}
 				names, err := s.issueFileNames()
 				if err != nil {
 					return nil, -1, err
@@ -996,7 +1047,11 @@ func (s *Store) lockWait() (release func(), err error) {
 // half of withLock. A caller with no Store for the directory — a move — takes
 // the lock every writer of that store serializes on.
 func lockStoreDir(fs vfs.FS, dir string) (func() error, error) {
-	return fs.Lock(filepath.Join(dir, lockFileName))
+	unlock, err := fs.LockDir(dir, lockFileName)
+	if errors.Is(err, vfs.ErrDirMoved) {
+		return nil, fmt.Errorf("%w while this write waited for its lock: %s; run the command again", ErrStoreMoved, dir)
+	}
+	return unlock, err
 }
 
 // CreateInput describes a new issue. Zero values fall back to sensible
@@ -1777,19 +1832,31 @@ func (s *Store) checkRefsWith(iss *Issue, idx map[string]*Issue) error {
 
 	var violations []*ValidationError
 	if iss.Parent != "" {
-		if !s.refExists(idx, iss.Parent) {
+		exists, err := s.refExists(idx, iss.Parent)
+		if err != nil {
+			return err
+		}
+		if !exists {
 			violations = append(violations, dangling("parent", iss.Parent))
 		} else if cycle := findParentCycle(idx, iss.ID); cycle != "" {
 			violations = append(violations, invalid("parent", "parent cycle: %s", cycle))
 		}
 	}
 	for _, id := range iss.BlockedBy {
-		if !s.refExists(idx, id) {
+		exists, err := s.refExists(idx, id)
+		if err != nil {
+			return err
+		}
+		if !exists {
 			violations = append(violations, dangling("blocked_by", id))
 		}
 	}
 	for _, id := range iss.Related {
-		if !s.refExists(idx, id) {
+		exists, err := s.refExists(idx, id)
+		if err != nil {
+			return err
+		}
+		if !exists {
 			violations = append(violations, dangling("related", id))
 		}
 	}
@@ -1819,9 +1886,9 @@ func cycleViolation(idx map[string]*Issue, id string) *ValidationError {
 // refExists reports whether an ID is resolvable: either in the hot index idx or
 // in the closed/ partition (closedStatFn: a cheap Stat, no parse, and no lookup
 // at all for a value outside the ID grammar).
-func (s *Store) refExists(idx map[string]*Issue, id string) bool {
+func (s *Store) refExists(idx map[string]*Issue, id string) (bool, error) {
 	if _, ok := idx[id]; ok {
-		return true
+		return true, nil
 	}
 	return s.closedStatFn()(id)
 }

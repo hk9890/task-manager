@@ -972,7 +972,7 @@ func (p *publisher) tryLockStores() (unlock func(), busy string, err error) {
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		u, ok, err := p.fs.TryLock(filepath.Join(p.dir, name, lockFileName))
+		u, ok, err := p.fs.TryLockDir(filepath.Join(p.dir, name), lockFileName)
 		if vfs.IsNotExist(err) {
 			continue
 		}
