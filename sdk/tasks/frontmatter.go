@@ -19,6 +19,7 @@ package tasks
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -109,7 +110,7 @@ func Marshal(iss *Issue) ([]byte, error) {
 		Related:      iss.Related,
 		Created:      created,
 		Updated:      updated,
-		CloseReason:  iss.CloseReason,
+		CloseReason:  strings.TrimRight(iss.CloseReason, unicodeLineBreaks),
 		BodyExternal: iss.bodyExternal,
 	}
 	if !iss.Closed.IsZero() {
@@ -129,7 +130,7 @@ func Marshal(iss *Issue) ([]byte, error) {
 
 	var out bytes.Buffer
 	out.WriteString(fence + "\n")
-	out.Write(buf.Bytes())
+	out.Write(indentTabBlocks(buf.Bytes()))
 	out.WriteString(fence + "\n")
 
 	body := strings.TrimSpace(iss.Description)
@@ -139,6 +140,24 @@ func Marshal(iss *Issue) ([]byte, error) {
 		out.WriteString("\n")
 	}
 	return out.Bytes(), nil
+}
+
+// unicodeLineBreaks are the characters besides LF that YAML 1.1 ends a line
+// with. The encoder writes no LF after a block scalar that ends in one, which
+// joins the scalar to the line that follows it, so stored text never ends in one.
+const unicodeLineBreaks = "\u0085\u2028\u2029"
+
+// tabBlockRe matches the head of a top-level block scalar without an indentation
+// indicator whose text starts with a tab. The keys and the scalar are the ones
+// the encoder writes; the text of a scalar is indented, so none of it matches.
+var tabBlockRe = regexp.MustCompile(`(?m)^(body|close_reason): \|([-+]?\n  \t)`)
+
+// indentTabBlocks adds the indentation indicator that the encoder leaves out of
+// a block scalar that starts with a tab. The decoder refuses the scalar without
+// it: it takes the tab for indentation. A reader calls this too, for the files
+// that were written before the writer did.
+func indentTabBlocks(doc []byte) []byte {
+	return tabBlockRe.ReplaceAll(doc, []byte("$1: |2$2"))
 }
 
 // Unmarshal parses on-disk file bytes back into an Issue. Any legacy inline
@@ -175,7 +194,7 @@ func unmarshalWithLegacy(data []byte) (*Issue, []legacyComment, error) {
 
 	// Use legacyFrontmatter to capture old inline comments if present.
 	var lfm legacyFrontmatter
-	if err := yaml.Unmarshal([]byte(yamlPart), &lfm); err != nil {
+	if err := yaml.Unmarshal(indentTabBlocks([]byte(yamlPart)), &lfm); err != nil {
 		return nil, nil, fmt.Errorf("parse frontmatter: %w", err)
 	}
 

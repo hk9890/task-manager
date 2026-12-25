@@ -28,10 +28,38 @@ package cmd_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// A comment that does not fit on the disk leaves the log as it was, and the next
+// one reads back. A file size limit stands in for the full disk.
+func TestL4_CommentAdd_WriteCutShort_LeavesTheLogReadable(t *testing.T) {
+	root, issID := newTestStoreDir(t)
+	big := writeTempFile(t, "big.md", strings.Repeat("a line of the comment\n", 500))
+	addOverTheLimit := func() {
+		t.Helper()
+		out, err := exec.Command("sh", "-c", `ulimit -f 2; exec "$0" --dir "$1" comment add "$2" --file "$3"`,
+			taskmgrBin(t), root, issID, big).CombinedOutput()
+		if err == nil {
+			t.Fatalf("comment add over the size limit succeeded: %s", out)
+		}
+	}
+	addOverTheLimit()
+	if logs, err := filepath.Glob(filepath.Join(root, ".tasks", "comments", "*")); err != nil || len(logs) != 0 {
+		t.Errorf("a first comment that failed left %v (%v), want no file", logs, err)
+	}
+	if _, stderr, code := taskmgr(t, root, "comment", "add", issID, "first"); code != 0 {
+		t.Fatalf("comment add: exit %d, %s", code, stderr)
+	}
+	addOverTheLimit()
+	if _, stderr, code := taskmgr(t, root, "comment", "add", issID, "last"); code != 0 {
+		t.Fatalf("comment add after the failure: exit %d, %s", code, stderr)
+	}
+	showAndExpectCount(t, root, issID, 2)
+}
 
 // ── comment add ──────────────────────────────────────────────────────────────
 

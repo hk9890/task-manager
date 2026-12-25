@@ -17,6 +17,7 @@
 package vfs
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -125,9 +126,9 @@ func (osFS) WriteAtomic(name string, data []byte, perm os.FileMode) error {
 }
 
 // Append opens name with O_APPEND (creating it if absent) and writes data,
-// then fsyncs before closing. When the file did not exist before (a new dir
-// entry is created), the parent directory is also fsynced so that the new
-// entry is durable on crash.
+// then fsyncs before closing (see FS.Append). When the file did not exist
+// before (a new dir entry is created), the parent directory is also fsynced so
+// that the new entry is durable on crash.
 func (osFS) Append(name string, data []byte, perm os.FileMode) error {
 	// Detect whether the file already exists so we know if we are adding a new
 	// directory entry. We stat before opening; if stat returns ErrNotExist the
@@ -135,17 +136,16 @@ func (osFS) Append(name string, data []byte, perm os.FileMode) error {
 	_, statErr := os.Stat(name)
 	isNew := os.IsNotExist(statErr)
 
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, perm)
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_RDWR|os.O_APPEND, perm)
 	if err != nil {
 		return fmt.Errorf("vfs.Append open: %w", err)
 	}
-	if _, err := f.Write(data); err != nil {
+	if err := appendWhole(f, data); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("vfs.Append write: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("vfs.Append sync: %w", err)
+		if isNew {
+			err = errors.Join(err, os.Remove(name))
+		}
+		return fmt.Errorf("vfs.Append: %w", err)
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("vfs.Append close: %w", err)
@@ -154,6 +154,33 @@ func (osFS) Append(name string, data []byte, perm os.FileMode) error {
 		if err := fsyncDirFn(filepath.Dir(name)); err != nil {
 			return fmt.Errorf("vfs.Append fsyncDir: %w", err)
 		}
+	}
+	return nil
+}
+
+// appendWhole writes data at the end of f, on a line of its own, and syncs. On
+// a failure it cuts f back to the size it had.
+func appendWhole(f *os.File, data []byte) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	size := fi.Size()
+	if size > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, size-1); err != nil {
+			return err
+		}
+		if last[0] != '\n' {
+			data = append([]byte("\n"), data...)
+		}
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err != nil {
+		return errors.Join(err, f.Truncate(size))
 	}
 	return nil
 }

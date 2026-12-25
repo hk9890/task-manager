@@ -26,8 +26,11 @@ package tasks
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
 // ── L1: sanitizeCommentBody ────────────────────────────────────────────────
@@ -353,6 +356,81 @@ func TestCommentStream_AppendAndRead(t *testing.T) {
 	}
 	if got[1].ID != "efgh5678" || got[1].Body != "second note\n" {
 		t.Errorf("c2 wrong: %+v", got[1])
+	}
+}
+
+// Every body a writer accepts reads back as it was stored, and hides no other
+// comment. The pieces are the characters YAML gives a meaning to at the start,
+// the end or the break of a line.
+func TestAppendCommentDoc_AnyBody_ReadsBackBesideItsNeighbours(t *testing.T) {
+	pieces := []string{"\t", " ", "\n", "\u2028", "\u2029", "\u0085", "x", "---", "#", "|2", "\ufeff"}
+	for _, a := range pieces {
+		for _, b := range pieces {
+			for _, c := range pieces {
+				body := sanitizeCommentBody(a + b + "mid" + b + "\n" + c + "end" + a + c)
+				m := vfs.NewMem()
+				for i, text := range []string{"first", body, "last"} {
+					doc := Comment{ID: fmt.Sprintf("aaaaaaa%d", i), Created: time.Unix(0, 0), Body: text}
+					if err := appendCommentDoc(m, "/c/x.yml", doc); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, err := readCommentStream(m, "/c/x.yml")
+				if err != nil || len(got) != 3 {
+					t.Fatalf("body %q: read %d comments, %v; want 3", body, len(got), err)
+				}
+				if got[1].Body != body {
+					t.Errorf("body %q read back as %q", body, got[1].Body)
+				}
+			}
+		}
+	}
+}
+
+func TestReadCommentStream_CRLFCheckout_ReadsEveryComment(t *testing.T) {
+	m := vfs.NewMem()
+	for i, body := range []string{"one\nline two", "two", "three"} {
+		if err := appendCommentDoc(m, "/c/x.yml", Comment{ID: fmt.Sprintf("aaaaaaa%d", i), Created: time.Unix(0, 0), Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := m.ReadFile("/c/x.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseCommentStream(bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n")))
+	if err != nil || len(got) != 3 || got[0].Body != "one\nline two" {
+		t.Errorf("CRLF stream = %+v, %v; want the three comments with LF bodies", got, err)
+	}
+}
+
+// Earlier versions wrote a text that starts with a tab without the indicator.
+func TestRead_TabBlockWithoutIndicator_ReadsBack(t *testing.T) {
+	got, err := parseCommentStream([]byte("---\nid: aaaaaaa1\ncreated: 2026-06-04T15:22:37Z\nbody: |-\n  \tat Foo.java:12\n    body: |-\n  x\n"))
+	if err != nil || len(got) != 1 || got[0].Body != "\tat Foo.java:12\n  body: |-\nx" {
+		t.Errorf("comment = %+v, %v", got, err)
+	}
+	iss, err := Unmarshal([]byte("---\nid: agt-1\ntitle: t\nstatus: closed\ntype: task\npriority: 2\ncreated: 2026-06-04T15:22:37Z\nupdated: 2026-06-04T15:22:37Z\nclosed: 2026-06-04T15:22:37Z\nclose_reason: |-\n  \tok a\n  \tok b\n---\n"))
+	if err != nil || iss.CloseReason != "\tok a\n\tok b" {
+		t.Errorf("issue = %+v, %v", iss, err)
+	}
+}
+
+// An editor can save a sidecar without its final line feed.
+func TestAppendCommentDoc_NoFinalLineFeed_StartsANewLine(t *testing.T) {
+	m := vfs.NewMem()
+	first := bytes.TrimRight(marshalCommentDoc(Comment{ID: "aaaaaaa1", Created: time.Unix(0, 0), Body: "one"}), "\n")
+	if err := m.MkdirAll("/c", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.WriteAtomic("/c/x.yml", first, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendCommentDoc(m, "/c/x.yml", Comment{ID: "aaaaaaa2", Created: time.Unix(0, 0), Body: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readCommentStream(m, "/c/x.yml"); err != nil || len(got) != 2 {
+		t.Errorf("read %d comments, %v; want 2", len(got), err)
 	}
 }
 

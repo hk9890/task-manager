@@ -46,7 +46,9 @@ type FS interface {
 	WriteAtomic(name string, data []byte, perm os.FileMode) error
 
 	// Append opens name (creating it if necessary) with O_APPEND and writes
-	// data, then fsyncs. Used for the immutable comment sidecar.
+	// data, then fsyncs. When the file does not end in a line feed, one is
+	// written first, so data always starts a line. A write that fails leaves the
+	// file as it was. Used for the immutable comment sidecar.
 	Append(name string, data []byte, perm os.FileMode) error
 
 	// WriteInPlace replaces the content of name, creating it if necessary, by

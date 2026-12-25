@@ -339,6 +339,18 @@ func TestOsFS_WriteAtomic_DirSynced(t *testing.T) {
 	}
 }
 
+func TestOsFS_Append_FileWithoutFinalLineFeed_StartsALine(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "log")
+	for _, data := range []string{"one", "two\n", "three\n"} {
+		if err := vfs.NewOS().Append(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "one\ntwo\nthree\n" {
+		t.Errorf("content = %q, %v; want each append on its own line", got, err)
+	}
+}
+
 // TestOsFS_Append_CreateFsyncDir verifies that the first Append (which creates
 // a new dir entry) succeeds including the parent-dir fsync, and that a
 // subsequent Append (file already exists) also succeeds without dir fsync.

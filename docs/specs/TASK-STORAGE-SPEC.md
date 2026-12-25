@@ -233,7 +233,7 @@ Drilling a related issue should navigate fully, not just update the rail.
 | `blocked_by` | 0–256 items; each a valid ID; unique; no self; no cycles. |
 | `related` | 0–256 items; each a valid ID; unique; no self. |
 | `created` / `updated` / `closed` | `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` (§6). The year has four digits after the conversion to UTC; the same holds for a comment's `created`. |
-| `close_reason` | 0–4096 chars; may be multi-line (block scalar). |
+| `close_reason` | 0–4096 chars; may be multi-line (block scalar). Trailing U+0085, U+2028 and U+2029 are dropped (§4.4 rule 4). |
 | `body_external` | bool; omitted when false. Written by the store only (§4.6); never set by a caller. |
 | body (description) | Unbounded, but **at most 65536 bytes are stored in this file** — beyond that it moves to the content sidecar (§4.6). Verbatim markdown; trimmed of leading/trailing blank lines only. |
 
@@ -336,7 +336,8 @@ deleted: true
 1. **Append-only.** Every change — a new comment, an edit, or a delete — is a new
    document appended to the stream (`---\n` + the document). Existing documents are
    never rewritten; the sidecar is grown by append (§6). Appending does not touch
-   the task file.
+   the task file. An append starts a new line when the file does not end in one, and one
+   that fails cuts the file back to the size it had.
 2. **Identity & ordering.** A comment's `id` is an opaque, stable handle; it
    carries no ordering. Documents are stored in chronological **append order**, so
    position — not the id — gives sequence.
@@ -352,14 +353,16 @@ deleted: true
    appearing later in the stream wins — position gives sequence (rule 2).
 4. **Body sanitization is mandatory.** Before serialization the writer must
    normalize each body: convert CRLF/CR to LF, and strip trailing whitespace from
-   every line. This forces YAML to emit a readable block scalar (`body: |`)
+   every line, the Unicode line breaks U+0085, U+2028 and U+2029 included: a block scalar
+   that ends in one joins the next `---` to its last line. This forces YAML to emit a readable block scalar (`body: |`)
    instead of a double-quoted, `\n`-escaped one-liner. A writer **must not** emit a
    body that round-trips as a double-quoted scalar.
    - Trade-off: sanitization drops trailing whitespace, so markdown "two trailing
      spaces = hard line break" is not preserved. This is acceptable for comments.
 5. **A literal `---` inside a body is safe.** Block-scalar content is indented
    under `body:`, so a `---` line in a comment is body text, never a document
-   separator. The decoder splits only on `---` at column 0.
+   separator. The decoder splits only on `---` at column 0. It reads CRLF line endings,
+   which a checkout with `core.autocrlf` writes, as LF.
 6. **Sidecars survive close.** A closed issue's comment sidecar remains
    append-only — post-close verification notes are a real and supported pattern.
    Where each file lives on close is §5.
@@ -513,7 +516,10 @@ An issue is **active** while its file lives in the store's hot directory and
   (`2026-06-04T09:00:00Z`). Whole seconds keep diffs minimal and values readable.
 - **YAML emission:** two-space indent; fields in the schema order above; empty
   optional fields omitted (never written as `null` / `[]` / `""`). String scalars
-  that span multiple lines use block scalars.
+  that span multiple lines use block scalars. One that starts with a tab carries an
+  explicit indentation indicator (`|2`): the store's YAML decoder takes the tab for
+  indentation without it. A reader accepts a `close_reason` or a comment `body` that lacks
+  the indicator, because earlier versions wrote them so.
 - **Atomic on disk:** every file write is temp-file + `fsync` + `rename` over the
   target, followed by an `fsync` of the parent directory so the new directory
   entry (the rename, or a newly created file) is itself durable across a crash —

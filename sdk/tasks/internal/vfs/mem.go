@@ -305,6 +305,9 @@ func (m *Mem) Append(name string, data []byte, perm os.FileMode) error {
 	}
 
 	existing := m.files[name]
+	if len(existing) > 0 && existing[len(existing)-1] != '\n' {
+		data = append([]byte("\n"), data...)
+	}
 	combined := make([]byte, len(existing)+len(data))
 	copy(combined, existing)
 	copy(combined[len(existing):], data)
