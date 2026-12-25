@@ -444,7 +444,8 @@ one of them has already claimed is reported here — as the `shadowed` warning b
 not left to surface at the next mutation. A package that is merely **not installed yet**
 is written and reported as a warning: a store's config travels in git, so it legitimately
 names a package the machine writing it does not have. An entry that duplicates one
-already in the file exits `1`.
+already in the file exits `1`. So does a file whose `use:` is not one list (HOOK-SPEC
+§3.4), for `rm` too: neither can edit it, and the error names the repair.
 
 - **Output:** the entry and what it resolves to (`packageDTO` in JSON, §6). A package
   that is not installed, or whose name an earlier entry already provides, adds a warning
@@ -484,7 +485,7 @@ an entry. An entry whose package name or directory an earlier one already claime
 reported `shadowed` (HOOK-SPEC §3.5 rule 3) rather than omitted.
 
 A defect in a file's package *keys* rather than in one entry — a `use:` value that is not
-a list, or the withdrawn `hooks:` block — is listed here too, `broken`, named for the key
+a list, a `use:` key that is there more than once, or the withdrawn `hooks:` block — is listed here too, `broken`, named for the key
 and pathed at the file (HOOK-SPEC §3.4). Those defects stop every mutation, so this
 listing is where the reader finds out why.
 

@@ -429,6 +429,45 @@ func TestPackageList_ScalarUseEntryKeepsReadsWorking(t *testing.T) {
 	}
 }
 
+// Neither verb can edit a `use:` that is not one list, and each says why instead
+// of reporting success or an empty list.
+func TestPackageAddAndRm_UseThatIsNotOneList_RefusedWithTheRepair(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TASKMGR_HOME", home)
+	writeCmdHomePackage(t, home, "repo", "gate", `hooks:
+  - id: g
+    event: pre-create
+    run: ["/bin/true"]
+`)
+	root := newStore(t)
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"two keys": {"use:\n  - name: gate\nuse:\n  - name: note\n", "more than once"},
+		"a scalar": {"use: gate\n", "must hold a list"},
+	} {
+		for path, global := range map[string][]string{
+			filepath.Join(storeDataDir(root), "config.yaml"): nil,
+			filepath.Join(home, "config.yaml"):               {"--global"},
+		} {
+			content := []byte("prefix: tst\n" + tc.yaml)
+			if err := os.WriteFile(path, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, verb := range []string{"add", "rm"} {
+				args := append([]string{"--dir", root, "package", verb, "gate"}, global...)
+				if _, errOut, code := run(t, args...); code != 1 || !strings.Contains(errOut, tc.want) {
+					t.Errorf("%s: %v: exit %d, stderr %q; want 1 saying %q", name, args, code, errOut, tc.want)
+				}
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != string(content) {
+				t.Errorf("%s: a refused command changed %s:\n%s", name, path, got)
+			}
+			if err := os.WriteFile(path, []byte("prefix: tst\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // ── package rm ──────────────────────────────────────────────────────────────
 
 // `package add` could write an entry that wedges every mutation, and no verb

@@ -326,7 +326,7 @@ reach the configuration the store is already running with.
 the directory it resolves to and a status of `PackageOK`, `PackageMissing` or
 `PackageBroken` — the vocabulary the registry uses for its own entries (CONFIG-SPEC §3).
 It also reports a defect in a file's package *keys* rather than in one entry: a `use:`
-value that is not a list, or the withdrawn `hooks:` block ([HOOK-SPEC](HOOK-SPEC.md)
+value that is not a list, a repeated `use:` key, or the withdrawn `hooks:` block ([HOOK-SPEC](HOOK-SPEC.md)
 §3.4). Such a row is named for the key and carries the file's path. It never fails on an
 entry that will not load; reporting those is what it is for.
 
@@ -1253,12 +1253,17 @@ func (c *Config) UnmarshalYAML(node *yaml.Node) error
 func (g *GlobalConfig) UnmarshalYAML(node *yaml.Node) error
 func (r *PackageRef) UnmarshalYAML(node *yaml.Node) error
 func (r PackageRef) MarshalYAML() (any, error)
+
+func (c Config) UseError() error       // why Use cannot be edited, or nil
+func (g GlobalConfig) UseError() error
 ```
 
 They model the `use:` list by hand, so a hand-edited config file never fails the
-decode: a `use:` that is not a list, and the withdrawn `hooks:` key, are recorded
-as defects of the file; an entry that is not a mapping, or a bare `-`, is carried
-as a malformed entry, reported at the write and written back exactly as it was
+decode: a `use:` that is not a list, a repeated `use:` key, and the withdrawn `hooks:`
+key are recorded as defects of the file. With one of the first two, `Use` is empty,
+`UseError()` on the config returns the reason, and `UpdateConfig` and
+`UpdateGlobalConfig` refuse a write that carries entries. An entry that is not a
+mapping, or a bare `-`, is carried as a malformed entry, reported at the write and written back exactly as it was
 read. The two directions differ under any other YAML library, `gopkg.in/yaml.v3`
 included:
 

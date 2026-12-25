@@ -143,6 +143,20 @@ func TestOSRunner_Timeout(t *testing.T) {
 	}
 }
 
+// A child that holds the output open keeps Run past the deadline, but the process
+// that was asked for its decision gave it in time.
+func TestOSRunner_ExitInTimeWithAChildOnTheOutput_KeepsTheExitCode(t *testing.T) {
+	for script, want := range map[string]int{"sleep 5 & echo checked; exit 0": 0, "sleep 5 & echo checked; exit 3": 3} {
+		res := NewOS().Run(Spec{Argv: []string{"sh", "-c", script}, Timeout: 500 * time.Millisecond})
+		if res.Category != Completed || res.ExitCode != want {
+			t.Errorf("%q: category=%v exit=%d, want Completed/%d", script, res.Category, res.ExitCode, want)
+		}
+		if got := strings.TrimSpace(string(res.Stdout)); got != "checked" {
+			t.Errorf("%q: stdout = %q, want the message the process wrote", script, got)
+		}
+	}
+}
+
 func TestOSRunner_TimeoutZeroDisables(t *testing.T) {
 	r := NewOS()
 	res := r.Run(Spec{Argv: []string{"sh", "-c", "exit 0"}, Timeout: 0})

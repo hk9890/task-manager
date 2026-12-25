@@ -158,6 +158,7 @@ const (
 	hooksKey  = "hooks"
 	hooksHelp = "the `hooks:` key was withdrawn: a configuration no longer declares hooks, it lists the packages it takes them from. " +
 		"Move each entry into a package directory (HOOK-SPEC §3.6), add it with `taskmgr package add`, then delete the `hooks:` block from this file"
+	repeatedUseHelp = "the `use:` key is in this file more than once; put the entries of every list under one `use:` key"
 )
 
 // configDefect is something wrong with a config file's own package configuration
@@ -191,6 +192,11 @@ type configDefect struct {
 //
 // Both are carried instead: the first as a defect, the second as a malformed
 // entry that is reported at the write and written back verbatim.
+//
+// A second `use:` key, which a merge of two branches can leave, is a defect too.
+// Taking the key out here hides it from the decoder, which refuses any other
+// repeated key, and to read only one of the lists would drop the gates of the
+// other.
 func decodeConfigPackages(node *yaml.Node) (rest *yaml.Node, use []PackageRef, defects []configDefect) {
 	if node.Kind != yaml.MappingNode {
 		return node, nil, nil
@@ -198,9 +204,11 @@ func decodeConfigPackages(node *yaml.Node) (rest *yaml.Node, use []PackageRef, d
 	out := *node
 	out.Content = nil
 	var useNode *yaml.Node
+	repeated := false
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
 		if key.Value == useKey {
+			repeated = repeated || useNode != nil
 			useNode = value
 			continue
 		}
@@ -208,6 +216,9 @@ func decodeConfigPackages(node *yaml.Node) (rest *yaml.Node, use []PackageRef, d
 			defects = append(defects, configDefect{key: hooksKey, detail: hooksHelp})
 		}
 		out.Content = append(out.Content, key, value)
+	}
+	if repeated {
+		return &out, nil, append(defects, configDefect{key: useKey, detail: repeatedUseHelp})
 	}
 	use, defect := decodeUse(useNode)
 	if defect != nil {
@@ -247,15 +258,24 @@ func decodeUse(node *yaml.Node) ([]PackageRef, *configDefect) {
 // nullTag is yaml.v3's resolved tag for an empty value.
 const nullTag = "!!null"
 
-// hasDefect reports whether one config key is among a file's package defects.
-func hasDefect(defects []configDefect, key string) bool {
+// useError returns why the `use:` list of a file with these defects cannot be
+// edited, or nil when it can.
+func useError(defects []configDefect) error {
 	for _, d := range defects {
-		if d.key == key {
-			return true
+		if d.key == useKey {
+			return fmt.Errorf("the `use:` list cannot be edited until the file is repaired: %s", d.detail)
 		}
 	}
-	return false
+	return nil
 }
+
+// UseError returns why the file's Use list cannot be edited, or nil when it can.
+// Use is empty when it is not nil: the file has a `use:` that this version cannot
+// read as one list (HOOK-SPEC §3.4).
+func (c Config) UseError() error { return useError(c.defects) }
+
+// UseError is Config.UseError for the per-user config.
+func (g GlobalConfig) UseError() error { return useError(g.defects) }
 
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {

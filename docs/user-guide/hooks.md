@@ -255,6 +255,10 @@ empty.
 | `1`–`125` | **deny** — the message is the reason shown to the caller | a warning; the change already happened |
 | anything else | the hook itself broke (missing, killed, timed out) — treated as a deny | a warning |
 
+A hook that starts a background process redirects its output, as in
+`warm-cache >/dev/null 2>&1 &`. Otherwise the command waits up to two seconds for it, and with `hook_timeout: 0` until it
+ends.
+
 A hook never edits the issue. It decides, or it reports. If a gate wants a label added, it
 denies and says so, and the caller adds it and retries — which is exactly the loop an agent
 can follow on its own.

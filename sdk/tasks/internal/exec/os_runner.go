@@ -26,6 +26,7 @@ import (
 	osexec "os/exec"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -118,16 +119,24 @@ func (osRunner) Run(spec Spec) Result {
 	// it when taskmgr dies by a signal the group does not get, where the
 	// platform can.
 	detached := spec.Timeout > 0 && !spec.KeepGroup
+	// Set when os/exec cancels a process that still runs, which it never does
+	// after the process has exited.
+	var timedOut atomic.Bool
 	if spec.Timeout > 0 {
 		// On timeout, send SIGTERM to the whole group (the default would SIGKILL
 		// the spawned process alone); WaitDelay then upgrades to SIGKILL after
 		// KillGrace if it has not exited. A hook that ignores SIGTERM therefore
 		// still costs hook_timeout + KillGrace, the documented ceiling
 		// (HOOK-SPEC §8).
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.Cancel = func() error {
+			timedOut.Store(true)
+			if detached {
+				return killGroup(cmd.Process.Pid, syscall.SIGTERM)
+			}
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
 		if detached {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-			cmd.Cancel = func() error { return killGroup(cmd.Process.Pid, syscall.SIGTERM) }
 		}
 		cmd.WaitDelay = KillGrace
 	}
@@ -163,8 +172,10 @@ func (osRunner) Run(spec Spec) Result {
 	}
 
 	// A timeout kill must be classified as Timeout even though it surfaces as a
-	// signal kill — check the context first.
-	if ctx.Err() == context.DeadlineExceeded {
+	// signal kill — check for it first. The context alone does not tell: a process
+	// that exits in time and leaves a child on its output keeps Run waiting for
+	// up to WaitDelay, and the deadline can pass during that wait.
+	if timedOut.Load() {
 		// Sweep the group. os/exec's own escalation after WaitDelay is
 		// Process.Kill(), a SIGKILL to the leader alone, so a child that ignored
 		// the group SIGTERM — the ["sh", "-c", ...] tree killGroup exists for —
