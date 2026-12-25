@@ -53,7 +53,7 @@ func TestResolveHookArgv_InsidePackage(t *testing.T) {
 
 // A manifest is written once and read on every platform, so '/' has to count as
 // a separator wherever taskmgr runs. Testing only filepath.Separator left every
-// script-shipping package broken on Windows, which is a release target.
+// script-shipping package broken on Windows, where a store can be read.
 func TestResolveHookArgv_SlashCountsOnEveryPlatform(t *testing.T) {
 	got := resolveHookArgv([]string{"./hooks/x.sh", "--strict"}, "/pkg")
 	if !strings.HasSuffix(got[0], "hooks/x.sh") || !strings.HasPrefix(got[0], "/pkg") {

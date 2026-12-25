@@ -13,6 +13,9 @@ Or download an archive for your OS and architecture from the
 [releases page](https://github.com/hk9890/task-manager/releases) and put the binary on your
 `PATH`.
 
+`taskmgr` runs on Linux and macOS. On Windows, install it inside WSL: a native Windows
+build can read a store, but it cannot create or change an issue.
+
 ## Create a store
 
 ```bash

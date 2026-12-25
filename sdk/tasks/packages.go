@@ -620,8 +620,8 @@ func resolveHookArgv(run []string, dir string) []string {
 	a0 := out[0]
 	// '/' as well as the platform separator: a manifest is written once and read
 	// on every platform, and the documented form is "./hooks/x.sh". Testing only
-	// filepath.Separator would leave every such package broken on Windows, which
-	// is a release target — the exact failure the rule exists to prevent.
+	// filepath.Separator would leave every such package broken on Windows, where a
+	// store can be read — the exact failure the rule exists to prevent.
 	if a0 != "" && !isAbsAnyPlatform(a0) && (strings.ContainsRune(a0, '/') || strings.ContainsRune(a0, filepath.Separator)) {
 		out[0] = filepath.Join(dir, a0)
 	}
