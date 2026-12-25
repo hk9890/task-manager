@@ -113,6 +113,9 @@ func (osFS) WriteAtomic(name string, data []byte, perm os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("vfs.WriteAtomic close: %w", err)
 	}
+	if fi, err := os.Stat(name); err == nil {
+		perm = fi.Mode().Perm()
+	}
 	if err := os.Chmod(tmpName, perm); err != nil {
 		return fmt.Errorf("vfs.WriteAtomic chmod: %w", err)
 	}

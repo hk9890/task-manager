@@ -26,8 +26,8 @@ import (
 // Example shows the typical flow: open the store, create an issue, and list the
 // issues that are ready to work on (those with no open blockers).
 func Example() {
-	// Open the .tasks store by searching upward from the current directory.
-	store, err := tasks.Open("")
+	// Open the store of the current directory, local or central.
+	store, _, err := tasks.Resolve(tasks.ResolveOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}

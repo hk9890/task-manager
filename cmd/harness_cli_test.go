@@ -72,8 +72,8 @@ func taskmgr(t *testing.T, storeDir string, args ...string) (stdout, stderr stri
 }
 
 // taskmgrBin returns the path to the taskmgr binary, building it once per test
-// run. The binary is placed in os.TempDir() so it survives individual test
-// teardowns.
+// run. The binary is in the directory that TestMain makes for this run, so it
+// survives individual test teardowns.
 var (
 	_taskmgrBinPath string
 	_taskmgrBinErr  error
@@ -83,7 +83,8 @@ var (
 func taskmgrBin(t *testing.T) string {
 	t.Helper()
 	_taskmgrBinOnce.Do(func() {
-		bin := filepath.Join(os.TempDir(), "taskmgr-test-bin")
+		// Not in a shared place: another worktree's run would replace the binary.
+		bin := filepath.Join(os.Getenv("TASKMGR_TEST_BIN_DIR"), "taskmgr")
 		out, err := exec.Command("go", "build", "-o", bin,
 			"github.com/hk9890/task-manager/cmd/taskmgr").CombinedOutput()
 		if err != nil {

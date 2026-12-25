@@ -35,6 +35,7 @@ import (
 	"bytes"
 	"fmt"
 	"hash/fnv"
+	iofs "io/fs"
 	"path/filepath"
 	"strings"
 	"time"
@@ -394,7 +395,7 @@ func newCommentID() string {
 // comment to the sidecar before it rewrites the .md, and the two halves are
 // separately durable (TASK-STORAGE-SPEC §4.4 rule 7), so a crash between them
 // leaves the sidecar migrated while the .md still carries the inline list —
-// and the migration runs again on the next comment mutation. Random ids would
+// and the migration runs again on the next write. Random ids would
 // make the second run's documents look like new comments and every comment
 // would be read twice. A content-derived id lands on what the sidecar already
 // holds, which is what lets the migration skip it.
@@ -553,7 +554,8 @@ func (s *Store) Comments(id string) ([]Comment, error) {
 // migrateInlineComments checks whether the issue .md at issueFilePath still
 // contains old-style inline comments in its frontmatter. If it does, it
 // appends them to the sidecar and rewrites the issue .md without the
-// comments field. This is a one-time migration run on first sidecar touch.
+// comments field. This is for a comment write, which does not rewrite the .md
+// otherwise; every other write moves the comments in writeFiles.
 // The caller must hold the store lock.
 //
 // issueFilePath is the actual on-disk path to the .md file (hot or closed/).
@@ -570,46 +572,12 @@ func (s *Store) migrateInlineComments(issueFilePath string) error {
 		return nil // nothing to migrate
 	}
 
-	// Append legacy comments to the sidecar, in order.
-	//
-	// The appends and the .md rewrite below are separately durable and there is
-	// no barrier between them, so an interrupted migration — a crash, a full
-	// disk — leaves the sidecar written and the .md still carrying the inline
-	// list. The next comment mutation on this issue migrates again. Both halves
-	// must therefore be idempotent: ids come from migratedCommentID rather than
-	// newCommentID, and an id the sidecar already holds is skipped instead of
-	// appended a second time. Without the skip a retry would grow the sidecar
-	// on every attempt; without the derived id the skip could not recognize
-	// what the previous attempt wrote.
-	sidecarPath := s.commentsPath(iss.ID)
-	existing, err := readCommentStream(s.fs, sidecarPath)
+	fi, err := s.fs.Stat(issueFilePath)
 	if err != nil {
 		return err
 	}
-	migrated := make(map[string]struct{}, len(existing))
-	for _, c := range existing {
-		migrated[c.ID] = struct{}{}
-	}
-	for i, lc := range legacy {
-		id := migratedCommentID(lc, i)
-		if _, done := migrated[id]; done {
-			continue // written by an earlier attempt that did not reach the .md
-		}
-		created, tsErr := parseTimestamp(lc.Created)
-		if tsErr != nil {
-			// Use a fallback time if the timestamp is unparseable.
-			created = s.now()
-		}
-		c := Comment{
-			ID:      id,
-			Author:  lc.Author,
-			Created: created,
-			Body:    sanitizeCommentBody(lc.Body),
-		}
-		if err := appendCommentDoc(s.fs, sidecarPath, c); err != nil {
-			return fmt.Errorf("migrate comment to sidecar: %w", err)
-		}
-		migrated[id] = struct{}{}
+	if err := s.moveInlineComments(iss.ID, legacy, fi.Mode().Perm()); err != nil {
+		return err
 	}
 
 	// Rewrite the issue .md to the same path (hot or closed/) without the
@@ -620,6 +588,66 @@ func (s *Store) migrateInlineComments(issueFilePath string) error {
 		return err
 	}
 	return s.fs.WriteAtomic(issueFilePath, out, 0o644)
+}
+
+// moveInlineComments appends the inline comments of the issue id to its sidecar.
+// The caller holds the store lock and then writes the .md without them. A new
+// sidecar gets perm, the permissions of the .md: the text must not become
+// readable to more users because it moves.
+func (s *Store) moveInlineComments(id string, legacy []legacyComment, perm iofs.FileMode) error {
+	if len(legacy) == 0 {
+		return nil
+	}
+	if _, err := s.fs.Stat(s.commentsPath(id)); vfs.IsNotExist(err) {
+		if err := s.fs.MkdirAll(filepath.Dir(s.commentsPath(id)), 0o755); err != nil {
+			return fmt.Errorf("comments dir: %w", err)
+		}
+		if err := s.fs.WriteAtomic(s.commentsPath(id), nil, perm); err != nil {
+			return fmt.Errorf("create comment sidecar: %w", err)
+		}
+	}
+	// Append legacy comments to the sidecar, in order.
+	//
+	// The appends and the .md rewrite of the caller are separately durable and there is
+	// no barrier between them, so an interrupted migration — a crash, a full
+	// disk — leaves the sidecar written and the .md still carrying the inline
+	// list. The next write to this issue migrates again. Both halves
+	// must therefore be idempotent: ids come from migratedCommentID rather than
+	// newCommentID, and an id the sidecar already holds is skipped instead of
+	// appended a second time. Without the skip a retry would grow the sidecar
+	// on every attempt; without the derived id the skip could not recognize
+	// what the previous attempt wrote.
+	sidecarPath := s.commentsPath(id)
+	existing, err := readCommentStream(s.fs, sidecarPath)
+	if err != nil {
+		return err
+	}
+	migrated := make(map[string]struct{}, len(existing))
+	for _, c := range existing {
+		migrated[c.ID] = struct{}{}
+	}
+	for i, lc := range legacy {
+		commentID := migratedCommentID(lc, i)
+		if _, done := migrated[commentID]; done {
+			continue // written by an earlier attempt that did not reach the .md
+		}
+		created, tsErr := parseTimestamp(lc.Created)
+		if tsErr != nil {
+			// Use a fallback time if the timestamp is unparseable.
+			created = s.now()
+		}
+		c := Comment{
+			ID:      commentID,
+			Author:  lc.Author,
+			Created: created,
+			Body:    sanitizeCommentBody(lc.Body),
+		}
+		if err := appendCommentDoc(s.fs, sidecarPath, c); err != nil {
+			return fmt.Errorf("migrate comment to sidecar: %w", err)
+		}
+		migrated[commentID] = struct{}{}
+	}
+	return nil
 }
 
 // issueFilePath returns the actual on-disk path for an issue's .md file,

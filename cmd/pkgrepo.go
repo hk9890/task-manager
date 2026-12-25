@@ -34,6 +34,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -147,7 +148,7 @@ func addPackageRepo(url, as string) error {
 	if err != nil {
 		return err
 	}
-	out := repoAddedDTO{Name: name, Path: dir, URL: url}
+	out := repoAddedDTO{Name: name, Path: dir, URL: withoutLogin(url)}
 	for _, r := range repos {
 		if r.Name == name {
 			out.Packages = r.Packages
@@ -387,6 +388,7 @@ func repoRejectsGlobal() error {
 // last segment is the repository — so one split covers 'https://host/you/x.git'
 // and 'git@host:you/x.git' alike.
 func repoNameFromURL(url string) (string, error) {
+	url = withoutLogin(url) // the errors below name it
 	s := strings.TrimSpace(url)
 	s = strings.TrimSuffix(s, "/")
 	if i := strings.LastIndexAny(s, "/:"); i >= 0 {
@@ -406,8 +408,16 @@ func repoURL(dir string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	return withoutLogin(strings.TrimSpace(string(out)))
 }
+
+// loginRe matches the user and password of a URL with a scheme, up to the last @
+// before the path.
+var loginRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]+@`)
+
+// withoutLogin removes the user and password from every URL in s: a token must
+// not reach a listing, an error or the transcript of an agent.
+func withoutLogin(s string) string { return loginRe.ReplaceAllString(s, "$1") }
 
 // usedPackageDirs maps each directory the per-user config's `use:` entries
 // resolve to onto those entries, so a listing can say which of a repository's
@@ -479,11 +489,11 @@ func runGit(dir string, args ...string) error {
 	}
 	out, err := gitCommand(dir, args...).CombinedOutput()
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
+		msg, command := withoutLogin(strings.TrimSpace(string(out))), withoutLogin(strings.Join(args, " "))
 		if msg == "" {
-			return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+			return fmt.Errorf("git %s: %w", command, err)
 		}
-		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, msg)
+		return fmt.Errorf("git %s: %w: %s", command, err, msg)
 	}
 	return nil
 }

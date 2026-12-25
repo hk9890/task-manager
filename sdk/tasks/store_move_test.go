@@ -706,6 +706,23 @@ func TestMoveToCentral_SetAsideNotDurableNorUndone_KeepsBothCopies(t *testing.T)
 	}
 }
 
+func TestRenameCentral_RegistryWrittenButNotDurable_KeepsTheOldName(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/dev/proj", Store: "old"})
+	makeStore(t, m, "/dev/proj", storeDirFor("old"), "prj")
+	fs := &undurableWrites{Mem: m, left: 1}
+	if _, err := renameCentralWith("old", "new", fs, fakeEnv(nil)); err == nil {
+		t.Fatal("rename reported success")
+	}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("old") {
+		t.Errorf("resolve = %+v, %v; want the store under its old name", info, err)
+	}
+	if _, err := renameCentralWith("old", "new", fs, fakeEnv(nil)); err != nil {
+		t.Errorf("retry: %v", err)
+	}
+}
+
 // oneWayFS renames a central store, reports a failure, and cannot rename it back.
 type oneWayFS struct{ *vfs.Mem }
 
@@ -774,6 +791,20 @@ func TestMoveToCentral_StoreThatDoesNotOpen_RefusedBeforeAnyWrite(t *testing.T) 
 	}
 }
 
+// A local store above the project wins resolution, so the promoted store would
+// not answer in its own project.
+func TestMoveToCentral_BelowAnotherLocalStore_Refused(t *testing.T) {
+	m := vfs.NewMem()
+	makeStore(t, m, "/mono", "/mono/.tasks", "mon")
+	makeStore(t, m, "/mono/api", "/mono/api/.tasks", "api")
+	if _, err := moveToCentralWith("/mono/api", "api", m, fakeEnv(nil), nil); err == nil || !strings.Contains(err.Error(), "/mono/.tasks") {
+		t.Errorf("promote below a local store = %v, want a refusal that names it", err)
+	}
+	if _, err := m.Stat("/mono/api/.tasks"); err != nil {
+		t.Errorf("a refused promote moved the store: %v", err)
+	}
+}
+
 // linkedFS resolves the project's .tasks as a symbolic link to elsewhere.
 type linkedFS struct{ *vfs.Mem }
 
@@ -828,6 +859,8 @@ func TestRelinkCentral_RefusesAnUnfinishedStore(t *testing.T) {
 // a registered one only in case is refused wherever a name is chosen.
 func TestNewStoreName_RefusesACaseOnlyTwin(t *testing.T) {
 	m := vfs.NewMem()
+	mkProject(t, m, "/dev/a")
+	mkProject(t, m, "/dev/b")
 	if _, err := initCentralWith("/dev/a", "Proj", "", m, fakeEnv(nil), nil); err != nil {
 		t.Fatalf("init Proj: %v", err)
 	}

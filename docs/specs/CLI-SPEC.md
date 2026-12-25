@@ -259,7 +259,7 @@ Create a new store for the current project — centrally by default, or locally 
 - **Central (default):** creates `<central_root>/stores/<name>/` as an ordinary
   store and adds a registry entry mapping the current project path to it. `--store-name`
   must match the store-name grammar (CONFIG-SPEC §3). Fails if that subfolder or a
-  registry entry for this path already exists. Central is the default because only a
+  registry entry for this path already exists, and if the project directory does not. Central is the default because only a
   registered store has a name, and only a named store has [links](#links).
   It is refused where a local store resolves from the project: that store wins
   resolution, so the central one would never answer, and the error names
@@ -321,7 +321,7 @@ required, and they are mutually exclusive.
 - **`--central`** requires a store that resolves as `local`; a store that is already
   central is an error. The store moves to `<central_root>/stores/<to>` and an entry is
   added for the project path. Fails if that subfolder or an entry for this path already
-  exists. **The local `.tasks` directory is gone afterwards** — there is no confirmation
+  exists, and below another local store (CONFIG-SPEC §5). **The local `.tasks` directory is gone afterwards** — there is no confirmation
   prompt (the CLI is agent-facing and never prompts) and no git interaction, so
   committing the removal is the user's to do.
 - **`--rename`** requires a store that resolves as `central` or `override_name`; use
@@ -709,9 +709,9 @@ per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
   pre-hook runs under the store lock.
 - **The start.** A due check starts the running `taskmgr` binary as `taskmgr sync`, in a
   session of its own, with no terminal and its output discarded, and the command exits
-  without waiting for it. The child runs with `SSH_ASKPASS_REQUIRE=never` and
-  `GCM_INTERACTIVE=never` added to the environment, so ssh and the Git Credential Manager
-  open no dialog nobody asked for: a push that needs a passphrase fails, and `taskmgr
+  without waiting for it. The child runs without `SSH_ASKPASS`, and with
+  `SSH_ASKPASS_REQUIRE=never` and `GCM_INTERACTIVE=never` added to the environment, so git,
+  ssh and the Git Credential Manager open no dialog nobody asked for: a push that needs a passphrase fails, and `taskmgr
   sync` at a terminal shows what it needs. A failed sync is seen only through the warning below;
   `taskmgr sync` by hand shows its reason.
 - **The warning.** While the mirror is stale, each checking command prints one line on
@@ -801,7 +801,7 @@ refused.
 | `--label <l>` | Field flag (§3.1). Repeatable or comma-separated: all of them. |
 | `--parent <id>` | Field flag (§3.1). One issue ID or issue link; a comma or a second `--parent` is refused. |
 | `--all` | Include closed issues (reads the cold partition). |
-| `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` sorts by priority alone. Every sort breaks ties on `id` (deterministic order). |
+| `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` is the same order. Every sort breaks ties on `id` (deterministic order). |
 | `--reverse` | Reverse the sort order. |
 | `--limit <n>` | Cap the number of results (`0` = all). |
 | `--link` | Print the query's link in its one written form, one line, and run no query. Refused with `--json`, and on a local store, which has no registry name. |
@@ -946,7 +946,7 @@ Create a new issue and allocate its ID.
 |---|---|---|
 | `--title <t>` | — | **Required** unless `--from` is given. Issue title. |
 | `--description <md>` | empty | Description (markdown body). |
-| `--description-file <path>` | — | Read the description from a file (`-` = stdin). |
+| `--description-file <path>` | — | Read the description from a file (`-` = stdin). An empty one is refused, because it is what a failed command before the pipe leaves. |
 | `--type <t>` | `task` | `task` \| `bug` \| `feature` \| `epic` \| `chore` \| `doc`. `doc` carries a document rather than work: it is an ordinary issue but never appears in `ready` / `blocked` (TASK-STORAGE-SPEC §9). Use `--description-file` to load a page from disk; a large body is stored in the content sidecar automatically (TASK-STORAGE-SPEC §4.6). |
 | `--priority <n>` | `2` | `0` (critical) … `4` (trivial). |
 | `--assignee <a>` | empty | Assignee. |
@@ -1065,7 +1065,7 @@ The envelope is a JSON object (timestamps RFC3339):
   responsible for sanitizing source data to fit the model.
 - **Output:** `{"source_id", "id", "store"}` for a single import; with `--batch`, a
   JSON array of `{"source_id", "id", "store", "error"}` (one per record, `[]` for an
-  empty stream) and a
+  empty stream; a record that a pre-hook denied also carries its `hints`) and a
   **exit `1` if any record failed** (the others still land). A record that is JSON but
   not an envelope, such as one with a string for `priority`, fails alone. Input that is
   not JSON ends the stream, because no next record can be found after it: the array of the
@@ -1090,7 +1090,7 @@ Apply a partial update.
 | `--add-label <l>` | Add a label; repeatable. |
 | `--remove-label <l>` | Remove a label; repeatable. |
 | `--set-labels <l,…>` | Replace the entire label set. |
-| `--clear-labels` | Remove all labels. |
+| `--clear-labels` | Remove all labels, before `--set-labels`, `--add-label` and `--remove-label` apply. |
 
 - Setting `--status closed` transitions the issue to closed (stamps the close time
   and moves it to the cold partition) but records **no** reason — use `close
@@ -1260,6 +1260,10 @@ tool.
 | Option | Default | Meaning |
 |---|---|---|
 | `--list` | off | Print the topic roster instead of the guide: id, kind (`core`/`package`), and one line of contents. `--json` gives `guideTopicDTO[]` (§6). |
+
+Where the rules of the store or of a package cannot be read — the store does not open, a
+package is not installed or does not load — every form except `--list` ends with a section
+`NOT IN THIS GUIDE` that names each one and the reason.
 
 **This command does not fail on the state of the machine.** No store resolving, a
 `use:` entry naming an uninstalled package, a fragment whose file is missing — each

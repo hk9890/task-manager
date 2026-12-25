@@ -257,7 +257,12 @@ func runImportBatch(s *tasks.Store, data []byte) error {
 				continue
 			}
 		}
-		results = append(results, importResult{SourceID: e.SourceID, Error: err.Error()})
+		failed := importResult{SourceID: e.SourceID, Error: err.Error()}
+		var denied *tasks.HookDeniedError
+		if errors.As(err, &denied) {
+			failed.Hints = denied.Hints
+		}
+		results = append(results, failed)
 		failures++
 	}
 	if err := printJSON(results); err != nil {

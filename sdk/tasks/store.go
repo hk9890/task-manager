@@ -1253,7 +1253,7 @@ type UpdateInput struct {
 	SetLabels    []string // replace the label set wholesale
 	AddLabels    []string
 	RemoveLabels []string
-	ClearLabels  bool
+	ClearLabels  bool // start from no labels; the other three then apply
 }
 
 // Update applies a partial update to an issue.
@@ -1374,7 +1374,8 @@ func applyNonStatusFields(iss *Issue, in UpdateInput) {
 		iss.Title = strings.TrimSpace(*in.Title)
 	}
 	if in.Description != nil {
-		iss.Description = *in.Description
+		// As it will be stored, so that the same body again is no change.
+		iss.Description = trimBody(*in.Description)
 	}
 	if in.Type != nil {
 		iss.Type = *in.Type
@@ -1396,7 +1397,8 @@ func (s *Store) applyStatus(iss *Issue, status Status, reason string) {
 	prev := iss.Status
 	iss.Status = status
 	switch {
-	case status.IsClosed() && !prev.IsClosed():
+	// A zero Closed on a closed issue is a hand edit of the status alone.
+	case status.IsClosed() && (!prev.IsClosed() || iss.Closed.IsZero()):
 		iss.Closed = s.now()
 		if reason != "" {
 			iss.CloseReason = reason
@@ -1411,11 +1413,10 @@ func (s *Store) applyStatus(iss *Issue, status Status, reason string) {
 
 func applyLabels(iss *Issue, in UpdateInput) {
 	switch {
-	case in.ClearLabels:
-		iss.Labels = nil
-		return
 	case in.SetLabels != nil:
 		iss.Labels = dedupe(in.SetLabels)
+	case in.ClearLabels:
+		iss.Labels = nil
 	}
 	if len(in.AddLabels) > 0 {
 		iss.Labels = dedupe(append(iss.Labels, in.AddLabels...))
@@ -1475,6 +1476,10 @@ func (s *Store) Close(id, reason string) (*MutationResult, error) {
 		old = cloneIssue(iss)
 		s.applyStatus(iss, StatusClosed, reason)
 		iss.Updated = s.now()
+		// Before the hooks: they never run for a close the engine refuses.
+		if err := s.validateWrite(iss); err != nil {
+			return err
+		}
 		preHints, err = s.gateWrite(hs, transClose, old, iss, nil, func() error { return s.closeMove(iss) })
 		if err != nil {
 			return err
@@ -1522,7 +1527,15 @@ func (s *Store) closeMove(iss *Issue) error {
 // records a rename rather than a delete plus an add.
 func (s *Store) closeMoveMD(id string, data []byte) error {
 	closedPath := s.closedFilePath(id)
-	if err := s.fs.WriteAtomic(closedPath, data, 0o644); err != nil {
+	fi, err := s.fs.Stat(s.filePath(id))
+	if vfs.IsNotExist(err) {
+		// An import that lands closed: there is no hot file yet.
+		return s.fs.WriteAtomic(closedPath, data, 0o644)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.fs.WriteAtomic(closedPath, data, fi.Mode().Perm()); err != nil {
 		return err
 	}
 	// Step 3: rename the hot-dir file over the closed-dir file (git rename).
@@ -1562,9 +1575,10 @@ func (s *Store) Reopen(id string) (*MutationResult, error) {
 		if err != nil {
 			return err
 		}
-		if !inClosed {
-			// Not in closed/ — nothing to reopen. Idempotent no-op: return the
-			// issue unchanged, no write, no hooks.
+		if !inClosed && !iss.Status.IsClosed() {
+			// Nothing to reopen. Idempotent no-op: return the issue unchanged, no
+			// write, no hooks. A closed status outside closed/ is what a close
+			// that stopped before its last rename leaves, and is reopened.
 			newIss, fired = iss, false
 			return nil
 		}
@@ -1588,16 +1602,35 @@ func (s *Store) Reopen(id string) (*MutationResult, error) {
 
 // reopenWrite moves a reopened issue's .md from closed/ back to the hot dir,
 // writing the supplied (already-materialized and validated) end-state. The
-// caller holds the store lock. It writes the content to the closed-dir path
-// atomically and then renames it to the hot dir, preserving git rename history.
+// caller holds the store lock. It renames the file to the hot dir, preserving git
+// rename history, and writes the content there. An issue that is closed by its
+// status alone is in the hot dir already.
 func (s *Store) reopenWrite(iss *Issue) error {
 	src := s.closedFilePath(iss.ID)
 	dst := s.filePath(iss.ID)
+	inClosed, err := s.isInClosed(iss.ID)
+	if err != nil {
+		return err
+	}
 	return s.writeFiles(iss, func(data []byte) error {
-		if err := s.fs.WriteAtomic(src, data, 0o644); err != nil {
+		if !inClosed {
+			if err := s.fs.WriteAtomic(dst, data, 0o644); err != nil {
+				return err
+			}
+			// A close that stopped before its last rename left a copy in closed/.
+			// The reopen has landed, so a failure here is not one of the write: the
+			// copy is inert, because the hot file wins.
+			_ = s.fs.Remove(src)
+			return nil
+		}
+		// Move first: a file in closed/ is never edited in place (§5).
+		if err := s.fs.Rename(src, dst); err != nil {
 			return err
 		}
-		return s.fs.Rename(src, dst)
+		if err := s.fs.WriteAtomic(dst, data, 0o644); err != nil {
+			return errors.Join(err, s.fs.Rename(dst, src))
+		}
+		return nil
 	})
 }
 

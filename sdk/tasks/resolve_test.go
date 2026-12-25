@@ -19,6 +19,7 @@ package tasks
 import (
 	"errors"
 	"fmt"
+	iofs "io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -422,6 +423,7 @@ func TestResolve_DanglingEntryThatDoesNotDecide_TakesNoLock(t *testing.T) {
 
 func TestInitCentral_SecondInit_SaysTheProjectHasAStore(t *testing.T) {
 	m := vfs.NewMem()
+	mkProject(t, m, "/dev/proj")
 	if _, err := initCentralWith("/dev/proj", "proj", "", m, fakeEnv(nil), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -576,8 +578,71 @@ func TestStore_Name(t *testing.T) {
 	}
 }
 
+func mkProject(t *testing.T, m *vfs.Mem, dir string) {
+	t.Helper()
+	if err := m.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitCentral_NoSuchProject_RegistersNothing(t *testing.T) {
+	m := vfs.NewMem()
+	if _, err := initCentralWith("/dev/typo", "app", "", m, fakeEnv(nil), nil); err == nil {
+		t.Error("a store was registered for a directory that does not exist")
+	}
+	mkProject(t, m, "/dev/app")
+	if _, err := initCentralWith("/dev/app", "app", "", m, fakeEnv(nil), nil); err != nil {
+		t.Errorf("init of the real project after the typo: %v", err)
+	}
+}
+
+func TestInitCentral_RegistryWriteFails_RetryWorks(t *testing.T) {
+	m := vfs.NewMem()
+	mkProject(t, m, "/dev/app")
+	boom := errors.New("disk full")
+	m.FailOn("WriteAtomic", filepath.Join(testCentral, registryFileName), boom)
+	if _, err := initCentralWith("/dev/app", "app", "", m, fakeEnv(nil), nil); !errors.Is(err, boom) {
+		t.Fatalf("init = %v, want the write failure", err)
+	}
+	if _, err := initCentralWith("/dev/app", "app", "", m, fakeEnv(nil), nil); err != nil {
+		t.Errorf("retry: %v", err)
+	}
+}
+
+// The write of the registry can fail after it replaced the file. The entry must
+// not stay without its store.
+func TestInitCentral_RegistryWrittenButNotDurable_RetryWorks(t *testing.T) {
+	m := vfs.NewMem()
+	mkProject(t, m, "/dev/app")
+	fs := &undurableWrites{Mem: m, left: 1}
+	if _, err := initCentralWith("/dev/app", "app", "", fs, fakeEnv(nil), nil); err == nil {
+		t.Fatal("init reported success")
+	}
+	if _, err := initCentralWith("/dev/app", "app", "", fs, fakeEnv(nil), nil); err != nil {
+		t.Errorf("retry: %v", err)
+	}
+}
+
+// undurableWrites writes the registry and reports a failure, left times.
+type undurableWrites struct {
+	*vfs.Mem
+	left int
+}
+
+func (f *undurableWrites) WriteAtomic(name string, data []byte, perm iofs.FileMode) error {
+	err := f.Mem.WriteAtomic(name, data, perm)
+	if filepath.Base(name) == registryFileName && f.left > 0 {
+		f.left--
+		return errors.New("fsync failed")
+	}
+	return err
+}
+
 func TestInitCentral_CreatesAndRegisters(t *testing.T) {
 	m := vfs.NewMem()
+	mkProject(t, m, "/dev/myproj")
+	mkProject(t, m, "/dev/other")
+	mkProject(t, m, "/dev/x")
 	s, err := initCentralWith("/dev/myproj", "myproj", "", m, fakeEnv(nil), nil)
 	if err != nil {
 		t.Fatalf("initCentral: %v", err)

@@ -17,6 +17,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -567,13 +568,16 @@ Plain text to stdout; pass --json to wrap it as {"guide": "..."}, or with --list
 to get the topics as an array.`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		topics, store := packageGuideTopics()
+		topics, store, missing := packageGuideTopics()
 		if guideFlags.list {
 			return runGuideList(topics)
 		}
 		text, err := guideOutput(args, topics, store)
 		if err != nil {
 			return err
+		}
+		if len(missing) > 0 {
+			text = strings.TrimRight(text, "\n") + "\n\nNOT IN THIS GUIDE\n\n  - " + strings.Join(missing, "\n  - ") + "\n"
 		}
 		if flagJSON {
 			return printJSON(guideDTO{Guide: text})
@@ -758,24 +762,37 @@ func runGuideList(topics []tasks.GuideTopic) error {
 
 // packageGuideTopics reads the guide sections the packages of this machine and
 // this store contribute, and the registry name of the store, "" when none
-// resolves or it is local. It swallows every failure by design.
+// resolves or it is local. missing says, one line each, what kept the rules of a
+// store or a package out: an agent that follows the guide has to know that there
+// are rules it does not see.
 //
-// A store that does not resolve is the ordinary case for this command — an agent
-// runs the guide before it knows where it is standing — and then the per-user
-// config is still worth reading on its own. Neither path returns an error to the
-// caller: see the file comment on why this command may not fail.
-func packageGuideTopics() ([]tasks.GuideTopic, string) {
-	if s, err := openStore(); err == nil {
-		if ts, err := s.GuideTopics(); err == nil {
-			return ts, s.Name()
+// No failure is an error: see the file comment on why this command may not fail.
+// That no store resolves is the ordinary case — an agent runs the guide before
+// it knows where it is standing — and then the per-user config is still worth
+// reading on its own.
+func packageGuideTopics() (topics []tasks.GuideTopic, store string, missing []string) {
+	var packages []tasks.PackageInfo
+	s, err := openStore()
+	if err == nil {
+		store = s.Name()
+		topics, err = s.GuideTopics()
+		packages, _ = s.Packages()
+	} else {
+		if !errors.Is(err, tasks.ErrNoStore) {
+			missing = append(missing, "the rules of this store, which does not open: "+err.Error())
 		}
-		return nil, s.Name()
+		topics, err = tasks.GlobalGuideTopics()
+		packages, _ = tasks.GlobalPackages()
 	}
-	ts, err := tasks.GlobalGuideTopics()
 	if err != nil {
-		return nil, ""
+		missing = append(missing, "the rules of the packages: "+err.Error())
 	}
-	return ts, ""
+	for _, p := range packages {
+		if p.Status != tasks.PackageOK {
+			missing = append(missing, fmt.Sprintf("the rules of package %s, which is %s: %s", p.Name, p.Status, p.Detail))
+		}
+	}
+	return topics, store, missing
 }
 
 func init() {

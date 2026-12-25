@@ -171,6 +171,9 @@ func listQuery(cmd *cobra.Command, ff *filterFlags, args []string) (*tasks.Store
 			return nil, tasks.Filter{}, fmt.Errorf("--%s and the query link both give the query: give one of them", name)
 		}
 	}
+	if n := len(tasks.LinkScheme); len(args[0]) < n || !strings.EqualFold(args[0][:n], tasks.LinkScheme) {
+		return nil, tasks.Filter{}, &usageError{cmd: cmd, msg: fmt.Sprintf("%q is not a query link; a filter expression goes to -q", args[0])}
+	}
 	l, err := tasks.ParseLink(args[0])
 	if err != nil {
 		return nil, tasks.Filter{}, err

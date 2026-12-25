@@ -123,7 +123,7 @@ func TestQueryLink_ListRefusesWhatIsNotAQueryLink(t *testing.T) {
 		"taskmgr://links/query?q=status+%3D": "invalid taskmgr link",
 		"taskmgr://links/query?sort=size":    "invalid taskmgr link",
 		"taskmgr://nope/query":               "no central store registered",
-		"ready":                              "invalid taskmgr link",
+		"ready":                              "a filter expression goes to -q",
 	} {
 		_, errOut, code := run(t, "--dir", root, "list", bad)
 		if code == 0 || !strings.Contains(errOut, want) {

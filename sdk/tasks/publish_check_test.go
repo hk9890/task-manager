@@ -255,6 +255,18 @@ func TestCheckPublish_ClaimFails_StillReportsStale(t *testing.T) {
 	}
 }
 
+// A sync recorded by a wrong clock must not make every call find one due.
+func TestCheckPublish_SyncRecordedAfterNow_StartsOnceForEachInterval(t *testing.T) {
+	fs, e := syncedFixture(t)
+	early := synced.Add(-48 * time.Hour)
+	if !checkAt(t, fs, e, early).Start {
+		t.Fatal("the first check after the clock was set back starts no sync")
+	}
+	if checkAt(t, fs, e, early.Add(time.Minute)).Start {
+		t.Error("the next check asks again although the attempt is a minute old")
+	}
+}
+
 // After the clock was set back, a recorded time after now must not pause the
 // schedule or hide the warning.
 func TestCheckPublish_TimesAfterNow_DueAndStale(t *testing.T) {

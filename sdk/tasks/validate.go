@@ -27,15 +27,16 @@ import (
 
 // Field-constraint constants from TASK-STORAGE-SPEC §4.
 const (
-	maxTitleLen    = 200
-	maxAssigneeLen = 128
-	maxCreatorLen  = 128
-	maxAgentLen    = 128
-	maxSessionLen  = 128
-	maxLabelLen    = 64
-	maxLabels      = 64
-	maxBlockedBy   = 256
-	maxRelated     = 256
+	maxTitleLen       = 200
+	maxAssigneeLen    = 128
+	maxCreatorLen     = 128
+	maxAgentLen       = 128
+	maxSessionLen     = 128
+	maxCloseReasonLen = 4096
+	maxLabelLen       = 64
+	maxLabels         = 64
+	maxBlockedBy      = 256
+	maxRelated        = 256
 )
 
 // labelRe is the per-label pattern from §4: ^[a-z0-9][a-z0-9:._/-]*$
@@ -173,6 +174,10 @@ func fieldViolations(iss *Issue) []*ValidationError {
 		}
 	}
 
+	if n := len([]rune(iss.CloseReason)); n > maxCloseReasonLen {
+		add("close_reason", "must be at most %d characters, got %d", maxCloseReasonLen, n)
+	}
+
 	// labels: 0-64 items; each 1-64 chars matching ^[a-z0-9][a-z0-9:._/-]*$; unique.
 	if len(iss.Labels) > maxLabels {
 		add("labels", "too many labels: %d (max %d)", len(iss.Labels), maxLabels)
@@ -252,6 +257,8 @@ func fieldUnchanged(field string, prev, next *Issue) bool {
 		return prev.Priority == next.Priority
 	case "closed":
 		return prev.Status == next.Status && prev.Closed.Equal(next.Closed)
+	case "close_reason":
+		return prev.CloseReason == next.CloseReason
 	case "assignee":
 		return prev.Assignee == next.Assignee
 	case "creator":

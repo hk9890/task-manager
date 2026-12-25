@@ -308,6 +308,8 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
 - **Create central** — create `<central_root>/stores/<store>` as an ordinary store
   **and** add its registry entry in one step (the `init` command, CLI-SPEC §2). This is
   the default: only a registered store has a name, and a link names its store by it.
+  The project directory must exist, as for a re-link: a typo would leave an entry that
+  points at nothing and holds the name.
 - **Create local** — a `.tasks/` store in the project tree; no registry
   (`init --local`).
 - **Promote local → central** — move an existing `<project>/.tasks` to
@@ -330,6 +332,8 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
   appeared a piece at a time would be resolved, and written to, half-copied.
   A `.tasks` that is a symbolic link is refused: a rename moves the link and leaves the
   store where it is. A store that does not open is refused too, before anything is written.
+  So is a project below another local store: that store would win resolution (§4) once
+  `.tasks` is gone, and the promoted one would not answer in its own project.
 - **Rename a central store** — rename the subfolder under `stores/` and update the
   entry's `store` field (`store move --rename`). Always within one filesystem, so the
   folder move is a plain rename. The folder moves first; if the registry write fails

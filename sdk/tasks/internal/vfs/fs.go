@@ -42,7 +42,8 @@ type FS interface {
 
 	// WriteAtomic writes data to name atomically: write to a temp file in the
 	// same directory, fsync, then rename over name. On a crash the target is
-	// either fully written or untouched — never torn.
+	// either fully written or untouched — never torn. A file that exists keeps
+	// its permissions; perm is for a new one.
 	WriteAtomic(name string, data []byte, perm os.FileMode) error
 
 	// Append opens name (creating it if necessary) with O_APPEND and writes

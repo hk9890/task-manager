@@ -339,6 +339,22 @@ func TestOsFS_WriteAtomic_DirSynced(t *testing.T) {
 	}
 }
 
+func TestOsFS_WriteAtomic_KeepsThePermissionsOfTheFile(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "config.yaml")
+	if err := vfs.NewOS().WriteAtomic(name, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := vfs.NewOS().WriteAtomic(name, []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(name); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode after a rewrite = %v, %v; want 0600", fi.Mode().Perm(), err)
+	}
+}
+
 func TestOsFS_Append_FileWithoutFinalLineFeed_StartsALine(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "log")
 	for _, data := range []string{"one", "two\n", "three\n"} {

@@ -630,6 +630,11 @@ func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environm
 		return nil, err
 	}
 	project := canonicalize(fs, projectPath, home, croot)
+	// As for a relink: a typo would leave a live entry that points at nothing and
+	// holds the name, and no command removes an entry.
+	if fi, err := fs.Stat(project); err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("project directory does not exist: %s", project)
+	}
 
 	// Serialize registry writes under the central-root lock (CONFIG-SPEC §3/§5).
 	unlock, err := lockCentral(fs, croot)
@@ -657,6 +662,13 @@ func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environm
 	s.name = name
 
 	if err := saveRegistry(fs, croot, append(entries, registryEntry{Path: project, Store: name})); err != nil {
+		// The write can fail after it replaced the file, so put the entries back.
+		// A folder without an entry would refuse the retry; one with an entry has
+		// to stay.
+		_ = saveRegistry(fs, croot, entries)
+		if now, readErr := loadRegistry(fs, croot, home); readErr == nil && !slices.ContainsFunc(now, func(en registryEntry) bool { return en.Store == name }) {
+			err = errors.Join(err, fs.RemoveAll(dir))
+		}
 		return nil, err
 	}
 	return s, nil
@@ -752,6 +764,12 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 	}
 	if _, err := openData(project, src, fs, e, opts); err != nil {
 		return nil, err
+	}
+	// Without its own .tasks the project would resolve to a store above it.
+	if _, outer, found, err := findLocalStore(fs, filepath.Dir(project)); err != nil {
+		return nil, err
+	} else if found {
+		return nil, fmt.Errorf("the local store %s is above this project and would answer here once this store is central, because a local store wins; move that one first", outer)
 	}
 
 	unlock, err := lockCentral(fs, croot)
@@ -898,6 +916,11 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 		if rbErr := fs.MoveTree(dst, src); rbErr != nil {
 			return "", fmt.Errorf("%w (the store could not be moved back from %s to %s: %v — the registry still names %q)",
 				err, dst, src, rbErr, oldName)
+		}
+		// The write can fail after it replaced the file, so put the old name back.
+		entries[idx].Store = oldName
+		if now, readErr := loadRegistry(fs, croot, home); readErr != nil || !slices.Contains(now, entries[idx]) {
+			err = errors.Join(err, saveRegistry(fs, croot, entries))
 		}
 		return "", err
 	}
