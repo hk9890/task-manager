@@ -117,6 +117,9 @@ is malformed. `taskmgr package list` names it and says which. Reads keep working
 can still `list` and `show` while you fix it. If the failure follows you into *other*
 projects too, the entry is in your own `~/.taskmgr/config.yaml`, not the project's.
 
+A git merge can leave a config file with two `use:` keys, which also stops every write.
+`package rm` cannot edit such a file: open it and put all entries under one `use:` key.
+
 If a write simply hangs, a pre-hook is running and holding the store lock. It is bounded by
 `hook_timeout` ([Hooks](hooks.md#rules-worth-knowing-before-you-write-one)).
 

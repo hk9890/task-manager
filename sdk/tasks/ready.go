@@ -20,7 +20,7 @@
 // and a caller-supplied predicate for "is this ID closed?". Nothing in this file
 // touches the filesystem, directly or through a *Store, which is what lets the
 // rules be unit-tested at L1 with no store at all. The methods that fetch the
-// index and answer that predicate live in list.go, the imperative shell.
+// index and answer that predicate live in store.go, the imperative shell.
 //
 // The boundary is enforced by TestImportBoundary_PureCoreNoSeams, which fails a
 // pure-core file that imports any of the three seams OR declares a method on

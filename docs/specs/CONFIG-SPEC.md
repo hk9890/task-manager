@@ -201,8 +201,10 @@ stores:
 **Dangling vs. broken entries.**
 
 - **Dangling** — the `store` subfolder does not exist at all. **Ignored** by resolution
-  (§4) rather than failing the command, so a hard-killed promote leaves the project able
-  to resolve elsewhere instead of wedged.
+  (§4) rather than failing the command, so an entry whose store is gone does not block the
+  other stores. The one exception is an entry that a killed promote between two
+  filesystems left, with the store set aside in the project (§5): resolution fails and
+  names it.
 - **Broken** — the subfolder exists but holds no `config.yaml`, so it is not a finished
   store. Resolution **reports** it, naming the folder and what is missing. Skipping it
   would treat a store whose config went missing as if the project had no store at all,
@@ -243,9 +245,8 @@ directory it cannot read costs that one entry its `ok`, not the caller the whole
 the other stores are intact and still open by name, and a listing that returned nothing
 would hide exactly the names needed to reach them.
 
-A *published* half-built store is not a state the tooling produces: a promote
-assembles the tree under a staging name and publishes it with one atomic rename (§5), so
-a broken folder means external interference or a store edited by hand.
+A *published* half-built store is not a state the tooling produces: a promote publishes
+a whole store with one atomic rename (§5), so a broken folder means external interference or a store edited by hand.
 
 **Registry lock.** Writes to `mapping.yaml` are serialized by an advisory `flock` on
 `<central_root>/.lock` — an empty file whose only role is its lock state, mirroring a
@@ -315,8 +316,9 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
   the promote does not change, so a path a hook builds at run time is the one thing to
   check by hand.
   The **registry entry is written before the files move**, so a promote that dies in
-  between leaves a dangling entry (ignored by resolution, §3) plus the local store,
-  which still exists and still wins step 2 — the project keeps working. The reverse
+  between leaves a dangling entry plus the local store, which still exists and still wins
+  step 2 — the project keeps working. Between two filesystems there is one moment where
+  that does not hold ("A killed promote" below). The reverse
   order would leave a store nothing points at. If the move *returns an error* the entry
   is rolled back, so the command can simply be run again; only a hard kill leaves the
   entry behind.
