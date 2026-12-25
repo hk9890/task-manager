@@ -415,8 +415,8 @@ func checkPublishWith(fs vfs.FS, e env.Environment, opts ...Option) (PublishChec
 	if err != nil {
 		return PublishCheck{}, nil
 	}
-	if p.croot, err = centralRoot(cfg, e, home); err != nil {
-		return PublishCheck{}, nil
+	if p.croot, err = findCentralRoot(fs, cfg, e, home); err != nil {
+		return PublishCheck{}, err
 	}
 	p.dir = filepath.Join(p.croot, storesSubdir)
 	if _, err := fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {

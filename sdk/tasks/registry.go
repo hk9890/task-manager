@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -104,7 +105,7 @@ func centralConfig(fs vfs.FS, e env.Environment) (home string, cfg GlobalConfig,
 	if err != nil {
 		return "", GlobalConfig{}, "", err
 	}
-	croot, err = centralRoot(cfg, e, configHome)
+	croot, err = findCentralRoot(fs, cfg, e, configHome)
 	if err != nil {
 		return "", GlobalConfig{}, "", err
 	}
@@ -272,9 +273,14 @@ func stagingDir(dst string) string {
 	return filepath.Join(filepath.Dir(dst), stagingPrefix+filepath.Base(dst))
 }
 
+// errNotRestored is a failed move that left the store somewhere else than at its
+// source. The registry entry must then stay: it is what leads a later command to
+// the store, or to the message that names it.
+var errNotRestored = errors.New("the store could not be moved back")
+
 // moveWhole is fs.MoveTree with one outcome per result: an error leaves the tree
-// at src. MoveTree also fails when the rename is done but not yet durable; the
-// caller would then undo a move that happened.
+// at src, or is errNotRestored. MoveTree also fails when the rename is done but
+// not yet durable; the caller would then undo a move that happened.
 func moveWhole(fs vfs.FS, src, dst string) error {
 	err := fs.MoveTree(src, dst)
 	if err == nil {
@@ -285,7 +291,7 @@ func moveWhole(fs vfs.FS, src, dst string) error {
 	}
 	back := fs.MoveTree(dst, src)
 	if _, statErr := fs.Stat(src); statErr != nil {
-		return fmt.Errorf("%w (the store is at %s and could not be moved back to %s: %w)", err, dst, src, back)
+		return fmt.Errorf("%w; %w: it is at %s, not at %s: %w", err, errNotRestored, dst, src, back)
 	}
 	return err
 }
@@ -315,12 +321,17 @@ func copyStoreDir(fs vfs.FS, src, dst string) (leftover string, err error) {
 			err = fmt.Errorf("%s cannot be renamed in its own directory, as on an overlay filesystem; replace it with a copy of itself, then run this command again: %w", src, err)
 		}
 	}
+	if errors.Is(err, errNotRestored) {
+		return "", err
+	}
 	if err != nil {
 		return "", errors.Join(err, fs.RemoveAll(staging))
 	}
-	if err := moveWhole(fs, staging, dst); err != nil {
+	if err := moveWhole(fs, staging, dst); errors.Is(err, errNotRestored) {
+		return "", err
+	} else if err != nil {
 		if back := moveWhole(fs, aside, src); back != nil {
-			return "", fmt.Errorf("%w (the store could not be moved back from %s to %s: %w)", err, aside, src, back)
+			return "", fmt.Errorf("%w; %w: it is at %s, not at %s: %w", err, errNotRestored, aside, src, back)
 		}
 		return "", errors.Join(err, fs.RemoveAll(staging))
 	}
@@ -367,27 +378,50 @@ func resolveLinkWith(l Link, fs vfs.FS, e env.Environment, sopts []Option) (*Sto
 // A store that another process is renaming or promoting has no folder for a
 // moment, as a dangling entry has none. Skipping it would hand the project an
 // ancestor's store. So when a store that is not whole decides the result,
-// resolution waits for the central-root lock, which every such move holds, and
-// resolves once more. Where the lock cannot be taken, such as on a read-only
-// central root, the first answer stands.
+// resolution tries the central-root lock, which every such move holds, and
+// resolves again, until the store is there or the lock is free. It gives up
+// after moveWaitMax and keeps the answer it has: the holder may itself wait for
+// a store whose hook runs this command. Where the lock cannot be taken, such as
+// on a read-only central root, the first answer stands.
 func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Option) (*Store, ResolveInfo, error) {
 	s, info, gone, err := resolveOnce(opts, fs, e, sopts)
-	if gone == nil {
-		return s, info, err
-	}
-	if unlock, lockErr := fs.Lock(filepath.Join(gone.croot, centralLockName)); lockErr == nil {
-		_ = unlock()
-		if s, info, gone, err = resolveOnce(opts, fs, e, sopts); gone == nil {
-			return s, info, err
+	for start := time.Now(); gone != nil; {
+		unlock, free, lockErr := fs.TryLock(filepath.Join(gone.croot, centralLockName))
+		if lockErr != nil {
+			break
+		}
+		if free {
+			_ = unlock()
+		} else if time.Since(start) >= moveWaitMax {
+			break
+		} else {
+			time.Sleep(moveWaitRetry)
+		}
+		s, info, gone, err = resolveOnce(opts, fs, e, sopts)
+		if free {
+			break
 		}
 	}
-	if gone.project != "" {
-		if _, statErr := fs.Stat(filepath.Join(gone.project, DataDirName+movedSuffix)); statErr == nil {
-			return nil, ResolveInfo{}, errInterruptedMove(gone.project, gone.store, filepath.Join(gone.croot, storesSubdir, gone.store))
+	if gone != nil && gone.project != "" {
+		dst := filepath.Join(gone.croot, storesSubdir, gone.store)
+		// A finished promote can leave .tasks.moved too, with a part of the old
+		// files. Only a killed one has the copy beside it.
+		_, asideErr := fs.Stat(filepath.Join(gone.project, DataDirName+movedSuffix))
+		_, stagingErr := fs.Stat(stagingDir(dst))
+		if asideErr == nil && stagingErr == nil {
+			return nil, ResolveInfo{}, errInterruptedMove(gone.project, gone.store, dst)
 		}
 	}
 	return s, info, err
 }
+
+// moveWaitMax bounds the wait of a resolution for a store that is being moved,
+// which has no folder for a few milliseconds, and moveWaitRetry is the pause
+// between two tries.
+const (
+	moveWaitMax   = 500 * time.Millisecond
+	moveWaitRetry = 10 * time.Millisecond
+)
 
 // goneStore is a store that decides a resolution and was not whole when it was
 // read. project and store are set for a registry entry that has no folder.
@@ -743,6 +777,9 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 		return nil, err
 	}
 	leftover, err := moveStoreDir(fs, src, dst)
+	if errors.Is(err, errNotRestored) {
+		return nil, err
+	}
 	if err != nil {
 		// Undo the entry: it now points at files that are not there, and
 		// leaving it would block every retry — under this name (taken) and

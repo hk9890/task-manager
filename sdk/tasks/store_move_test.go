@@ -643,6 +643,43 @@ func TestResolve_PromoteKilledBeforeThePublish_NamesBothCopies(t *testing.T) {
 	}
 }
 
+// A finished promote can leave .tasks.moved with a part of the old files. When the
+// central store goes missing later, they must not be offered as the whole store.
+func TestResolve_LeftoverOfAFinishedPromote_IsNotAnInterruptedMove(t *testing.T) {
+	fs, staging := killedPromote(t, true)
+	if err := fs.RemoveAll(staging); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil); !errors.Is(err, ErrNoStore) {
+		t.Errorf("resolve = %v, want ErrNoStore", err)
+	}
+}
+
+// stuckFS fails the publish of the copy and every rename back to the project.
+type stuckFS struct{ crossFS }
+
+func (f stuckFS) MoveTree(src, dst string) error {
+	if strings.Contains(src, stagingPrefix) || dst == "/dev/proj/.tasks" {
+		return errors.New("read-only file system")
+	}
+	return f.crossFS.MoveTree(src, dst)
+}
+
+func TestMoveToCentral_StoreCannotBePutBack_KeepsTheEntryThatNamesIt(t *testing.T) {
+	cross, staging := newCrossFS(t)
+	fs := stuckFS{cross}
+	if _, err := moveToCentralWith("/dev/proj", "demo", fs, fakeEnv(nil), nil); !errors.Is(err, errNotRestored) {
+		t.Fatalf("move = %v, want errNotRestored", err)
+	}
+	_, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, fs, fakeEnv(nil), nil)
+	if err == nil || errors.Is(err, ErrNoStore) || !strings.Contains(err.Error(), staging) {
+		t.Errorf("resolve = %v, want the interrupted move named", err)
+	}
+	if _, err := initCentralWith("/dev/proj", "demo", "", fs, fakeEnv(nil), nil); err == nil {
+		t.Error("init made an empty store beside the two copies")
+	}
+}
+
 // undurableFS does the rename of the tree at from and then reports a failure, as
 // a rename whose directory cannot be synced does.
 type undurableFS struct {

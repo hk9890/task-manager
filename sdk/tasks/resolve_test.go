@@ -258,9 +258,9 @@ type movingFS struct {
 	finish func()
 }
 
-func (f movingFS) Lock(path string) (func() error, error) {
+func (f movingFS) TryLock(path string) (func() error, bool, error) {
 	f.finish()
-	return f.Mem.Lock(path)
+	return f.Mem.TryLock(path)
 }
 
 func TestResolve_StoreBeingRenamed_WaitsInsteadOfTakingTheAncestor(t *testing.T) {
@@ -332,6 +332,47 @@ func TestResolve_StoreLeavesDuringTheOpen_ResolvesAgain(t *testing.T) {
 		if err != nil || info.StorePath != storeDirFor("app2") {
 			t.Errorf("%s: resolve = %+v, %v; want the store at its new place", name, info, err)
 		}
+	}
+}
+
+// The holder of the central-root lock can wait for a store whose hook runs this
+// very command, so the wait has an end.
+func TestResolve_CentralLockHeldThroughout_KeepsTheFirstAnswer(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/w", Store: "mono"}, registryEntry{Path: "/w/app", Store: "gone"})
+	makeStore(t, m, "/w", storeDirFor("mono"), "mon")
+	unlock, err := m.Lock(filepath.Join(testCentral, centralLockName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unlock() }()
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, m, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("mono") {
+		t.Errorf("resolve = %+v, %v; want the ancestor's store", info, err)
+	}
+}
+
+// Versions up to v0.18 read ~ as the taskmgr home, so the stores of a user with
+// such a central_root are there.
+func TestResolve_StoresWhereAnEarlierVersionReadTheTilde_NamesBothPlaces(t *testing.T) {
+	m := vfs.NewMem()
+	old := testCentral + "/tasks"
+	writeRegistry(t, m, old, registryEntry{Path: "/dev/proj", Store: "proj"})
+	if err := m.WriteAtomic(filepath.Join(testCentral, globalConfigName), []byte("central_root: ~/tasks\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, resolveErr := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
+	_, initErr := initCentralWith("/dev/other", "other", "", m, fakeEnv(nil), nil)
+	_, checkErr := checkPublishWith(m, fakeEnv(nil))
+	for name, err := range map[string]error{"resolve": resolveErr, "init": initErr, "sync check": checkErr} {
+		if err == nil || errors.Is(err, ErrNoStore) || !strings.Contains(err.Error(), old) || !strings.Contains(err.Error(), testHome+"/tasks") {
+			t.Errorf("%s = %v, want an error that names both places", name, err)
+		}
+	}
+	writeRegistry(t, m, testHome+"/tasks", registryEntry{Path: "/dev/proj", Store: "proj"})
+	makeStore(t, m, "/dev/proj", testHome+"/tasks/stores/proj", "prj")
+	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil); err != nil {
+		t.Errorf("resolve with the stores at the new place: %v", err)
 	}
 }
 

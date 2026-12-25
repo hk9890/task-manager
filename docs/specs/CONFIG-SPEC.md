@@ -51,7 +51,7 @@ sync_warn_after: 24h       # CheckPublish reports stale when the last successful
 | Field | Required | Notes |
 |---|---|---|
 | `version` | no | Schema version; defaults to `1`. |
-| `central_root` | no | Directory holding the registry and central stores. A leading `~` is the user's home directory, not the taskmgr home; a relative value resolves against the taskmgr home. Defaults to the taskmgr home. |
+| `central_root` | no | Directory holding the registry and central stores. A leading `~` is the user's home directory, not the taskmgr home; a relative value resolves against the taskmgr home. Defaults to the taskmgr home. Versions up to v0.18 read `~` as the taskmgr home: where the registry is only at that place, every use of the central stores fails and names both directories. |
 | `hook_timeout` | no | Fallback per-hook wall-clock limit for a store that sets none ([HOOK-SPEC](HOOK-SPEC.md) §3.1). A store's own value wins. |
 | `use` | no | Hook packages applied to **every** store on this machine, running before the store's own. Entry schema in [HOOK-SPEC](HOOK-SPEC.md) §3.5; a `path` entry resolves against the home and stays inside it. |
 | `machine_id` | no | This machine's name to `taskmgr sync`, which publishes the central stores on the branch `machine/<machine_id>` ([CLI-SPEC](CLI-SPEC.md) §2.5). Defaults to one derived from the hostname (below). |
@@ -285,9 +285,11 @@ caller-provided resolution origin — for the CLI, `--dir`/`-C` if given, else t
 
    A store that another process is moving (§5) has no folder for a moment and looks
    dangling. So when a skipped entry has a longer matching `path` than the winner, or
-   nothing else matches, resolution waits for the registry lock (§3), releases it, and
-   resolves once more. It does the same when the store it chose, `--store-name` included,
-   is missing, unfinished or gone at the moment it is opened. Without the wait
+   nothing else matches, resolution tries the registry lock (§3), which a move holds, and
+   resolves again until the store is there or the lock is free. It does the same when the
+   store it chose, `--store-name` included, is missing, unfinished or gone at the moment it
+   is opened. After 500 ms it keeps the answer it has: the holder may wait for a store whose
+   pre-hook runs this very command. Without the wait
    a command that runs during a rename would write to an ancestor's store. Where the lock
    cannot be taken, such as on a read-only central root, the first result stands. No other
    read takes a lock.
@@ -357,7 +359,8 @@ steps, holding the store's write lock and the registry lock:
 4. Delete `.tasks.moved`.
 
 A failure in steps 1 to 3 removes the copy, puts `.tasks` back and rolls the entry back, so
-the command can be run again. The move is complete after step 3. When step 4 cannot delete
+the command can be run again. Where `.tasks` cannot be put back, the entry and both copies
+stay, and the project is in the state of a promote killed between steps 2 and 3 (below). The move is complete after step 3. When step 4 cannot delete
 every old file, the promote succeeds and logs `store_move_leftover` at warn with the path.
 Deleting the source in place was rejected: a deletion that stops half-way leaves no whole
 store in the project, and it unlinks the lock file while a writer can still arrive.
@@ -373,8 +376,8 @@ the same project to the same name replaces an entry that has no folder.
   `.incoming-<name>` that is already there, and names it. It never deletes it: a version
   that deleted the source first can have left it as the only complete copy of a store.
 - Killed between steps 2 and 3, the project has two whole copies and no store under a name
-  that resolution reads. Where that entry decides (§4), resolution fails with an error that
-  names both copies and the way back, not with `ErrNoStore`, whose advice, `taskmgr init`,
+  that resolution reads. Where that entry decides (§4) and both copies are there,
+  resolution fails with an error that names them and the way back, not with `ErrNoStore`, whose advice, `taskmgr init`,
   would hide them.
 
 **Prefix.** A store's ID prefix is `--prefix` if given, else derived from the project

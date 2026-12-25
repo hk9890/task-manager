@@ -50,7 +50,7 @@ func applyConfigToDoc(old []byte, cfg Config) ([]byte, error) {
 	root := doc.root
 	setScalar(root, "prefix", cfg.Prefix)
 	setScalar(root, "hook_timeout", cfg.HookTimeout)
-	if err := setUse(root, cfg.Use, cfg.UseError()); err != nil {
+	if err := setUse(root, cfg.Use); err != nil {
 		return nil, err
 	}
 	return doc.encode()
@@ -76,7 +76,7 @@ func applyGlobalConfigToDoc(old []byte, cfg GlobalConfig) ([]byte, error) {
 	setScalar(root, "machine_id", cfg.MachineID)
 	setScalar(root, "sync_interval", cfg.SyncInterval)
 	setScalar(root, "sync_warn_after", cfg.SyncWarnAfter)
-	if err := setUse(root, cfg.Use, cfg.UseError()); err != nil {
+	if err := setUse(root, cfg.Use); err != nil {
 		return nil, err
 	}
 	return doc.encode()
@@ -170,13 +170,15 @@ func setScalar(mapping *yaml.Node, key, value string) {
 // entry that did change is re-encoded and loses them, which is the honest
 // outcome — the writer has no way to merge a field it cannot see.
 //
-// unreadable says why the file's `use:` value is not one list, so nothing here
-// models it. The key is then left exactly as it stands: rendering an empty model
-// over it would delete a line the author wrote, from a write aimed at some
+// A file whose `use:` is not one list holds a value nothing here models. That is
+// read from the document, not from the config to write: a caller may have built
+// that one itself. The key is then left exactly as it stands: rendering an empty
+// model over it would delete a line the author wrote, from a write aimed at some
 // unrelated key, which is the one thing this file exists to prevent. A write that
 // does carry entries is refused, because it has no list to put them in.
-func setUse(mapping *yaml.Node, refs []PackageRef, unreadable error) error {
-	if unreadable != nil {
+func setUse(mapping *yaml.Node, refs []PackageRef) error {
+	_, _, defects := decodeConfigPackages(mapping)
+	if unreadable := useError(defects); unreadable != nil {
 		if len(refs) > 0 {
 			return unreadable
 		}

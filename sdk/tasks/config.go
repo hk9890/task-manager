@@ -317,6 +317,29 @@ func centralRoot(cfg GlobalConfig, e env.Environment, home string) (string, erro
 	return lexCanon(cfg.CentralRoot, tilde, home), nil
 }
 
+// findCentralRoot is centralRoot for a caller that goes on to use the stores. It
+// refuses a central_root with a leading ~ that has no registry where it points,
+// but one where versions up to v0.18 looked, under the taskmgr home: to go on
+// would show no store and lead to a second, empty one.
+func findCentralRoot(fs vfs.FS, cfg GlobalConfig, e env.Environment, home string) (string, error) {
+	croot, err := centralRoot(cfg, e, home)
+	if err != nil {
+		return "", err
+	}
+	old := lexCanon(cfg.CentralRoot, home, home)
+	if old == croot || cfg.CentralRoot == "" {
+		return croot, nil
+	}
+	if _, err := fs.Stat(filepath.Join(croot, registryFileName)); !vfs.IsNotExist(err) {
+		return croot, nil
+	}
+	if _, err := fs.Stat(filepath.Join(old, registryFileName)); err != nil {
+		return croot, nil
+	}
+	return "", fmt.Errorf("central_root %q is %s, which holds no stores; an earlier version read it as %s, and your stores are there: run 'taskmgr config set central_root %s --global' to keep them there, or move that directory to %s",
+		cfg.CentralRoot, croot, old, old, croot)
+}
+
 // tildeHome returns the directory a leading ~ in a path names, or "" when the
 // environment has none, which leaves such a path unexpanded.
 func tildeHome(e env.Environment) string {

@@ -160,6 +160,17 @@ func TestStoreConfig_RepeatedUseKey_FailsMutationsAndIsNotRewritten(t *testing.T
 		t.Errorf("an unrelated write dropped a list:\n%s", got)
 	}
 
+	// A caller's own Config knows nothing of the defect; the file does.
+	if err := s.SetConfig(Config{Prefix: "tst", HookTimeout: "6s"}); err != nil {
+		t.Errorf("SetConfig without entries: %v", err)
+	}
+	if err := s.SetConfig(Config{Prefix: "tst", Use: []PackageRef{{Name: "third"}}}); err == nil {
+		t.Error("SetConfig with entries was accepted: there is no one list to put them in")
+	}
+	if got := readStoreConfig(t, fs, s); !strings.Contains(got, "name: gate") || !strings.Contains(got, "name: note") {
+		t.Errorf("SetConfig dropped a list:\n%s", got)
+	}
+
 	before := readStoreConfig(t, fs, s)
 	err := s.UpdateConfig(func(c *Config) error { c.Use = append(c.Use, PackageRef{Name: "third"}); return nil })
 	if err == nil || !strings.Contains(err.Error(), "repaired") {
