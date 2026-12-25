@@ -179,3 +179,34 @@ func TestL3_Overflow_JoinRemovesSidecarFromDisk(t *testing.T) {
 		t.Fatal("the flag must be cleared on disk")
 	}
 }
+
+// A body that a user made private stays so: on the split into a sidecar, and
+// when the sidecar is rewritten.
+func TestL3_Overflow_KeepsThePermissionsOfTheBody(t *testing.T) {
+	s, err := tasks.Init(t.TempDir(), "prm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Create(tasks.CreateInput{Title: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Issue.ID
+	if err := os.Chmod(filepath.Join(s.Dir(), id+tasks.FileExt), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{strings.Repeat("a", tasks.MaxInlineBody+1), strings.Repeat("b", tasks.MaxInlineBody+1)} {
+		if _, err := s.Update(id, tasks.UpdateInput{Description: &body}); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{id + tasks.FileExt, filepath.Join("content", id)} {
+			fi, err := os.Stat(filepath.Join(s.Dir(), name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fi.Mode().Perm() != 0o600 {
+				t.Errorf("%s has mode %v, want 0600", name, fi.Mode().Perm())
+			}
+		}
+	}
+}

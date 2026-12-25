@@ -273,6 +273,7 @@ func TestRedactUserinfo_StripsCredentialsFromSchemeURLsOnly(t *testing.T) {
 		{"https://user:token@github.com/you/stores.git", "https://github.com/you/stores.git"},
 		{"https://token@github.com/x.git", "https://github.com/x.git"},
 		{"https://user:p@ss-w0rd@github.com/x.git", "https://github.com/x.git"},
+		{"https://user:p#a?s@github.com/x.git", "https://github.com/x.git"},
 		{"https://github.com/x@v1.git", "https://github.com/x@v1.git"},
 		{"ssh://git@host:22/x.git", "ssh://host:22/x.git"},
 		{"fatal: unable to access 'https://u:p@h/x/': 403", "fatal: unable to access 'https://h/x/': 403"},

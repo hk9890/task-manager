@@ -39,9 +39,9 @@ EOF
 `--description` is stored literally, not as a newline.
 
 `update --description` **replaces** the body. To amend one, read it back with
-`taskmgr show <id> --json` and resubmit the full modified text. `update` refuses an empty
+`taskmgr show <id> --json` and resubmit the full modified text. `create` and `update` refuse an empty
 `--description-file`, which is what a failed command before the pipe leaves behind; to
-clear a body, pass `--description ''`.
+clear a body, pass `update --description ''`.
 
 A body of any size is accepted. A very large one is stored in a file beside the issue
 rather than inside it; `show` truncates it on screen and says so, while `--json` and

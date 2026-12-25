@@ -72,8 +72,8 @@ func taskmgr(t *testing.T, storeDir string, args ...string) (stdout, stderr stri
 }
 
 // taskmgrBin returns the path to the taskmgr binary, building it once per test
-// run. The binary is placed in os.TempDir() so it survives individual test
-// teardowns.
+// run. The binary is in the directory that TestMain makes for this run, so it
+// survives individual test teardowns.
 var (
 	_taskmgrBinPath string
 	_taskmgrBinErr  error

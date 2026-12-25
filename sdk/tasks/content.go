@@ -24,6 +24,7 @@ package tasks
 import (
 	"errors"
 	"fmt"
+	iofs "io/fs"
 	"path/filepath"
 
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
@@ -62,38 +63,53 @@ func (s *Store) stagedContentPath(id string) string {
 	return filepath.Join(s.contentDir(), stagedContentPrefix+id+stagedContentSuffix)
 }
 
-// previousLayout reports whether the issue currently on disk keeps its body in
-// the sidecar. It reads the .md from whichever partition holds it; an issue that
-// does not exist yet (a create) is not external.
+// storedFile is what a write needs to know of the file it replaces.
+type storedFile struct {
+	external bool            // the body is in the content sidecar
+	comments []legacyComment // inline comments, from before the comment sidecar
+	perm     iofs.FileMode   // the permissions of the file that holds the body
+}
+
+// stored reads the .md of id from whichever partition holds it. An issue that
+// does not exist yet (a create) is the zero layout with the permissions of a new
+// file.
 //
-// The previous layout is read from disk rather than carried on the in-memory
-// Issue on purpose. Issue.bodyExternal is a strict mirror of the stored state —
-// true only alongside an empty Description — so an issue whose body has been
-// resolved cannot also report where that body came from. Reading it back costs
-// one ReadFile of a file that is bounded at MaxInlineBody by construction, on a
-// path that is already fsync-bound.
-func (s *Store) previousLayout(id string) (bool, error) {
+// The layout is read from disk rather than carried on the in-memory Issue on
+// purpose. Issue.bodyExternal is a strict mirror of the stored state — true only
+// alongside an empty Description — so an issue whose body has been resolved
+// cannot also report where that body came from. Reading it back costs one
+// ReadFile of a file that is bounded at MaxInlineBody by construction, on a path
+// that is already fsync-bound.
+func (s *Store) stored(id string) (storedFile, error) {
+	prev := storedFile{perm: 0o644}
 	path, err := s.issueFilePath(id)
+	if errors.Is(err, ErrNotFound) {
+		return prev, nil
+	}
 	if err != nil {
-		if errors.Is(err, ErrNotFound) || vfs.IsNotExist(err) {
-			return false, nil // creating: nothing on disk yet
-		}
-		return false, err
+		return prev, err
 	}
 	data, err := s.fs.ReadFile(path)
-	if err != nil {
-		if vfs.IsNotExist(err) {
-			return false, nil
-		}
-		return false, err
+	if vfs.IsNotExist(err) {
+		return prev, nil
 	}
-	prev, err := Unmarshal(data)
+	if err != nil {
+		return prev, err
+	}
+	iss, comments, err := unmarshalWithLegacy(data)
 	if err != nil {
 		// A malformed file is reported by the read paths; for the layout decision
 		// treat it as inline, so the write that follows is self-correcting.
-		return false, nil //nolint:nilerr // deliberate: layout falls back to inline
+		return prev, nil //nolint:nilerr // deliberate: layout falls back to inline
 	}
-	return prev.bodyExternal, nil
+	prev.external, prev.comments = iss.bodyExternal, comments
+	if prev.external {
+		path = s.contentPath(id)
+	}
+	if fi, err := s.fs.Stat(path); err == nil {
+		prev.perm = fi.Mode().Perm()
+	}
+	return prev, nil
 }
 
 // writeFiles performs the two-file write for iss: the sidecar (if any), then the
@@ -135,21 +151,16 @@ func (s *Store) writeFiles(iss *Issue, writeMD func(md []byte) error) error {
 	if err := s.validateWrite(iss); err != nil {
 		return err
 	}
-	// Marshal writes no inline comments, so those of a file from before the
-	// sidecar have to move there first, or this write deletes them.
-	switch path, err := s.issueFilePath(iss.ID); {
-	case err == nil:
-		if err := s.migrateInlineComments(path); err != nil {
-			return fmt.Errorf("migrate inline comments: %w", err)
-		}
-	case !errors.Is(err, ErrNotFound):
-		return err
-	}
-	prevExternal, err := s.previousLayout(iss.ID)
+	prev, err := s.stored(iss.ID)
 	if err != nil {
 		return err
 	}
-	md, sidecar, dropSidecar, err := renderForWrite(iss, prevExternal)
+	// Marshal writes no inline comments, so those of a file from before the
+	// sidecar have to move there first, or this write deletes them.
+	if err := s.moveInlineComments(iss.ID, prev.comments); err != nil {
+		return err
+	}
+	md, sidecar, dropSidecar, err := renderForWrite(iss, prev.external)
 	if err != nil {
 		return err
 	}
@@ -164,11 +175,11 @@ func (s *Store) writeFiles(iss *Issue, writeMD func(md []byte) error) error {
 			return fmt.Errorf("create content dir: %w", err)
 		}
 		target := s.contentPath(iss.ID)
-		if prevExternal {
+		if prev.external {
 			staged = s.stagedContentPath(iss.ID)
 			target = staged
 		}
-		if err := s.fs.WriteAtomic(target, sidecar, 0o644); err != nil {
+		if err := s.fs.WriteAtomic(target, sidecar, prev.perm); err != nil {
 			return fmt.Errorf("write content sidecar %s: %w", iss.ID, err)
 		}
 	}

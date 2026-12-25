@@ -662,8 +662,14 @@ func initCentralWith(projectPath, name, prefix string, fs vfs.FS, e env.Environm
 	s.name = name
 
 	if err := saveRegistry(fs, croot, append(entries, registryEntry{Path: project, Store: name})); err != nil {
-		// The new store has no entry, and its folder would refuse the retry.
-		return nil, errors.Join(err, fs.RemoveAll(dir))
+		// The write can fail after it replaced the file, so put the entries back.
+		// A folder without an entry would refuse the retry; one with an entry has
+		// to stay.
+		_ = saveRegistry(fs, croot, entries)
+		if now, readErr := loadRegistry(fs, croot, home); readErr == nil && !slices.ContainsFunc(now, func(en registryEntry) bool { return en.Store == name }) {
+			err = errors.Join(err, fs.RemoveAll(dir))
+		}
+		return nil, err
 	}
 	return s, nil
 }

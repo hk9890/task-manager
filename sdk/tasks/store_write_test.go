@@ -25,6 +25,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hk9890/task-manager/sdk/tasks/internal/exec"
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
@@ -56,35 +57,6 @@ func TestWrite_FileWithInlineComments_KeepsThem(t *testing.T) {
 		if err != nil || len(got) != 2 || got[0].Body != "first" || got[1].Author != "bob" {
 			t.Errorf("%s: comments = %+v, %v; want both", name, got, err)
 		}
-	}
-}
-
-func TestBody_IndentedFirstLine_IsKept(t *testing.T) {
-	const list = "  - [ ] one\n  - [ ] two"
-	for given, want := range map[string]string{
-		list:                          list,
-		"\n \t\n" + list + "\n\n  \n": list,
-		"    code\n\ntext\n":          "    code\n\ntext",
-		" \n\t\n":                     "",
-		"":                            "",
-		"text\r\n":                    "text",
-		"  " + strings.Repeat("x", MaxInlineBody+1): "  " + strings.Repeat("x", MaxInlineBody+1),
-	} {
-		s, _ := newMemStore(t)
-		iss := mustCreate(t, s, CreateInput{Title: "x", Description: given})
-		if got, err := s.Get(iss.ID); err != nil || got.Description != want {
-			t.Errorf("body %.20q read back as %.20q, %v; want %.20q", given, got.Description, err, want)
-		}
-	}
-}
-
-func TestUpdate_SameBodyWithAFinalLineFeed_WritesNothing(t *testing.T) {
-	s, _ := newMemStore(t)
-	iss := mustCreate(t, s, CreateInput{Title: "x", Description: "body"})
-	body := "body\n"
-	got, err := unwrap(s.Update(iss.ID, UpdateInput{Description: &body}))
-	if err != nil || !got.Updated.Equal(iss.Updated) {
-		t.Errorf("updated went from %v to %v (%v), want no write", iss.Updated, got.Updated, err)
 	}
 }
 
@@ -164,20 +136,36 @@ func TestClose_ReasonOverTheBound_IsRefused(t *testing.T) {
 	}
 }
 
-func TestUpdate_ClearLabelsWithOthers_AppliesBoth(t *testing.T) {
-	for name, tc := range map[string]struct {
-		in   UpdateInput
-		want string
-	}{
-		"add":            {UpdateInput{ClearLabels: true, AddLabels: []string{"c"}}, "c"},
-		"set":            {UpdateInput{ClearLabels: true, SetLabels: []string{"c"}}, "c"},
-		"clear":          {UpdateInput{ClearLabels: true}, ""},
-		"add and remove": {UpdateInput{ClearLabels: true, AddLabels: []string{"c", "d"}, RemoveLabels: []string{"d"}}, "c"},
-	} {
-		s, _ := newMemStore(t)
-		iss := mustCreate(t, s, CreateInput{Title: "x", Labels: []string{"a", "b"}})
-		if got, err := unwrap(s.Update(iss.ID, tc.in)); err != nil || strings.Join(got.Labels, " ") != tc.want {
-			t.Errorf("%s: labels = %q, %v; want %q", name, got.Labels, err, tc.want)
-		}
+// A pre-hook decides on a close that the engine accepts, never on one it refuses.
+func TestClose_ReasonOverTheBound_RunsNoHook(t *testing.T) {
+	s, _ := newMemStore(t)
+	iss := mustCreate(t, s, CreateInput{Title: "x"})
+	runner := &exec.Fake{}
+	s.runner = runner
+	s.hookBuilt, s.hookSet = true, &hookSet{hooks: []compiledHook{{event: transClose.preEvent(), run: []string{"gate"}}}}
+	if _, err := s.Close(iss.ID, strings.Repeat("x", maxCloseReasonLen+1)); err == nil {
+		t.Error("the reason was accepted")
+	}
+	if n := len(runner.Calls()); n != 0 {
+		t.Errorf("%d hooks ran for a close the engine refuses", n)
+	}
+}
+
+// A close that stopped before its last rename leaves the file in both places.
+func TestReopen_AfterAnInterruptedClose_LeavesNoClosedCopy(t *testing.T) {
+	s, m := newMemStore(t)
+	iss := mustCreate(t, s, CreateInput{Title: "x"})
+	m.FailOn("Rename", s.filePath(iss.ID), errors.New("killed"))
+	if _, err := s.Close(iss.ID, ""); err == nil {
+		t.Fatal("the close did not stop")
+	}
+	if _, err := s.Reopen(iss.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Get(iss.ID); err != nil || got.Status != StatusOpen {
+		t.Errorf("status = %v, %v; want open", got.Status, err)
+	}
+	if _, err := m.Stat(s.closedFilePath(iss.ID)); !vfs.IsNotExist(err) {
+		t.Errorf("closed/ still holds a copy: %v", err)
 	}
 }

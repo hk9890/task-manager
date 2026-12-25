@@ -259,7 +259,7 @@ Create a new store for the current project — centrally by default, or locally 
 - **Central (default):** creates `<central_root>/stores/<name>/` as an ordinary
   store and adds a registry entry mapping the current project path to it. `--store-name`
   must match the store-name grammar (CONFIG-SPEC §3). Fails if that subfolder or a
-  registry entry for this path already exists. Central is the default because only a
+  registry entry for this path already exists, and if the project directory does not. Central is the default because only a
   registered store has a name, and only a named store has [links](#links).
   It is refused where a local store resolves from the project: that store wins
   resolution, so the central one would never answer, and the error names
@@ -321,7 +321,7 @@ required, and they are mutually exclusive.
 - **`--central`** requires a store that resolves as `local`; a store that is already
   central is an error. The store moves to `<central_root>/stores/<to>` and an entry is
   added for the project path. Fails if that subfolder or an entry for this path already
-  exists. **The local `.tasks` directory is gone afterwards** — there is no confirmation
+  exists, and below another local store (CONFIG-SPEC §5). **The local `.tasks` directory is gone afterwards** — there is no confirmation
   prompt (the CLI is agent-facing and never prompts) and no git interaction, so
   committing the removal is the user's to do.
 - **`--rename`** requires a store that resolves as `central` or `override_name`; use
@@ -1065,7 +1065,7 @@ The envelope is a JSON object (timestamps RFC3339):
   responsible for sanitizing source data to fit the model.
 - **Output:** `{"source_id", "id", "store"}` for a single import; with `--batch`, a
   JSON array of `{"source_id", "id", "store", "error"}` (one per record, `[]` for an
-  empty stream) and a
+  empty stream; a record that a pre-hook denied also carries its `hints`) and a
   **exit `1` if any record failed** (the others still land). A record that is JSON but
   not an envelope, such as one with a string for `priority`, fails alone. Input that is
   not JSON ends the stream, because no next record can be found after it: the array of the
@@ -1260,6 +1260,10 @@ tool.
 | Option | Default | Meaning |
 |---|---|---|
 | `--list` | off | Print the topic roster instead of the guide: id, kind (`core`/`package`), and one line of contents. `--json` gives `guideTopicDTO[]` (§6). |
+
+Where the rules of the store or of a package cannot be read — the store does not open, a
+package is not installed or does not load — every form except `--list` ends with a section
+`NOT IN THIS GUIDE` that names each one and the reason.
 
 **This command does not fail on the state of the machine.** No store resolving, a
 `use:` entry naming an uninstalled package, a fragment whose file is missing — each

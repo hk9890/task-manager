@@ -1476,6 +1476,10 @@ func (s *Store) Close(id, reason string) (*MutationResult, error) {
 		old = cloneIssue(iss)
 		s.applyStatus(iss, StatusClosed, reason)
 		iss.Updated = s.now()
+		// Before the hooks: they never run for a close the engine refuses.
+		if err := s.validateWrite(iss); err != nil {
+			return err
+		}
 		preHints, err = s.gateWrite(hs, transClose, old, iss, nil, func() error { return s.closeMove(iss) })
 		if err != nil {
 			return err
@@ -1602,7 +1606,14 @@ func (s *Store) reopenWrite(iss *Issue) error {
 	}
 	return s.writeFiles(iss, func(data []byte) error {
 		if !inClosed {
-			return s.fs.WriteAtomic(dst, data, 0o644)
+			if err := s.fs.WriteAtomic(dst, data, 0o644); err != nil {
+				return err
+			}
+			// A close that stopped before its last rename left a copy in closed/.
+			if err := s.fs.Remove(src); err != nil && !vfs.IsNotExist(err) {
+				return err
+			}
+			return nil
 		}
 		// Move first: a file in closed/ is never edited in place (§5).
 		if err := s.fs.Rename(src, dst); err != nil {
