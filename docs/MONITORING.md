@@ -1,10 +1,10 @@
 # Monitoring & Logging
 
 How to read a captured `taskmgr` run. Structured logs on stderr are the only monitoring
-mechanism. Each record is written in one of three files, and the call that writes it
+mechanism. Each record is written in one of four files, and the call that writes it
 names its level and fields: `sdk/tasks/log.go` (`hook`, `write`, `io_error`),
-`sdk/tasks/store.go` (`store_busy`) and `sdk/tasks/publishrun.go` (the `publish*`
-records).
+`sdk/tasks/store.go` (`store_busy`), `sdk/tasks/registry.go` (`store_move_leftover`) and
+`sdk/tasks/publishrun.go` (the `publish*` records).
 
 ## What `write` covers
 

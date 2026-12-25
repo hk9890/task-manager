@@ -415,7 +415,9 @@ func checkPublishWith(fs vfs.FS, e env.Environment, opts ...Option) (PublishChec
 	if err != nil {
 		return PublishCheck{}, nil
 	}
-	p.croot = centralRoot(cfg, home)
+	if p.croot, err = centralRoot(cfg, e, home); err != nil {
+		return PublishCheck{}, nil
+	}
 	p.dir = filepath.Join(p.croot, storesSubdir)
 	if _, err := fs.Stat(filepath.Join(p.dir, ".git")); vfs.IsNotExist(err) {
 		return PublishCheck{}, nil
@@ -532,7 +534,7 @@ type publisher struct {
 	pid     int
 
 	// Set by load.
-	home  string
+	tilde string // what a leading ~ in a registry path names
 	croot string
 	dir   string // <croot>/stores, the git work tree
 	id    string
@@ -563,7 +565,7 @@ func newPublisher(fs vfs.FS, e env.Environment, runner exec.Runner, opts []Optio
 // created.
 func (p *publisher) load() error {
 	p.enter(stageConfig)
-	home, cfg, croot, err := centralConfig(p.fs, p.env)
+	tilde, cfg, croot, err := centralConfig(p.fs, p.env)
 	if err != nil {
 		return err
 	}
@@ -571,7 +573,7 @@ func (p *publisher) load() error {
 	if err != nil {
 		return err
 	}
-	p.home, p.croot, p.dir, p.id = home, croot, filepath.Join(croot, storesSubdir), id
+	p.tilde, p.croot, p.dir, p.id = tilde, croot, filepath.Join(croot, storesSubdir), id
 	return nil
 }
 
@@ -959,7 +961,7 @@ func (p *publisher) tryLockStores() (unlock func(), busy string, err error) {
 	}
 	held = append(held, central)
 
-	entries, err := loadRegistry(p.fs, p.croot, p.home)
+	entries, err := loadRegistry(p.fs, p.croot, p.tilde)
 	if err != nil {
 		release()
 		return nil, "", err

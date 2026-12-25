@@ -16,9 +16,9 @@
 
 //go:build integration
 
-// L3 tests for osFS.MoveTree against a real filesystem: the same-device rename
-// and — where the machine offers a second filesystem — the cross-device copy
-// fallback. The copy walker itself is unit-tested in copytree_internal_test.go.
+// L3 tests for osFS.MoveTree and CopyTree against a real filesystem: the
+// same-device rename and, where the machine offers a second filesystem, the
+// cross-device refusal and copy. The copy walker itself is unit-tested in copytree_internal_test.go.
 package vfs_test
 
 import (
@@ -108,7 +108,8 @@ func TestOsFS_MoveTree_RefusesExistingDestination(t *testing.T) {
 	assertTree(t, src) // source untouched
 }
 
-// TestOsFS_MoveTree_CrossDevice exercises the copy+remove fallback for real. It
+// TestOsFS_MoveTree_CrossDevice pins the refusal MoveTree makes and the copy that
+// replaces it. It
 // needs two filesystems; /dev/shm is a tmpfs on Linux, so the test runs there
 // and skips anywhere the two paths turn out to share a device.
 func TestOsFS_MoveTree_CrossDevice(t *testing.T) {
@@ -135,11 +136,13 @@ func TestOsFS_MoveTree_CrossDevice(t *testing.T) {
 		t.Skipf("%s and the temp dir share a filesystem (rename err: %v)", other, err)
 	}
 
-	if err := vfs.NewOS().MoveTree(src, dst); err != nil {
-		t.Fatalf("MoveTree across devices: %v", err)
+	if err := vfs.NewOS().MoveTree(src, dst); !errors.Is(err, vfs.ErrCrossDevice) {
+		t.Fatalf("MoveTree across devices = %v, want ErrCrossDevice", err)
+	}
+	assertTree(t, src)
+	if err := vfs.NewOS().CopyTree(src, dst); err != nil {
+		t.Fatalf("CopyTree across devices: %v", err)
 	}
 	assertTree(t, dst)
-	if _, err := os.Stat(src); !os.IsNotExist(err) {
-		t.Errorf("source must be gone after a cross-device move: %v", err)
-	}
+	assertTree(t, src)
 }

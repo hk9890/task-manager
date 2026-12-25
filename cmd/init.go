@@ -97,6 +97,8 @@ has no registry name, so its issues have no links.`,
 		// store registered beside it would never answer.
 		if s, err := tasks.Open(root); err == nil {
 			return fmt.Errorf("a local store at %s already serves this project: promote it with 'taskmgr store move --central'", s.Dir())
+		} else if !errors.Is(err, tasks.ErrNoStore) {
+			return fmt.Errorf("the local store that serves this project does not open, repair it first: %w", err)
 		}
 		name := flagStoreName
 		if name == "" {
@@ -104,7 +106,7 @@ has no registry name, so its issues have no links.`,
 		}
 		s, err := tasks.InitCentral(root, name, prefix)
 		if flagStoreName == "" && (errors.Is(err, tasks.ErrInvalidStoreName) || errors.Is(err, tasks.ErrStoreExists)) {
-			return fmt.Errorf("%w — the name comes from the project directory: choose one with --store-name <name>, or create a local store with --local", err)
+			return fmt.Errorf("%w — the name comes from the project directory: choose one with --store-name <name>, create a local store with --local, or, if this project moved here, run 'taskmgr store move --relink --to <name>' to keep its store", err)
 		}
 		if err != nil {
 			return err

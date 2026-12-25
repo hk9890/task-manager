@@ -304,11 +304,25 @@ func GlobalConfigPath() (string, error) {
 }
 
 // centralRoot resolves the central store root (CONFIG-SPEC §2/§3): cfg.CentralRoot
-// with a leading ~ expanded and a relative value resolved against home,
-// defaulting to home when unset.
-func centralRoot(cfg GlobalConfig, home string) string {
+// with a leading ~ expanded to the user's home directory and a relative value
+// resolved against home, the taskmgr home, defaulting to home when unset.
+func centralRoot(cfg GlobalConfig, e env.Environment, home string) (string, error) {
 	if cfg.CentralRoot == "" {
-		return home
+		return home, nil
 	}
-	return lexCanon(cfg.CentralRoot, home, home)
+	tilde, err := e.UserHomeDir()
+	if err != nil && strings.HasPrefix(cfg.CentralRoot, "~") {
+		return "", fmt.Errorf("expand central_root %q: %w", cfg.CentralRoot, err)
+	}
+	return lexCanon(cfg.CentralRoot, tilde, home), nil
+}
+
+// tildeHome returns the directory a leading ~ in a path names, or "" when the
+// environment has none, which leaves such a path unexpanded.
+func tildeHome(e env.Environment) string {
+	home, err := e.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
 }

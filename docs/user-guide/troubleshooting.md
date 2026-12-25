@@ -44,6 +44,12 @@ misfired `mv`. If the store is really gone, drop its entry from
 `<central_root>/mapping.yaml` (default `~/.taskmgr/mapping.yaml`) by hand; leaving it
 there keeps the entry claiming its project.
 
+## `the move of this project's store to central store "<name>" was interrupted`
+
+`taskmgr store move --central` was killed while it moved the store to another filesystem.
+Nothing is lost: the message names two whole copies. Rename `.tasks.moved` back to `.tasks`,
+delete the `.incoming-<name>` directory the message names, and run the move again.
+
 ## `central store "<name>" is not a finished store … (no config.yaml)`
 
 The store directory is there but its `config.yaml` is not, so it is not something

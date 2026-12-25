@@ -258,8 +258,11 @@ Create a new store for the current project — centrally by default, or locally 
   registered store has a name, and only a named store has [links](#links).
   It is refused where a local store resolves from the project: that store wins
   resolution, so the central one would never answer, and the error names
-  `store move --central` instead. Where the name was derived from the directory and is
-  invalid or taken, the error names `--store-name` and `--local`.
+  `store move --central` instead. A local store that does not open refuses it too, with
+  the reason, because it still wins resolution. Where the name was derived from the
+  directory and is invalid or taken by another project, the error names `--store-name`,
+  `--local` and, for a project that moved, `store move --relink`. A project that already
+  has an entry gets an error that says so, without that advice.
 - **Local (`--local`):** creates the `.tasks/` store directory and its `config.yaml`
   in the current project. Fails if a local store already exists. A local store has no
   registry name, so `--store-name` is refused rather than dropped.

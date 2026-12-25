@@ -16,8 +16,7 @@
 
 //go:build integration
 
-// Internal L3 tests for the copy walker behind MoveTree's cross-device
-// fallback. They call copyTree directly so the walker is exercised on every
+// Internal L3 tests for the copy walker behind CopyTree. They call copyTree directly so the walker is exercised on every
 // machine, not only where two filesystems happen to be reachable — it is the
 // one part of a promote that can lose data if it under-copies silently.
 package vfs
@@ -73,7 +72,7 @@ func TestCopyTree_CopiesEverything(t *testing.T) {
 	if a, b := walkRel(t, src), walkRel(t, dst); strings.Join(a, "\n") != strings.Join(b, "\n") {
 		t.Errorf("trees differ:\n src: %v\n dst: %v", a, b)
 	}
-	// The source is untouched — copyTree copies, MoveTree does the removing.
+	// The source is untouched — copyTree only copies.
 	if _, err := os.Stat(filepath.Join(src, "config.yaml")); err != nil {
 		t.Errorf("source must be intact after copyTree: %v", err)
 	}
@@ -159,7 +158,7 @@ func TestCopyTree_PreservesPermissions(t *testing.T) {
 
 // TestCopyTree_RejectsSymlink pins the strict-walker contract: an entry that is
 // neither a directory nor a regular file is an error, never a silent omission.
-// MoveTree relies on this — it removes the source only after a clean return.
+// A store move relies on this: it retires the source only after a clean return.
 func TestCopyTree_RejectsSymlink(t *testing.T) {
 	base := t.TempDir()
 	src := filepath.Join(base, "src")

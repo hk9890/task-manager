@@ -108,7 +108,8 @@ const FileExt        = ".md"         // the per-issue file extension
   ordinary store) **and** writes its registry entry `{path: projectPath, store: name}`
   in one operation (CONFIG-SPEC §5). `name` must match the store-name grammar
   (CONFIG-SPEC §3). Fails if the subfolder or a registry entry for that path already
-  exists.
+  exists. A path that is registered is reported before a name that is taken, and is not
+  `ErrStoreExists`: another name does not help a project that has a store.
 - **`MoveToCentral`** promotes an existing local store: it registers `name` for
   `projectPath` and moves `<projectPath>/.tasks` to `<central_root>/stores/<name>`,
   returning the store open at its new location (CONFIG-SPEC §5). The store's
@@ -116,7 +117,8 @@ const FileExt        = ".md"         // the per-issue file extension
   when there is no local store to promote, and `ErrStoreExists` when the name or the
   subfolder is taken. The registry entry is written **before** the files move, so an
   interrupted promote leaves the local store working, and it is **rolled back** when the
-  move returns an error, so the call can be retried (CONFIG-SPEC §5).
+  move returns an error, so the call can be retried (CONFIG-SPEC §5). A `.tasks` that is
+  a symbolic link and a store that does not open are refused before anything is written.
 - **`RenameCentral`** renames the central store `oldName` to `newName` — the subfolder
   under `stores/` and the registry entry both — and returns the new store directory.
   The folder moves first and is **moved back** if the registry write fails. Returns

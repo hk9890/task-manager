@@ -236,6 +236,126 @@ func TestResolve_DanglingSkipped(t *testing.T) {
 	}
 }
 
+func TestResolve_TildeIsTheUsersHome(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "~/dev/proj", Store: "proj"})
+	makeStore(t, m, testHome+"/dev/proj", storeDirFor("proj"), "prj")
+	if err := m.WriteAtomic(filepath.Join(testCentral, globalConfigName), []byte("central_root: ~/.taskmgr\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, vars := range map[string]map[string]string{"default home": nil, "TASKMGR_HOME": {"TASKMGR_HOME": testCentral}} {
+		_, info, err := resolveWith(ResolveOptions{WorkDir: testHome + "/dev/proj/sub"}, m, fakeEnv(vars), nil)
+		if err != nil || info.StorePath != storeDirFor("proj") || info.ProjectPath != testHome+"/dev/proj" {
+			t.Errorf("%s: resolve = %+v, %v; want the store of ~/dev/proj", name, info, err)
+		}
+	}
+}
+
+// movingFS finishes a rename of the store old to new when resolution waits for
+// the central-root lock, as the process that holds the lock would.
+type movingFS struct {
+	*vfs.Mem
+	finish func()
+}
+
+func (f movingFS) Lock(path string) (func() error, error) {
+	f.finish()
+	return f.Mem.Lock(path)
+}
+
+func TestResolve_StoreBeingRenamed_WaitsInsteadOfTakingTheAncestor(t *testing.T) {
+	m := vfs.NewMem()
+	outer := registryEntry{Path: "/w", Store: "mono"}
+	writeRegistry(t, m, testCentral, outer, registryEntry{Path: "/w/app", Store: "app"})
+	makeStore(t, m, "/w", storeDirFor("mono"), "mon")
+	makeStore(t, m, "/w/app", storeDirFor("app2"), "app")
+	fs := movingFS{Mem: m, finish: func() {
+		writeRegistry(t, m, testCentral, outer, registryEntry{Path: "/w/app", Store: "app2"})
+	}}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, fs, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("app2") {
+		t.Errorf("resolve during a rename = %+v, %v; want the store under its new name", info, err)
+	}
+}
+
+// The store that is being moved can be the only one that covers the directory,
+// can be named, and can be on its way from the project to the central root.
+func TestResolve_StoreBeingMoved_WaitsWhereNothingElseAnswers(t *testing.T) {
+	for name, opts := range map[string]ResolveOptions{"directory": {WorkDir: "/w/app"}, "store name": {StoreName: "app"}} {
+		m := vfs.NewMem()
+		writeRegistry(t, m, testCentral, registryEntry{Path: "/w/app", Store: "app"})
+		fs := movingFS{Mem: m, finish: func() { makeStore(t, m, "/w/app", storeDirFor("app"), "app") }}
+		_, info, err := resolveWith(opts, fs, fakeEnv(nil), nil)
+		if err != nil || info.StorePath != storeDirFor("app") {
+			t.Errorf("resolve by %s during a move = %+v, %v; want the store", name, info, err)
+		}
+	}
+}
+
+// leavingFS moves the store dir away between the check that finds it and the
+// read of its config.
+type leavingFS struct {
+	movingFS
+	dir   string
+	leave func()
+	left  *bool
+}
+
+func (f leavingFS) ReadFile(name string) ([]byte, error) {
+	if !*f.left && name == filepath.Join(f.dir, ConfigFileName) {
+		*f.left = true
+		f.leave()
+	}
+	return f.movingFS.ReadFile(name)
+}
+
+func TestResolve_StoreLeavesDuringTheOpen_ResolvesAgain(t *testing.T) {
+	for name, dir := range map[string]string{"central": storeDirFor("app"), "local": "/w/app/.tasks"} {
+		m := vfs.NewMem()
+		moved := registryEntry{Path: "/w/app", Store: "app2"}
+		writeRegistry(t, m, testCentral, registryEntry{Path: "/w/app", Store: "app"})
+		makeStore(t, m, "/w/app", dir, "app")
+		if err := m.MkdirAll(filepath.Join(testCentral, storesSubdir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fs := leavingFS{
+			movingFS: movingFS{Mem: m, finish: func() { writeRegistry(t, m, testCentral, moved) }},
+			dir:      dir,
+			left:     new(bool),
+			leave: func() {
+				if err := m.MoveTree(dir, storeDirFor("app2")); err != nil {
+					t.Fatal(err)
+				}
+			},
+		}
+		_, info, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, fs, fakeEnv(nil), nil)
+		if err != nil || info.StorePath != storeDirFor("app2") {
+			t.Errorf("%s: resolve = %+v, %v; want the store at its new place", name, info, err)
+		}
+	}
+}
+
+func TestResolve_DanglingEntryThatDoesNotDecide_TakesNoLock(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/w", Store: "gone"}, registryEntry{Path: "/w/app", Store: "app"})
+	makeStore(t, m, "/w/app", storeDirFor("app"), "app")
+	fs := movingFS{Mem: m, finish: func() { t.Error("resolution took the central-root lock") }}
+	if _, _, err := resolveWith(ResolveOptions{WorkDir: "/w/app"}, fs, fakeEnv(nil), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitCentral_SecondInit_SaysTheProjectHasAStore(t *testing.T) {
+	m := vfs.NewMem()
+	if _, err := initCentralWith("/dev/proj", "proj", "", m, fakeEnv(nil), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := initCentralWith("/dev/proj", "proj", "", m, fakeEnv(nil), nil)
+	if err == nil || errors.Is(err, ErrStoreExists) || !strings.Contains(err.Error(), "already registered for \"/dev/proj\"") {
+		t.Errorf("second init = %v, want the project named as registered, not its store name as taken", err)
+	}
+}
+
 func TestResolve_NoStore(t *testing.T) {
 	m := vfs.NewMem()
 	_, _, err := resolveWith(ResolveOptions{WorkDir: "/elsewhere"}, m, fakeEnv(nil), nil)
@@ -424,8 +544,8 @@ func TestLoadGlobalConfig_DefaultsAndCustomRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if centralRoot(cfg, testHome) != testHome {
-		t.Errorf("default central root = %q, want %q", centralRoot(cfg, testHome), testHome)
+	if got, err := centralRoot(cfg, fakeEnv(nil), testCentral); err != nil || got != testCentral {
+		t.Errorf("default central root = %q, %v; want %q", got, err, testCentral)
 	}
 	// custom central_root with ~ expansion
 	if err := m.MkdirAll(testHome, 0o755); err != nil {
@@ -438,8 +558,14 @@ func TestLoadGlobalConfig_DefaultsAndCustomRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load custom: %v", err)
 	}
-	if got := centralRoot(cfg, testHome); got != testHome+"/stores-root" {
-		t.Errorf("custom central root = %q", got)
+	if got, err := centralRoot(cfg, fakeEnv(nil), testCentral); err != nil || got != testHome+"/stores-root" {
+		t.Errorf("custom central root = %q, %v; want it under the user's home, not the taskmgr home", got, err)
+	}
+	if got, err := centralRoot(cfg, env.Fake{}, testCentral); err == nil {
+		t.Errorf("central_root %q without a home directory = %q, want an error", cfg.CentralRoot, got)
+	}
+	if got, err := centralRoot(GlobalConfig{CentralRoot: "elsewhere"}, env.Fake{}, testCentral); err != nil || got != testCentral+"/elsewhere" {
+		t.Errorf("relative central root = %q, %v; want it under the taskmgr home", got, err)
 	}
 	// corrupt → error (unterminated flow sequence is invalid YAML)
 	if err := m.WriteAtomic(filepath.Join(testHome, globalConfigName), []byte("version: [1, 2"), 0o644); err != nil {

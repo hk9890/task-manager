@@ -51,7 +51,7 @@ sync_warn_after: 24h       # CheckPublish reports stale when the last successful
 | Field | Required | Notes |
 |---|---|---|
 | `version` | no | Schema version; defaults to `1`. |
-| `central_root` | no | Directory holding the registry and central stores. `~` expands; a relative value resolves against the home. Defaults to the home. |
+| `central_root` | no | Directory holding the registry and central stores. A leading `~` is the user's home directory, not the taskmgr home; a relative value resolves against the taskmgr home. Defaults to the taskmgr home. |
 | `hook_timeout` | no | Fallback per-hook wall-clock limit for a store that sets none ([HOOK-SPEC](HOOK-SPEC.md) §3.1). A store's own value wins. |
 | `use` | no | Hook packages applied to **every** store on this machine, running before the store's own. Entry schema in [HOOK-SPEC](HOOK-SPEC.md) §3.5; a `path` entry resolves against the home and stays inside it. |
 | `machine_id` | no | This machine's name to `taskmgr sync`, which publishes the central stores on the branch `machine/<machine_id>` ([CLI-SPEC](CLI-SPEC.md) §2.5). Defaults to one derived from the hostname (below). |
@@ -185,7 +185,8 @@ stores:
 - **`store` name grammar.** A single path segment matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
   1–64 characters. The leading-alphanumeric rule excludes path separators, `.`, `..`,
   and hidden names; the length cap keeps it a sane directory name on every filesystem.
-- `path` may use `~`/relative form; it is canonicalized only at compare time (§4).
+- `path` may use `~`, the user's home directory, or a relative form; it is canonicalized
+  only at compare time (§4).
 - Both keys are **unique** across entries: a duplicate canonical `path` is an error (a
   path can map to only one store), and a duplicate `store` name is an error (so
   `--store-name` selects exactly one entry).
@@ -280,6 +281,15 @@ caller-provided resolution origin — for the CLI, `--dir`/`-C` if given, else t
    cannot be read is not. The winning entry is then required to be a finished store: a
    broken or unreadable one is reported, not skipped past to a shorter ancestor — the
    entry that owns the directory is the one that answers for it.
+
+   A store that another process is moving (§5) has no folder for a moment and looks
+   dangling. So when a skipped entry has a longer matching `path` than the winner, or
+   nothing else matches, resolution waits for the registry lock (§3), releases it, and
+   resolves once more. It does the same when the store it chose, `--store-name` included,
+   is missing, unfinished or gone at the moment it is opened. Without the wait
+   a command that runs during a rename would write to an ancestor's store. Where the lock
+   cannot be taken, such as on a read-only central root, the first result stands. No other
+   read takes a lock.
 4. **None** → `ErrNoStore`.
 
 **Canonicalization** (step 3): expand a leading `~`, make absolute (registry paths
@@ -310,17 +320,11 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
   order would leave a store nothing points at. If the move *returns an error* the entry
   is rolled back, so the command can simply be run again; only a hard kill leaves the
   entry behind.
-  The **files are published by one atomic rename**. The tree is moved into a staging
-  directory beside the destination (`.incoming-<name>`, a name the store-name grammar
-  (§3) rejects, so it can never be resolved as a store) and renamed into place only once
-  it is whole. Copying straight to the destination publishes it a piece at a time on the
-  cross-filesystem path: the entry is already live, so the moment `config.yaml` lands
-  another process resolves the half-copied folder as a finished store and writes into
-  it — under that folder's own `.lock`, which is a different file from the one the
-  promote holds on the source, so locking the source serializes nothing. A failed attempt therefore leaves its partial
-  copy at the staging path rather than at the destination, where it would block every
-  retry (the name is taken, and so is the project path under any other name); the next
-  attempt clears it.
+  The **files are published by one atomic rename**: of `.tasks` itself on one filesystem,
+  of a finished copy between two (below). The entry is already live, so a store that
+  appeared a piece at a time would be resolved, and written to, half-copied.
+  A `.tasks` that is a symbolic link is refused: a rename moves the link and leaves the
+  store where it is. A store that does not open is refused too, before anything is written.
 - **Rename a central store** — rename the subfolder under `stores/` and update the
   entry's `store` field (`store move --rename`). Always within one filesystem, so the
   folder move is a plain rename. The folder moves first; if the registry write fails
@@ -340,12 +344,36 @@ path exists, then clean. Matching is ancestor/longest-prefix on **segment** boun
 - **Unlink** — dropping an entry has no dedicated verb; the registry is one short YAML
   file the user can hand-edit.
 
-**Cross-filesystem moves.** A store folder is moved by rename where possible and by
-recursive copy plus removal of the source when the project and the central root sit on
-different filesystems. The copy path is **not** atomic and is not rolled back: a failure
-leaves the partial copy for inspection, with the source untouched. The copy is strict —
-an entry that is neither a directory nor a regular file aborts it — so the source is only
-ever removed after a complete copy.
+**Cross-filesystem moves.** No rename crosses filesystems, so a promote then runs these
+steps, holding the store's write lock and the registry lock:
+
+1. Copy the store to `.incoming-<name>` beside the destination, a name the store-name
+   grammar (§3) rejects. The copy is strict: an entry that is neither a directory nor a
+   regular file aborts it.
+2. Rename `.tasks` to `.tasks.moved`. From here no writer finds the old store.
+3. Rename the copy to its final name.
+4. Delete `.tasks.moved`.
+
+A failure in steps 1 to 3 removes the copy, puts `.tasks` back and rolls the entry back, so
+the command can be run again. The move is complete after step 3. When step 4 cannot delete
+every old file, the promote succeeds and logs `store_move_leftover` at warn with the path.
+Deleting the source in place was rejected: a deletion that stops half-way leaves no whole
+store in the project, and it unlinks the lock file while a writer can still arrive.
+
+Step 2 needs a directory that can be renamed in place. An overlay filesystem refuses that
+for a `.tasks` that comes from a lower layer, such as a container image; the promote then
+fails and leaves the store as it was.
+
+**A killed promote.** The entry is written first, so it stays behind. The next promote of
+the same project to the same name replaces an entry that has no folder.
+
+- Killed in step 1, the local store is still in use. The next promote refuses an
+  `.incoming-<name>` that is already there, and names it. It never deletes it: a version
+  that deleted the source first can have left it as the only complete copy of a store.
+- Killed between steps 2 and 3, the project has two whole copies and no store under a name
+  that resolution reads. Where that entry decides (§4), resolution fails with an error that
+  names both copies and the way back, not with `ErrNoStore`, whose advice, `taskmgr init`,
+  would hide them.
 
 **Prefix.** A store's ID prefix is `--prefix` if given, else derived from the project
 directory name (lowercased, non-alphanumerics stripped, leading digits removed,

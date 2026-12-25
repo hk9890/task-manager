@@ -17,8 +17,12 @@
 package tasks
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -46,8 +50,8 @@ type registryEntry struct {
 // loadRegistry reads <croot>/mapping.yaml and validates it (CONFIG-SPEC §3): a
 // missing file is an empty registry (not an error); a corrupt file, a malformed
 // entry, an invalid store name, or a duplicate canonical path / store name is an
-// error. home is used to expand a leading ~ in entry paths for the uniqueness
-// check (matching is lexical here; symlink canonicalization happens at use).
+// error. home, the user's home directory, expands a leading ~ in entry paths for
+// the uniqueness check (matching is lexical here; symlink canonicalization happens at use).
 func loadRegistry(fs vfs.FS, croot, home string) ([]registryEntry, error) {
 	data, err := fs.ReadFile(filepath.Join(croot, registryFileName))
 	if err != nil {
@@ -82,8 +86,8 @@ func loadRegistry(fs vfs.FS, croot, home string) ([]registryEntry, error) {
 	return rf.Stores, nil
 }
 
-// centralPaths resolves the home and the central root through the seams
-// (CONFIG-SPEC §1–§2) without reading the registry.
+// centralPaths resolves, without reading the registry, the central root
+// (CONFIG-SPEC §2) and home, the directory a leading ~ in a registry path names.
 func centralPaths(fs vfs.FS, e env.Environment) (home, croot string, err error) {
 	home, _, croot, err = centralConfig(fs, e)
 	return home, croot, err
@@ -92,15 +96,19 @@ func centralPaths(fs vfs.FS, e env.Environment) (home, croot string, err error) 
 // centralConfig is centralPaths with the per-user config it read, for a caller
 // that needs another key of it too.
 func centralConfig(fs vfs.FS, e env.Environment) (home string, cfg GlobalConfig, croot string, err error) {
-	home, err = taskmgrHome(e)
+	configHome, err := taskmgrHome(e)
 	if err != nil {
 		return "", GlobalConfig{}, "", err
 	}
-	cfg, err = loadGlobalConfig(fs, home)
+	cfg, err = loadGlobalConfig(fs, configHome)
 	if err != nil {
 		return "", GlobalConfig{}, "", err
 	}
-	return home, cfg, centralRoot(cfg, home), nil
+	croot, err = centralRoot(cfg, e, configHome)
+	if err != nil {
+		return "", GlobalConfig{}, "", err
+	}
+	return tildeHome(e), cfg, croot, nil
 }
 
 // loadCentral resolves the home and central root and loads (and validates) the
@@ -209,6 +217,15 @@ func errPartialStore(name, dir string) error {
 		name, dir, ConfigFileName)
 }
 
+// errInterruptedMove is a promote that was killed after it set the store at
+// project aside and before it published the copy. The project then has no store
+// under any name a command looks at, and 'taskmgr init' would hide both copies.
+func errInterruptedMove(project, name, dst string) error {
+	local := filepath.Join(project, DataDirName)
+	return fmt.Errorf("the move of this project's store to central store %q was interrupted; the store is whole at %s: rename it back to %s and delete %s, then run 'taskmgr store move --central --to %s' again",
+		name, local+movedSuffix, local, stagingDir(dst), name)
+}
+
 // errDanglingStore is the diagnostic for a registry entry whose folder is gone
 // altogether. It is a different fault from a partial store and takes a different
 // repair, so it must not borrow errPartialStore's message: that one sends the
@@ -225,42 +242,92 @@ func errDanglingStore(name, dir string) error {
 // a real store.
 const stagingPrefix = ".incoming-"
 
+// movedSuffix names the directory a store is set aside under, beside its old
+// place, once a copy of it on another filesystem is complete.
+const movedSuffix = ".moved"
+
 // moveStoreDir moves a store directory from src to dst while holding the store's
 // own write lock, so a concurrent mutation in that store cannot be split across
-// the two locations.
-//
-// The tree is moved to a staging directory beside dst and renamed into place
-// only once it is whole. Moving straight to dst publishes it a piece at a time
-// on the cross-filesystem path: the registry entry is already live by then, so
-// the moment config.yaml lands another process resolves the half-copied folder
-// as a finished store, takes ITS lock — a different file from the one held here,
-// which is why locking the source serializes nothing at the destination — and
-// writes into it, whereupon the copy walks into its own EEXIST. The final rename
-// is within one directory and atomic, so dst never exists half-built.
-//
-// A failed attempt therefore leaves its partial copy at the staging path, not at
-// dst where it would block every retry with ErrStoreExists. The next attempt
-// clears it: getting here means src exists and is locked, and the central-root
-// lock serializes attempts, so anything staged is a leftover and never the only
-// copy of the data.
-func moveStoreDir(fs vfs.FS, src, dst string) error {
+// the two locations. On one filesystem that is one atomic rename. Otherwise the
+// store is copied (copyStoreDir), and leftover names the old files when they
+// could not all be removed after the move was complete.
+func moveStoreDir(fs vfs.FS, src, dst string) (leftover string, err error) {
 	unlock, err := lockStoreDir(fs, src)
 	if err != nil {
+		return "", err
+	}
+	defer func() { _ = unlock() }()
+	err = moveWhole(fs, src, dst)
+	if errors.Is(err, vfs.ErrCrossDevice) {
+		leftover, err = copyStoreDir(fs, src, dst)
+	}
+	if err != nil {
+		return "", fmt.Errorf("move store to %s: %w", dst, err)
+	}
+	return leftover, nil
+}
+
+// stagingDir is where a store is assembled before it is published at dst.
+func stagingDir(dst string) string {
+	return filepath.Join(filepath.Dir(dst), stagingPrefix+filepath.Base(dst))
+}
+
+// moveWhole is fs.MoveTree with one outcome per result: an error leaves the tree
+// at src. MoveTree also fails when the rename is done but not yet durable; the
+// caller would then undo a move that happened.
+func moveWhole(fs vfs.FS, src, dst string) error {
+	err := fs.MoveTree(src, dst)
+	if err == nil {
+		return nil
+	}
+	if _, statErr := fs.Stat(src); !vfs.IsNotExist(statErr) {
 		return err
 	}
-	staging := filepath.Join(filepath.Dir(dst), stagingPrefix+filepath.Base(dst))
-	moveErr := fs.RemoveAll(staging)
-	if moveErr == nil {
-		moveErr = fs.MoveTree(src, staging)
+	back := fs.MoveTree(dst, src)
+	if _, statErr := fs.Stat(src); statErr != nil {
+		return fmt.Errorf("%w (the store is at %s and could not be moved back to %s: %w)", err, dst, src, back)
 	}
-	if moveErr == nil {
-		moveErr = fs.MoveTree(staging, dst)
+	return err
+}
+
+// copyStoreDir moves a store between filesystems. Only renames publish or
+// retire a store: the copy is made in a staging directory beside dst, src is
+// renamed aside, staging is renamed to dst, and the old files are deleted last.
+// So neither place ever shows a part of the store, a writer never finds the old
+// store without its lock file, and a failure before the last rename leaves the
+// store whole at src.
+//
+// A staging directory that is already there is refused, not cleared: this code
+// removes its own when it fails, so what is there comes from a killed process
+// or another version, and may be the only complete copy of a store.
+func copyStoreDir(fs vfs.FS, src, dst string) (leftover string, err error) {
+	staging := stagingDir(dst)
+	if _, err := fs.Stat(staging); err == nil {
+		return "", fmt.Errorf("%s is left from an interrupted move and may be the only complete copy of a store; check it, move it away or delete it, then run this command again", staging)
+	} else if !vfs.IsNotExist(err) {
+		return "", err
 	}
-	_ = unlock()
-	if moveErr != nil {
-		return fmt.Errorf("move store to %s: %w", dst, moveErr)
+	aside := src + movedSuffix
+	err = fs.CopyTree(src, staging)
+	if err == nil {
+		err = moveWhole(fs, src, aside)
+		if errors.Is(err, vfs.ErrCrossDevice) {
+			err = fmt.Errorf("%s cannot be renamed in its own directory, as on an overlay filesystem; replace it with a copy of itself, then run this command again: %w", src, err)
+		}
 	}
-	return nil
+	if err != nil {
+		return "", errors.Join(err, fs.RemoveAll(staging))
+	}
+	if err := moveWhole(fs, staging, dst); err != nil {
+		if back := moveWhole(fs, aside, src); back != nil {
+			return "", fmt.Errorf("%w (the store could not be moved back from %s to %s: %w)", err, aside, src, back)
+		}
+		return "", errors.Join(err, fs.RemoveAll(staging))
+	}
+	if err := fs.RemoveAll(aside); err != nil {
+		return aside, nil
+	}
+	return "", nil
 }
 
 // Resolve maps the working directory (and any override in opts) to a single open
@@ -296,7 +363,41 @@ func resolveLinkWith(l Link, fs vfs.FS, e env.Environment, sopts []Option) (*Sto
 }
 
 // resolveWith is Resolve with injectable seams, for hermetic tests.
+//
+// A store that another process is renaming or promoting has no folder for a
+// moment, as a dangling entry has none. Skipping it would hand the project an
+// ancestor's store. So when a store that is not whole decides the result,
+// resolution waits for the central-root lock, which every such move holds, and
+// resolves once more. Where the lock cannot be taken, such as on a read-only
+// central root, the first answer stands.
 func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Option) (*Store, ResolveInfo, error) {
+	s, info, gone, err := resolveOnce(opts, fs, e, sopts)
+	if gone == nil {
+		return s, info, err
+	}
+	if unlock, lockErr := fs.Lock(filepath.Join(gone.croot, centralLockName)); lockErr == nil {
+		_ = unlock()
+		if s, info, gone, err = resolveOnce(opts, fs, e, sopts); gone == nil {
+			return s, info, err
+		}
+	}
+	if gone.project != "" {
+		if _, statErr := fs.Stat(filepath.Join(gone.project, DataDirName+movedSuffix)); statErr == nil {
+			return nil, ResolveInfo{}, errInterruptedMove(gone.project, gone.store, filepath.Join(gone.croot, storesSubdir, gone.store))
+		}
+	}
+	return s, info, err
+}
+
+// goneStore is a store that decides a resolution and was not whole when it was
+// read. project and store are set for a registry entry that has no folder.
+type goneStore struct {
+	croot, project, store string
+}
+
+// resolveOnce resolves against the registry and the folders as they are now.
+// gone is not nil when a store that a move may have in hand decides the result.
+func resolveOnce(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Option) (s *Store, info ResolveInfo, gone *goneStore, err error) {
 	// 0. TASKMGR_DIR used to point resolution at a store directory outright. The
 	// override is gone, along with the --store-path flag it mirrored. The flag
 	// now fails as unknown, but an environment variable has no such backstop:
@@ -304,7 +405,7 @@ func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Opti
 	// exports it writes every issue into whatever store the walk-up happens to
 	// find. Refuse instead of misfiling the work.
 	if dir := strings.TrimSpace(e.Getenv(envTaskmgrDir)); dir != "" {
-		return nil, ResolveInfo{}, fmt.Errorf("%s is set (%s) but is no longer supported — run from inside the project, or register the store centrally with 'taskmgr store move --central --to <name>' and select it with --store-name",
+		return nil, ResolveInfo{}, nil, fmt.Errorf("%s is set (%s) but is no longer supported — run from inside the project, or register the store centrally with 'taskmgr store move --central --to <name>' and select it with --store-name",
 			envTaskmgrDir, dir)
 	}
 
@@ -312,56 +413,61 @@ func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Opti
 	if opts.StoreName != "" {
 		home, croot, entries, err := loadCentral(fs, e)
 		if err != nil {
-			return nil, ResolveInfo{}, err
+			return nil, ResolveInfo{}, nil, err
 		}
 		for _, en := range entries {
 			if en.Store != opts.StoreName {
 				continue
 			}
 			dir := filepath.Join(croot, storesSubdir, en.Store)
+			project := canonicalize(fs, en.Path, home, croot)
 			st, err := storeStateOf(fs, dir)
 			if err != nil {
-				return nil, ResolveInfo{}, err
+				return nil, ResolveInfo{}, nil, err
 			}
 			// Named explicitly, so say what is wrong rather than reporting it as
 			// unregistered: the entry is there, the store is not. Which of the two
 			// faults it is decides the repair, so they get separate messages.
 			switch st {
 			case storeMissing:
-				return nil, ResolveInfo{}, errDanglingStore(en.Store, dir)
+				return nil, ResolveInfo{}, &goneStore{croot: croot, project: project, store: en.Store}, errDanglingStore(en.Store, dir)
 			case storePartial:
-				return nil, ResolveInfo{}, errPartialStore(en.Store, dir)
+				return nil, ResolveInfo{}, &goneStore{croot: croot}, errPartialStore(en.Store, dir)
 			}
-			project := canonicalize(fs, en.Path, home, croot)
 			s, err := openData(project, dir, fs, e, sopts)
 			if err != nil {
-				return nil, ResolveInfo{}, err
+				return nil, ResolveInfo{}, goneIfMissing(err, croot), err
 			}
 			s.name = en.Store
-			return s, ResolveInfo{Kind: ResolvedOverrideName, StorePath: dir, ProjectPath: project}, nil
+			return s, ResolveInfo{Kind: ResolvedOverrideName, StorePath: dir, ProjectPath: project}, nil, nil
 		}
-		return nil, ResolveInfo{}, ErrStoreNotRegistered
+		return nil, ResolveInfo{}, nil, ErrStoreNotRegistered
 	}
 
 	// 2. Local walk-up (the common path — touches no global config).
 	start, err := resolutionOrigin(opts.WorkDir, fs)
 	if err != nil {
-		return nil, ResolveInfo{}, err
+		return nil, ResolveInfo{}, nil, err
 	}
 	if root, dir, found, err := findLocalStore(fs, start); err != nil {
-		return nil, ResolveInfo{}, err
+		return nil, ResolveInfo{}, nil, err
 	} else if found {
 		s, err := openData(root, dir, fs, e, sopts)
 		if err != nil {
-			return nil, ResolveInfo{}, err
+			if _, statErr := fs.Stat(dir); vfs.IsNotExist(statErr) {
+				if _, croot, pathErr := centralPaths(fs, e); pathErr == nil {
+					gone = &goneStore{croot: croot}
+				}
+			}
+			return nil, ResolveInfo{}, gone, err
 		}
-		return s, ResolveInfo{Kind: ResolvedLocal, StorePath: dir, ProjectPath: root}, nil
+		return s, ResolveInfo{Kind: ResolvedLocal, StorePath: dir, ProjectPath: root}, nil, nil
 	}
 
 	// 3. Central fallback (only now do we read the global config + registry).
 	home, croot, entries, err := loadCentral(fs, e)
 	if err != nil {
-		return nil, ResolveInfo{}, err
+		return nil, ResolveInfo{}, nil, err
 	}
 	canonW := canonicalize(fs, start, home, start)
 	// A candidate keeps the outcome of its own read. A folder that could not be
@@ -375,17 +481,25 @@ func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Opti
 	}
 	var canonPaths []string
 	var candidates []candidate
+	var missingPaths []string
+	var missing []goneStore
 	for _, en := range entries {
 		st, err := storeStateOf(fs, filepath.Join(croot, storesSubdir, en.Store))
+		path := canonicalize(fs, en.Path, home, croot)
 		if err == nil && st == storeMissing {
+			missingPaths = append(missingPaths, path)
+			missing = append(missing, goneStore{croot: croot, project: path, store: en.Store})
 			continue // dangling: the folder is gone — skip (CONFIG-SPEC §3)
 		}
-		canonPaths = append(canonPaths, canonicalize(fs, en.Path, home, croot))
+		canonPaths = append(canonPaths, path)
 		candidates = append(candidates, candidate{entry: en, state: st, readErr: err})
 	}
 	idx := longestAncestorIndex(canonW, canonPaths)
+	if i := longestAncestorIndex(canonW, missingPaths); i >= 0 && (idx < 0 || len(missingPaths[i]) > len(canonPaths[idx])) {
+		gone = &missing[i]
+	}
 	if idx < 0 {
-		return nil, ResolveInfo{}, ErrNoStore
+		return nil, ResolveInfo{}, gone, ErrNoStore
 	}
 	won := candidates[idx]
 	en := won.entry
@@ -397,18 +511,33 @@ func resolveWith(opts ResolveOptions, fs vfs.FS, e env.Environment, sopts []Opti
 	// store or ErrNoStore, and the advice that comes with the latter creates a
 	// second, empty store beside the real one.
 	if won.readErr != nil {
-		return nil, ResolveInfo{}, won.readErr
+		return nil, ResolveInfo{}, gone, won.readErr
 	}
 	if won.state != storeFinished {
-		return nil, ResolveInfo{}, errPartialStore(en.Store, dir)
+		if gone == nil {
+			gone = &goneStore{croot: croot}
+		}
+		return nil, ResolveInfo{}, gone, errPartialStore(en.Store, dir)
 	}
 	project := canonPaths[idx]
-	s, err := openData(project, dir, fs, e, sopts)
+	s, err = openData(project, dir, fs, e, sopts)
 	if err != nil {
-		return nil, ResolveInfo{}, err
+		if gone == nil {
+			gone = goneIfMissing(err, croot)
+		}
+		return nil, ResolveInfo{}, gone, err
 	}
 	s.name = en.Store
-	return s, ResolveInfo{Kind: ResolvedCentral, StorePath: dir, ProjectPath: project}, nil
+	return s, ResolveInfo{Kind: ResolvedCentral, StorePath: dir, ProjectPath: project}, gone, nil
+}
+
+// goneIfMissing is the store of an openData that failed with err because the
+// folder left between the check and the open, or nil for any other failure.
+func goneIfMissing(err error, croot string) *goneStore {
+	if !vfs.IsNotExist(err) {
+		return nil
+	}
+	return &goneStore{croot: croot}
 }
 
 // Stores returns the central registry entries (CONFIG-SPEC §4, SDK-SPEC §1). It
@@ -526,15 +655,19 @@ func nameTaken(registered, name string) error {
 }
 
 // checkFree reports whether a new entry (name, project) can be added: both the
-// store name and the project path must be unused (CONFIG-SPEC §3).
+// store name and the project path must be unused (CONFIG-SPEC §3). The path is
+// checked first, over every entry: a project that has a store already must not
+// read that the name is taken and pick another.
 func checkFree(entries []registryEntry, name, rawProject, project, home, croot string) error {
 	keys := projectKeys(rawProject, project, home, croot)
 	for _, en := range entries {
+		if keys[lexCanon(en.Path, home, croot)] {
+			return fmt.Errorf("a central store is already registered for %q: %q", project, en.Store)
+		}
+	}
+	for _, en := range entries {
 		if err := nameTaken(en.Store, name); err != nil {
 			return err
-		}
-		if keys[lexCanon(en.Path, home, croot)] {
-			return fmt.Errorf("a central store is already registered for %q", project)
 		}
 	}
 	return nil
@@ -549,12 +682,12 @@ func checkFree(entries []registryEntry, name, rawProject, project, home, croot s
 // between the two leaves the local store in place and still winning resolution;
 // the reverse order would leave the store unreachable. When the move returns an
 // error the entry is rolled back, so the command can simply be run again. A hard
-// kill gets no such chance: it leaves the entry, which resolution ignores as
-// dangling (CONFIG-SPEC §3).
+// kill gets no such chance: it leaves the entry, which the next promote of the
+// same project to the same name replaces (CONFIG-SPEC §5).
 //
-// The files are not rolled back: a partial cross-filesystem copy stays at the
-// staging path beside the destination for inspection (see moveStoreDir), which
-// is neither a legal store name nor in the way of a retry.
+// An error leaves the store at projectPath (see copyStoreDir for a move between
+// filesystems). Old files that cannot be removed after the move are not an
+// error: they are logged as store_move_leftover at warn.
 func MoveToCentral(projectPath, name string, opts ...Option) (*Store, error) {
 	return moveToCentralWith(projectPath, name, vfs.NewOS(), env.NewOS(), opts)
 }
@@ -572,6 +705,15 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 	if fi, err := fs.Stat(src); err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("%w: %s", ErrNoStore, src)
 	}
+	// A rename would move the link and leave the store where it is.
+	if real, err := fs.EvalSymlinks(src); err != nil {
+		return nil, err
+	} else if real != src {
+		return nil, fmt.Errorf("%s is a symbolic link to the store %s; run the move in the project that holds the store, or replace the link with the store itself", src, real)
+	}
+	if _, err := openData(project, src, fs, e, opts); err != nil {
+		return nil, err
+	}
 
 	unlock, err := lockCentral(fs, croot)
 	if err != nil {
@@ -583,10 +725,13 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 	if err != nil {
 		return nil, err
 	}
+	dst := filepath.Join(croot, storesSubdir, name)
+	if entries, err = dropKilledPromote(fs, entries, name, dst, projectKeys(projectPath, project, home, croot), home, croot); err != nil {
+		return nil, err
+	}
 	if err := checkFree(entries, name, projectPath, project, home, croot); err != nil {
 		return nil, err
 	}
-	dst := filepath.Join(croot, storesSubdir, name)
 	if _, err := fs.Stat(dst); err == nil {
 		return nil, fmt.Errorf("%w: %s", ErrStoreExists, dst)
 	}
@@ -597,7 +742,8 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 	if err := saveRegistry(fs, croot, append(entries, registryEntry{Path: project, Store: name})); err != nil {
 		return nil, err
 	}
-	if err := moveStoreDir(fs, src, dst); err != nil {
+	leftover, err := moveStoreDir(fs, src, dst)
+	if err != nil {
 		// Undo the entry: it now points at files that are not there, and
 		// leaving it would block every retry — under this name (taken) and
 		// under any other (the project path is taken). Rolling back covers an
@@ -614,7 +760,30 @@ func moveToCentralWith(projectPath, name string, fs vfs.FS, e env.Environment, o
 		return nil, err
 	}
 	s.name = name
+	if leftover != "" {
+		s.logger.LogAttrs(context.Background(), slog.LevelWarn, "store_move_leftover",
+			slog.String("path", leftover),
+			slog.String("store", dst),
+		)
+	}
 	return s, nil
+}
+
+// dropKilledPromote returns entries without the one that a killed promote of the
+// same project to the same name left behind. No store is at dst, so the entry
+// names nothing, and it would refuse the promote that repairs it.
+func dropKilledPromote(fs vfs.FS, entries []registryEntry, name, dst string, project map[string]bool, home, croot string) ([]registryEntry, error) {
+	i := slices.IndexFunc(entries, func(en registryEntry) bool {
+		return en.Store == name && project[lexCanon(en.Path, home, croot)]
+	})
+	if i < 0 {
+		return entries, nil
+	}
+	st, err := storeStateOf(fs, dst)
+	if err != nil || st != storeMissing {
+		return entries, err
+	}
+	return slices.Delete(slices.Clone(entries), i, i+1), nil
 }
 
 // RenameCentral renames the central store oldName to newName: the subfolder
@@ -672,7 +841,7 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 	if _, err := fs.Stat(dst); err == nil {
 		return "", fmt.Errorf("%w: %s", ErrStoreExists, dst)
 	}
-	if err := moveStoreDir(fs, src, dst); err != nil {
+	if _, err := moveStoreDir(fs, src, dst); err != nil {
 		return "", err
 	}
 

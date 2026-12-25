@@ -172,37 +172,46 @@ func (osFS) Rename(oldpath, newpath string) error {
 	return nil
 }
 
-// MoveTree moves the directory tree at src to dst (see FS.MoveTree). The
-// same-filesystem path is a plain rename; the cross-filesystem path copies the
-// tree and then removes the source, which is deliberately not atomic.
+// MoveTree renames the directory tree at src to dst (see FS.MoveTree).
 func (osFS) MoveTree(src, dst string) error {
-	if _, err := os.Lstat(dst); err == nil {
-		return fmt.Errorf("vfs.MoveTree: destination already exists: %s", dst)
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("vfs.MoveTree stat destination: %w", err)
+	if err := refuseExisting(dst); err != nil {
+		return fmt.Errorf("vfs.MoveTree: %w", err)
 	}
-	err := os.Rename(src, dst)
-	if err == nil {
-		if err := fsyncDirFn(filepath.Dir(dst)); err != nil {
-			return fmt.Errorf("vfs.MoveTree fsyncDir: %w", err)
+	if err := os.Rename(src, dst); err != nil {
+		if isCrossDevice(err) {
+			return fmt.Errorf("vfs.MoveTree: %w: %w", ErrCrossDevice, err)
 		}
-		return nil
-	}
-	if !isCrossDevice(err) {
 		return fmt.Errorf("vfs.MoveTree rename: %w", err)
 	}
-	if err := copyTree(src, dst); err != nil {
-		return fmt.Errorf("vfs.MoveTree copy: %w", err)
-	}
-	// Publish the new directory entry durably *before* unlinking the source, so
-	// a crash in between cannot leave neither copy on disk. copyTree fsyncs the
-	// files and the directories it creates, but not the parent it links dst
-	// into; the rename branch above gets this from its own fsyncDir.
 	if err := fsyncDirFn(filepath.Dir(dst)); err != nil {
 		return fmt.Errorf("vfs.MoveTree fsyncDir: %w", err)
 	}
-	if err := os.RemoveAll(src); err != nil {
-		return fmt.Errorf("vfs.MoveTree remove source (a complete copy is at %s; the source may be partly removed): %w", dst, err)
+	return nil
+}
+
+// CopyTree copies the directory tree at src to dst (see FS.CopyTree). copyTree
+// fsyncs the files and the directories it creates, but not the parent it links
+// dst into.
+func (osFS) CopyTree(src, dst string) error {
+	if err := refuseExisting(dst); err != nil {
+		return fmt.Errorf("vfs.CopyTree: %w", err)
+	}
+	if err := copyTree(src, dst); err != nil {
+		return fmt.Errorf("vfs.CopyTree: %w", err)
+	}
+	if err := fsyncDirFn(filepath.Dir(dst)); err != nil {
+		return fmt.Errorf("vfs.CopyTree fsyncDir: %w", err)
+	}
+	return nil
+}
+
+// refuseExisting returns an error when anything, a dangling link included, is at
+// path.
+func refuseExisting(path string) error {
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("destination already exists: %s", path)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat destination: %w", err)
 	}
 	return nil
 }

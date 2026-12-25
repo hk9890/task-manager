@@ -95,6 +95,43 @@ func TestInit_RefusesWhereALocalStoreServes(t *testing.T) {
 	}
 }
 
+// A local store that does not open still wins resolution, so init must not
+// register a central one beside it.
+func TestInit_RefusesWhereTheLocalStoreDoesNotOpen(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	root := t.TempDir()
+	if _, errOut, code := run(t, "--dir", root, "init", "--local"); code != 0 {
+		t.Fatalf("init --local: exit %d, stderr %q", code, errOut)
+	}
+	config := filepath.Join(root, ".tasks", "config.yaml")
+	for name, damage := range map[string]func() error{
+		"conflict markers": func() error { return os.WriteFile(config, []byte("<<<<<<< HEAD\nprefix: a\n"), 0o644) },
+		"missing":          func() error { return os.Remove(config) },
+	} {
+		if err := damage(); err != nil {
+			t.Fatal(err)
+		}
+		if _, errOut, code := run(t, "--dir", root, "init"); code != 1 || !strings.Contains(errOut, "repair it first") {
+			t.Errorf("%s: init exit %d, stderr %q; want 1 naming the broken local store", name, code, errOut)
+		}
+	}
+	if out, _, _ := run(t, "store", "list"); !strings.Contains(out, "no central stores") {
+		t.Errorf("init registered a shadowed central store:\n%s", out)
+	}
+}
+
+func TestInit_SecondInit_DoesNotOfferAnotherStore(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	root := t.TempDir()
+	if _, errOut, code := run(t, "--dir", root, "init"); code != 0 {
+		t.Fatalf("init: exit %d, stderr %q", code, errOut)
+	}
+	_, errOut, code := run(t, "--dir", root, "init")
+	if code != 1 || !strings.Contains(errOut, "already registered for") || strings.Contains(errOut, "--local") {
+		t.Errorf("second init: exit %d, stderr %q; want 1 saying the project has a store, without --local", code, errOut)
+	}
+}
+
 // The default name is the directory name, which may be no valid store name or
 // may be taken: the error says how to choose another.
 func TestInit_DerivedNameErrorNamesTheWayOut(t *testing.T) {

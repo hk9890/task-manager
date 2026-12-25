@@ -100,7 +100,9 @@ taskmgr store move --relink  --to my-project   # this directory is where that st
 ```
 
 `--central` deletes the local `.tasks/` with no prompt; commit the removal yourself.
-`taskmgr store move --help` has the rest.
+Between two filesystems it copies the store first. When some old files cannot be deleted
+afterwards, the move is still complete: the `store_move_leftover` log line names the
+`.tasks.moved` directory that you can delete. `taskmgr store move --help` has the rest.
 
 There is no `unlink` command. The registry is one short YAML file,
 `<central_root>/mapping.yaml` (`~/.taskmgr/mapping.yaml` by default); delete an entry by

@@ -20,6 +20,6 @@ package vfs
 
 // isCrossDevice always reports false on non-unix targets, where there is no
 // portable EXDEV to test for: MoveTree then surfaces the rename error unchanged
-// instead of falling back to a copy. FS is unix-only in production anyway (see
+// and the caller falls back to no copy. FS is unix-only in production anyway (see
 // the Lock platform contract in fs.go).
 func isCrossDevice(error) bool { return false }
