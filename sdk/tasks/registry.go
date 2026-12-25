@@ -917,6 +917,11 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 			return "", fmt.Errorf("%w (the store could not be moved back from %s to %s: %v — the registry still names %q)",
 				err, dst, src, rbErr, oldName)
 		}
+		// The write can fail after it replaced the file, so put the old name back.
+		entries[idx].Store = oldName
+		if now, readErr := loadRegistry(fs, croot, home); readErr != nil || !slices.Contains(now, entries[idx]) {
+			err = errors.Join(err, saveRegistry(fs, croot, entries))
+		}
 		return "", err
 	}
 	return dst, nil

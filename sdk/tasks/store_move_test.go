@@ -706,6 +706,23 @@ func TestMoveToCentral_SetAsideNotDurableNorUndone_KeepsBothCopies(t *testing.T)
 	}
 }
 
+func TestRenameCentral_RegistryWrittenButNotDurable_KeepsTheOldName(t *testing.T) {
+	m := vfs.NewMem()
+	writeRegistry(t, m, testCentral, registryEntry{Path: "/dev/proj", Store: "old"})
+	makeStore(t, m, "/dev/proj", storeDirFor("old"), "prj")
+	fs := &undurableWrites{Mem: m, left: 1}
+	if _, err := renameCentralWith("old", "new", fs, fakeEnv(nil)); err == nil {
+		t.Fatal("rename reported success")
+	}
+	_, info, err := resolveWith(ResolveOptions{WorkDir: "/dev/proj"}, m, fakeEnv(nil), nil)
+	if err != nil || info.StorePath != storeDirFor("old") {
+		t.Errorf("resolve = %+v, %v; want the store under its old name", info, err)
+	}
+	if _, err := renameCentralWith("old", "new", fs, fakeEnv(nil)); err != nil {
+		t.Errorf("retry: %v", err)
+	}
+}
+
 // oneWayFS renames a central store, reports a failure, and cannot rename it back.
 type oneWayFS struct{ *vfs.Mem }
 

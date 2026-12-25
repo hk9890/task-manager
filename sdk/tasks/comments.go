@@ -35,6 +35,7 @@ import (
 	"bytes"
 	"fmt"
 	"hash/fnv"
+	iofs "io/fs"
 	"path/filepath"
 	"strings"
 	"time"
@@ -571,7 +572,11 @@ func (s *Store) migrateInlineComments(issueFilePath string) error {
 		return nil // nothing to migrate
 	}
 
-	if err := s.moveInlineComments(iss.ID, legacy); err != nil {
+	fi, err := s.fs.Stat(issueFilePath)
+	if err != nil {
+		return err
+	}
+	if err := s.moveInlineComments(iss.ID, legacy, fi.Mode().Perm()); err != nil {
 		return err
 	}
 
@@ -586,10 +591,20 @@ func (s *Store) migrateInlineComments(issueFilePath string) error {
 }
 
 // moveInlineComments appends the inline comments of the issue id to its sidecar.
-// The caller holds the store lock and then writes the .md without them.
-func (s *Store) moveInlineComments(id string, legacy []legacyComment) error {
+// The caller holds the store lock and then writes the .md without them. A new
+// sidecar gets perm, the permissions of the .md: the text must not become
+// readable to more users because it moves.
+func (s *Store) moveInlineComments(id string, legacy []legacyComment, perm iofs.FileMode) error {
 	if len(legacy) == 0 {
 		return nil
+	}
+	if _, err := s.fs.Stat(s.commentsPath(id)); vfs.IsNotExist(err) {
+		if err := s.fs.MkdirAll(filepath.Dir(s.commentsPath(id)), 0o755); err != nil {
+			return fmt.Errorf("comments dir: %w", err)
+		}
+		if err := s.fs.WriteAtomic(s.commentsPath(id), nil, perm); err != nil {
+			return fmt.Errorf("create comment sidecar: %w", err)
+		}
 	}
 	// Append legacy comments to the sidecar, in order.
 	//

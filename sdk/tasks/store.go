@@ -1527,7 +1527,15 @@ func (s *Store) closeMove(iss *Issue) error {
 // records a rename rather than a delete plus an add.
 func (s *Store) closeMoveMD(id string, data []byte) error {
 	closedPath := s.closedFilePath(id)
-	if err := s.fs.WriteAtomic(closedPath, data, 0o644); err != nil {
+	fi, err := s.fs.Stat(s.filePath(id))
+	if vfs.IsNotExist(err) {
+		// An import that lands closed: there is no hot file yet.
+		return s.fs.WriteAtomic(closedPath, data, 0o644)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.fs.WriteAtomic(closedPath, data, fi.Mode().Perm()); err != nil {
 		return err
 	}
 	// Step 3: rename the hot-dir file over the closed-dir file (git rename).
@@ -1610,9 +1618,9 @@ func (s *Store) reopenWrite(iss *Issue) error {
 				return err
 			}
 			// A close that stopped before its last rename left a copy in closed/.
-			if err := s.fs.Remove(src); err != nil && !vfs.IsNotExist(err) {
-				return err
-			}
+			// The reopen has landed, so a failure here is not one of the write: the
+			// copy is inert, because the hot file wins.
+			_ = s.fs.Remove(src)
 			return nil
 		}
 		// Move first: a file in closed/ is never edited in place (§5).

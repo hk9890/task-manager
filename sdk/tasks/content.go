@@ -68,6 +68,7 @@ type storedFile struct {
 	external bool            // the body is in the content sidecar
 	comments []legacyComment // inline comments, from before the comment sidecar
 	perm     iofs.FileMode   // the permissions of the file that holds the body
+	mdPerm   iofs.FileMode   // the permissions of the .md
 }
 
 // stored reads the .md of id from whichever partition holds it. An issue that
@@ -81,7 +82,7 @@ type storedFile struct {
 // ReadFile of a file that is bounded at MaxInlineBody by construction, on a path
 // that is already fsync-bound.
 func (s *Store) stored(id string) (storedFile, error) {
-	prev := storedFile{perm: 0o644}
+	prev := storedFile{perm: 0o644, mdPerm: 0o644}
 	path, err := s.issueFilePath(id)
 	if errors.Is(err, ErrNotFound) {
 		return prev, nil
@@ -103,11 +104,13 @@ func (s *Store) stored(id string) (storedFile, error) {
 		return prev, nil //nolint:nilerr // deliberate: layout falls back to inline
 	}
 	prev.external, prev.comments = iss.bodyExternal, comments
-	if prev.external {
-		path = s.contentPath(id)
-	}
 	if fi, err := s.fs.Stat(path); err == nil {
-		prev.perm = fi.Mode().Perm()
+		prev.perm, prev.mdPerm = fi.Mode().Perm(), fi.Mode().Perm()
+	}
+	if prev.external {
+		if fi, err := s.fs.Stat(s.contentPath(id)); err == nil {
+			prev.perm = fi.Mode().Perm()
+		}
 	}
 	return prev, nil
 }
@@ -157,7 +160,7 @@ func (s *Store) writeFiles(iss *Issue, writeMD func(md []byte) error) error {
 	}
 	// Marshal writes no inline comments, so those of a file from before the
 	// sidecar have to move there first, or this write deletes them.
-	if err := s.moveInlineComments(iss.ID, prev.comments); err != nil {
+	if err := s.moveInlineComments(iss.ID, prev.comments, prev.mdPerm); err != nil {
 		return err
 	}
 	md, sidecar, dropSidecar, err := renderForWrite(iss, prev.external)

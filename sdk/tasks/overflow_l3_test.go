@@ -210,3 +210,32 @@ func TestL3_Overflow_KeepsThePermissionsOfTheBody(t *testing.T) {
 		}
 	}
 }
+
+// Inline comments of an old file move to the sidecar on the next write, and must
+// not become readable to more users by that. Neither must a closed issue.
+func TestL3_PrivateIssueFile_StaysPrivateThroughMoveAndClose(t *testing.T) {
+	s, err := tasks.Init(t.TempDir(), "prm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "prm-old001"
+	md := "---\nid: " + id + "\ntitle: x\nstatus: open\ntype: task\npriority: 2\ncreated: 2026-01-01T00:00:00Z\nupdated: 2026-01-01T00:00:00Z\ncomments:\n  - author: ann\n    created: 2026-01-01T00:00:00Z\n    body: private\n---\n"
+	if err := os.WriteFile(filepath.Join(s.Dir(), id+tasks.FileExt), []byte(md), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Close(id, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Comments(id); err != nil || len(got) != 1 {
+		t.Fatalf("comments = %+v, %v; want the inline one", got, err)
+	}
+	for _, name := range []string{filepath.Join("comments", id+".yml"), filepath.Join("closed", id+tasks.FileExt)} {
+		fi, err := os.Stat(filepath.Join(s.Dir(), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %v, want 0600", name, fi.Mode().Perm())
+		}
+	}
+}

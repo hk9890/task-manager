@@ -504,7 +504,8 @@ An issue is **active** while its file lives in the store's hot directory and
   `close_reason`, sets `status: open`, bumps `updated`, and re-enables writes.
 - **`status: closed` in the hot directory** is what a hand edit leaves, or a close that
   stopped before its move. Such an issue counts as closed. Reopening it changes the file
-  where it lies, and closing it moves it and sets a missing `closed`.
+  where it lies and removes a copy that the close left in `closed/`, and closing it moves
+  it and sets a missing `closed`.
 
 > **Why partition at all**, and why on open against closed only, is
 > [decision 0004](../decisions/0004-a-store-partitions-issues-into-open-and-closed-only.md).
@@ -524,7 +525,8 @@ An issue is **active** while its file lives in the store's hot directory and
   indentation without it. A reader accepts a `close_reason` or a comment `body` that lacks
   the indicator, because earlier versions wrote them so.
 - **Atomic on disk:** every file write is temp-file + `fsync` + `rename` over the
-  target, which keeps its permissions, followed by an `fsync` of the parent directory so the new directory
+  target, which keeps its permissions (a content or comment sidecar that takes text out of the
+  `.md` gets those of the `.md`), followed by an `fsync` of the parent directory so the new directory
   entry (the rename, or a newly created file) is itself durable across a crash —
   a reader never observes a torn file, and a survived rename never reverts. The
   **one** exception is the comment sidecar (§4.4), which is append-only — grown

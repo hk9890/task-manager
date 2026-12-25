@@ -388,6 +388,7 @@ func repoRejectsGlobal() error {
 // last segment is the repository — so one split covers 'https://host/you/x.git'
 // and 'git@host:you/x.git' alike.
 func repoNameFromURL(url string) (string, error) {
+	url = withoutLogin(url) // the errors below name it
 	s := strings.TrimSpace(url)
 	s = strings.TrimSuffix(s, "/")
 	if i := strings.LastIndexAny(s, "/:"); i >= 0 {

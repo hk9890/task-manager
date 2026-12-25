@@ -372,6 +372,8 @@ func TestPackageRepo_LoginInTheURL_IsNeverPrinted(t *testing.T) {
 		{"--json", "package", "repo", "list"},
 		{"package", "repo", "update"},
 		{"package", "repo", "add", "https://user:s3@cret@127.0.0.1:1/other.git"},
+		{"package", "repo", "add", "https://user:s3@cret@127.0.0.1"},
+		{"package", "repo", "add", "https://s3cret@127.0.0.1/.git"},
 	} {
 		out, errOut, _ := run(t, args...)
 		if strings.Contains(out+errOut, "cret") {
