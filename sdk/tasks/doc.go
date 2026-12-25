@@ -31,7 +31,7 @@
 //
 // Typical use:
 //
-//	store, err := tasks.Open("")        // discover .tasks upward from cwd
+//	store, _, err := tasks.Resolve(tasks.ResolveOptions{}) // the store of the cwd
 //	iss, err := store.Create(tasks.CreateInput{Title: "Fix nav", Type: tasks.TypeBug})
 //	ready, err := store.Ready()
 package tasks

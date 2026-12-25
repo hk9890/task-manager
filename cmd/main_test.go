@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	for name, value := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "TMPDIR": tmp} {
+	for name, value := range map[string]string{"TASKMGR_TEST_BIN_DIR": home, "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "TMPDIR": tmp} {
 		if err := os.Setenv(name, value); err != nil {
 			panic(err)
 		}

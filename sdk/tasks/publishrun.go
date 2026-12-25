@@ -471,7 +471,9 @@ func (p *publisher) claimAttempt(now, lastSync time.Time, interval time.Duration
 			return false, err
 		}
 		last := decodePublishAttempt(content)
-		if lastSync.After(last) {
+		// A sync recorded after now is one from a wrong clock: it must not outrank
+		// the attempt, or every call would find a publish due.
+		if lastSync.After(last) && !lastSync.After(now) {
 			last = lastSync
 		}
 		return publishDue(now, last, interval), nil
@@ -679,7 +681,7 @@ func (p *publisher) pushURLs(remote string) []string {
 	if err != nil || out == "" {
 		return []string{remote}
 	}
-	return strings.Fields(out)
+	return strings.Split(out, "\n") // one per line; a local path may hold a space
 }
 
 // git runs one local git command in the work tree, without a time limit, and

@@ -118,10 +118,13 @@ var createCmd = &cobra.Command{
 		}
 
 		desc := createFlags.description
-		if createFlags.descriptionFile != "" {
+		if cmd.Flags().Changed("description-file") {
 			b, err := readFileOrStdin(createFlags.descriptionFile)
 			if err != nil {
 				return err
+			}
+			if strings.TrimSpace(string(b)) == "" {
+				return errors.New("--description-file gave an empty body; to create the issue without one, leave the flag out")
 			}
 			desc = string(b)
 		}
@@ -241,9 +244,26 @@ func parseCreateFromFile(raw []byte) ([]createFromEntry, error) {
 		if item == nil {
 			return nil, fmt.Errorf("entry %d is empty", i+1)
 		}
+		if key := emptyItemKey(shape.Content[0].Content[i]); key != "" {
+			return nil, fmt.Errorf("entry %d: %s holds an empty item", i+1, key)
+		}
 		entries[i] = *item
 	}
 	return entries, nil
+}
+
+// emptyItemKey returns the key of the first list in entry with an empty item, or
+// "". It reads the node, because the decoder drops an empty item from a list.
+func emptyItemKey(entry *yaml.Node) string {
+	for i := 0; i+1 < len(entry.Content); i += 2 {
+		key, value := entry.Content[i], entry.Content[i+1]
+		if value.Kind == yaml.SequenceNode && slices.ContainsFunc(value.Content, func(item *yaml.Node) bool {
+			return item.Kind == yaml.ScalarNode && (item.Tag == "!!null" || strings.TrimSpace(item.Value) == "")
+		}) {
+			return key.Value
+		}
+	}
+	return ""
 }
 
 // readFileOrStdin reads from stdin when path is "-", otherwise from the file.

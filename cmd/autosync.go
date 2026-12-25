@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,8 +137,8 @@ func shortDuration(d time.Duration) string {
 
 // startSyncProcess starts this binary as `taskmgr sync` in a session of its
 // own, with no terminal and its output discarded, and lets it run on after
-// this process exits. ssh and the Git Credential Manager are told not to open
-// a dialog nobody asked for: a push that needs a passphrase fails instead, the
+// this process exits. git, ssh and the Git Credential Manager are kept from
+// opening a dialog nobody asked for (git runs SSH_ASKPASS too, for HTTPS): a push that needs a passphrase fails instead, the
 // stale warning reports it, and a `taskmgr sync` by hand, at a terminal, shows
 // what it needs.
 func startSyncProcess() error {
@@ -146,7 +147,8 @@ func startSyncProcess() error {
 		return err
 	}
 	c := exec.Command(self, "sync")
-	c.Env = append(environ(), "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
+	env := slices.DeleteFunc(environ(), func(kv string) bool { return strings.HasPrefix(kv, "SSH_ASKPASS=") })
+	c.Env = append(env, "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
 	detach(c)
 	if err := c.Start(); err != nil {
 		return err

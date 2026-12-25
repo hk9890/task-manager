@@ -81,8 +81,8 @@ var packageCmd = &cobra.Command{
 	Long: `Manage the hook packages a configuration uses (HOOK-SPEC §3.6).
 
 A package is a directory holding taskmgr-package.yaml and the scripts its hooks
-run. You create one by hand: make the directory, write the manifest. taskmgr
-never downloads, extracts, or writes a package.
+run. Get packages with 'taskmgr package repo add', or create one by hand: make the
+directory, write the manifest. taskmgr never writes a package.
 
 Without --global these commands act on the resolved store's config.yaml, whose
 'use:' list travels with the repository. With --global they act on the per-user
@@ -94,7 +94,8 @@ var packageAddCmd = &cobra.Command{
 	Short: "Add a package to the use list of one config file",
 	Long: `Add one package to a config file's 'use:' list.
 
-By default the argument is a package name, resolved to <taskmgr home>/packages/<name>.
+By default the argument is a package name, resolved to
+<taskmgr home>/packages/<repo>/<name> in whichever installed repository provides it.
 A name is machine-independent, so a store's config can carry it into git and every
 machine finds its own copy.
 

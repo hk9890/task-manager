@@ -157,9 +157,25 @@ func docFor(c *cobra.Command) commandDoc {
 		Purpose: c.Short,
 		Usage:   c.UseLine(),
 		Example: exampleFor(c),
-		Flags:   collectFlags(c.LocalFlags(), c),
+		Flags:   append(collectFlags(c.LocalFlags(), c), groupFlags(c)...),
 		Output:  outputFor(name),
 	}
+}
+
+// groupFlags are the flags c takes from its command group, such as --global of
+// config and package. The global flags of the binary are listed once for all
+// commands, and package repo refuses the --global of its group.
+func groupFlags(c *cobra.Command) []flagDoc {
+	if c == packageRepoCmd || c.Parent() == packageRepoCmd {
+		return nil
+	}
+	own := pflag.NewFlagSet("group", pflag.ContinueOnError)
+	c.InheritedFlags().VisitAll(func(f *pflag.Flag) {
+		if c.Root().PersistentFlags().Lookup(f.Name) == nil {
+			own.AddFlag(f)
+		}
+	})
+	return collectFlags(own, nil)
 }
 
 // exampleFor synthesises a concrete usage example from the command's own

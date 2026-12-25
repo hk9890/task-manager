@@ -256,10 +256,24 @@ func TestPublishExcludes_BuiltFromTheEngineNames(t *testing.T) {
 	}
 }
 
+func TestPushURLs_PathWithASpace_IsOneURL(t *testing.T) {
+	fs, e, runner, g := publishFixture(t, true)
+	g.pushURL = "/srv/my stores.git\nhttps://example.com/x.git"
+	p := newPublisher(fs, e, runner, nil)
+	if err := p.load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.pushURLs(""); !slices.Equal(got, []string{"/srv/my stores.git", "https://example.com/x.git"}) {
+		t.Errorf("pushURLs = %q, want the two URLs", got)
+	}
+}
+
 func TestRedactUserinfo_StripsCredentialsFromSchemeURLsOnly(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"https://user:token@github.com/you/stores.git", "https://github.com/you/stores.git"},
 		{"https://token@github.com/x.git", "https://github.com/x.git"},
+		{"https://user:p@ss-w0rd@github.com/x.git", "https://github.com/x.git"},
+		{"https://github.com/x@v1.git", "https://github.com/x@v1.git"},
 		{"ssh://git@host:22/x.git", "ssh://host:22/x.git"},
 		{"fatal: unable to access 'https://u:p@h/x/': 403", "fatal: unable to access 'https://h/x/': 403"},
 		{"a https://u:p@h/1 and http://v@k/2", "a https://h/1 and http://k/2"},

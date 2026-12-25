@@ -254,8 +254,9 @@ func decodePublishAttempt(content []byte) time.Time {
 }
 
 // userinfoRe matches the user and password of a URL with a scheme, as in
-// https://user:token@host/path.
-var userinfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@`)
+// https://user:token@host/path. The password may hold an unescaped @, so the match
+// goes to the last one before the path.
+var userinfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/?#\s]+@`)
 
 // redactUserinfo removes the user and password from every URL with a scheme
 // in s. A remote URL may carry a token, and an error or a log record must not

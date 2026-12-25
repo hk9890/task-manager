@@ -487,27 +487,32 @@ func printNotes(hints, warnings []string) {
 // mutationError renders a mutation error. A pre-hook denial becomes a structured
 // hook_denied object on stdout in --json mode (HOOK-SPEC §6.2) and exits 1
 // without the duplicate stderr line; any other error propagates unchanged (the
-// root prints "taskmgr: …" and exits 1).
+// root prints "taskmgr: …" and exits 1). In human mode the hints of the hooks
+// that allowed before the denial print first.
 func mutationError(err error) error {
 	var de *tasks.HookDeniedError
-	if errors.As(err, &de) && flagJSON {
-		dto := hookDeniedDTO{
-			Error:   "hook_denied",
-			Event:   de.Event,
-			Hook:    de.Hook,
-			IssueID: de.IssueID,
-			Exit:    de.Exit,
-			Reason:  de.Reason,
-			Hints:   de.Hints,
-		}
-		var be *tasks.BatchEntryError
-		if errors.As(err, &be) {
-			dto.IssueID, dto.Entry, dto.Ref = "", be.Index+1, be.Ref
-		}
-		_ = printJSON(dto)
-		return silentError{err}
+	if !errors.As(err, &de) {
+		return err
 	}
-	return err
+	if !flagJSON {
+		printNotes(de.Hints, nil)
+		return err
+	}
+	dto := hookDeniedDTO{
+		Error:   "hook_denied",
+		Event:   de.Event,
+		Hook:    de.Hook,
+		IssueID: de.IssueID,
+		Exit:    de.Exit,
+		Reason:  de.Reason,
+		Hints:   de.Hints,
+	}
+	var be *tasks.BatchEntryError
+	if errors.As(err, &be) {
+		dto.IssueID, dto.Entry, dto.Ref = "", be.Index+1, be.Ref
+	}
+	_ = printJSON(dto)
+	return silentError{err}
 }
 
 func init() {

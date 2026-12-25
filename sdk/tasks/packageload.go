@@ -502,8 +502,9 @@ func globalPackages(fs vfs.FS, e env.Environment) ([]PackageInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	defects, _ := defectInfos(cfg.defects, filepath.Join(home, globalConfigName), scopeGlobal)
 	_, infos, _ := collectUse(fs, cfg.Use, home, home, scopeGlobal, make(map[string]string))
-	return infos, nil
+	return append(defects, infos...), nil
 }
 
 // PackageUse is one `use:` entry together with the directory it resolves to.

@@ -83,7 +83,8 @@ var (
 func taskmgrBin(t *testing.T) string {
 	t.Helper()
 	_taskmgrBinOnce.Do(func() {
-		bin := filepath.Join(os.TempDir(), "taskmgr-test-bin")
+		// Not in a shared place: another worktree's run would replace the binary.
+		bin := filepath.Join(os.Getenv("TASKMGR_TEST_BIN_DIR"), "taskmgr")
 		out, err := exec.Command("go", "build", "-o", bin,
 			"github.com/hk9890/task-manager/cmd/taskmgr").CombinedOutput()
 		if err != nil {

@@ -79,7 +79,7 @@ const (
 // PackageRef is one entry of a config file's `use:` list: the package a
 // configuration takes its hooks from. Exactly one of Name and Path is set.
 //
-// Name resolves to <home>/packages/<name> and is therefore machine-independent
+// Name resolves to <home>/packages/<repo>/<name> and is therefore machine-independent
 // — a store's config can carry it into git and every machine finds its own copy.
 // Path resolves against the directory holding the config file that declares it,
 // so a package committed inside a store travels with the store.

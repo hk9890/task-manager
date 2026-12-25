@@ -72,7 +72,7 @@ import (
 )
 
 func main() {
-	store, err := tasks.Open("") // discover .tasks upward from the cwd
+	store, _, err := tasks.Resolve(tasks.ResolveOptions{}) // the store of the working directory
 	if err != nil {
 		log.Fatal(err)
 	}

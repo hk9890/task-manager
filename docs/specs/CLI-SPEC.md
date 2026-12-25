@@ -709,9 +709,9 @@ per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
   pre-hook runs under the store lock.
 - **The start.** A due check starts the running `taskmgr` binary as `taskmgr sync`, in a
   session of its own, with no terminal and its output discarded, and the command exits
-  without waiting for it. The child runs with `SSH_ASKPASS_REQUIRE=never` and
-  `GCM_INTERACTIVE=never` added to the environment, so ssh and the Git Credential Manager
-  open no dialog nobody asked for: a push that needs a passphrase fails, and `taskmgr
+  without waiting for it. The child runs without `SSH_ASKPASS`, and with
+  `SSH_ASKPASS_REQUIRE=never` and `GCM_INTERACTIVE=never` added to the environment, so git,
+  ssh and the Git Credential Manager open no dialog nobody asked for: a push that needs a passphrase fails, and `taskmgr
   sync` at a terminal shows what it needs. A failed sync is seen only through the warning below;
   `taskmgr sync` by hand shows its reason.
 - **The warning.** While the mirror is stale, each checking command prints one line on
@@ -801,7 +801,7 @@ refused.
 | `--label <l>` | Field flag (§3.1). Repeatable or comma-separated: all of them. |
 | `--parent <id>` | Field flag (§3.1). One issue ID or issue link; a comma or a second `--parent` is refused. |
 | `--all` | Include closed issues (reads the cold partition). |
-| `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` sorts by priority alone. Every sort breaks ties on `id` (deterministic order). |
+| `--sort <field>` | `work` \| `id` \| `priority` \| `created` \| `updated` \| `closed`. Default `work` = priority, then oldest `created`; `priority` is the same order. Every sort breaks ties on `id` (deterministic order). |
 | `--reverse` | Reverse the sort order. |
 | `--limit <n>` | Cap the number of results (`0` = all). |
 | `--link` | Print the query's link in its one written form, one line, and run no query. Refused with `--json`, and on a local store, which has no registry name. |
@@ -946,7 +946,7 @@ Create a new issue and allocate its ID.
 |---|---|---|
 | `--title <t>` | — | **Required** unless `--from` is given. Issue title. |
 | `--description <md>` | empty | Description (markdown body). |
-| `--description-file <path>` | — | Read the description from a file (`-` = stdin). |
+| `--description-file <path>` | — | Read the description from a file (`-` = stdin). An empty one is refused, because it is what a failed command before the pipe leaves. |
 | `--type <t>` | `task` | `task` \| `bug` \| `feature` \| `epic` \| `chore` \| `doc`. `doc` carries a document rather than work: it is an ordinary issue but never appears in `ready` / `blocked` (TASK-STORAGE-SPEC §9). Use `--description-file` to load a page from disk; a large body is stored in the content sidecar automatically (TASK-STORAGE-SPEC §4.6). |
 | `--priority <n>` | `2` | `0` (critical) … `4` (trivial). |
 | `--assignee <a>` | empty | Assignee. |
