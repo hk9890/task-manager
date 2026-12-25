@@ -28,6 +28,7 @@ package cmd_test
 import (
 	"encoding/json"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -119,6 +120,65 @@ func TestL4_Import_BatchWithEdges(t *testing.T) {
 	}
 	if results[0].ID != "imp-epic1" {
 		t.Errorf("caller-supplied id not honored: %+v", results[0])
+	}
+}
+
+// A record that is JSON but not an envelope fails alone. Input that is not JSON
+// ends the stream, and the map of the records before it still prints.
+func TestL4_Import_BatchUndecodableRecord_KeepsTheResults(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stream   []string
+		imported []string
+		failed   []string
+		stderr   string
+	}{
+		"wrong type": {
+			[]string{`{"source_id":"a","title":"a"}`, `{"source_id":"b","title":"b","priority":"high"}`, `{"source_id":"c","title":"c"}`},
+			[]string{"a", "c"}, []string{"b"}, "1 of 3 records failed",
+		},
+		"unknown key": {
+			[]string{`{"source_id":"a","title":"a","blockedBy":["x"]}`, `{"source_id":"b","title":"b","comments":[{"body":"x","created":"y"}]}`, `{"source_id":"c","title":"c"}`},
+			[]string{"c"}, []string{"a", "b"}, "2 of 3 records failed",
+		},
+		"stray bracket": {[]string{`{"source_id":"a","title":"a"}`, "}", `{"source_id":"b","title":"b"}`}, []string{"a"}, nil, "after record 1"},
+		"cut off":       {[]string{`{"source_id":"a","title":"a"}`, `{"source_id":"b"`}, []string{"a"}, nil, "after record 1"},
+	} {
+		root := initStore(t, "imp")
+		stdout, stderr, code := taskmgrStdin(t, root, strings.Join(tc.stream, "\n"), "import", "--batch")
+		if code != 1 || !strings.Contains(stderr, tc.stderr) {
+			t.Errorf("%s: exit %d, stderr %q; want 1 saying %q", name, code, stderr, tc.stderr)
+		}
+		var results []cliImportResult
+		if err := json.Unmarshal([]byte(stdout), &results); err != nil {
+			t.Errorf("%s: no result array: %v\n%s", name, err, stdout)
+			continue
+		}
+		var imported, failed []string
+		for _, r := range results {
+			if r.Error == "" {
+				imported = append(imported, r.SourceID)
+			} else {
+				failed = append(failed, r.SourceID)
+			}
+		}
+		if !slices.Equal(imported, tc.imported) || !slices.Equal(failed, tc.failed) {
+			t.Errorf("%s: imported %q, failed %q; want %q and %q", name, imported, failed, tc.imported, tc.failed)
+		}
+	}
+}
+
+func TestL4_Import_SingleEnvelope_RefusesWhatItWouldDrop(t *testing.T) {
+	root := initStore(t, "imp")
+	for input, want := range map[string]string{
+		`{"title":"a","closedAt":"2025-01-03T00:00:00Z"}`: "closedAt",
+		`{"title":"a"} {"title":"b"}`:                     "--batch",
+	} {
+		if _, stderr, code := taskmgrStdin(t, root, input, "import"); code != 1 || !strings.Contains(stderr, want) {
+			t.Errorf("import %s: exit %d, stderr %q; want 1 naming %s", input, code, stderr, want)
+		}
+	}
+	if out, _, _ := taskmgr(t, root, "list", "--json"); strings.TrimSpace(out) != "[]" {
+		t.Errorf("a refused import was stored: %s", out)
 	}
 }
 

@@ -59,6 +59,10 @@ taskmgr package repo update
 taskmgr package repo rm task-manager-packages   # delete the clone
 ```
 
+git does not ask for a user name or a password during the clone and the update. For a
+private repository, set up a git credential helper first, such as `gh auth setup-git`, or
+use ssh with a key that needs no prompt.
+
 - A repository's name comes from the URL's last part, minus `.git`. Use `--as <name>`
   when two repositories would land on the same one.
 - If two installed repositories provide a package with the same name, `package add <name>`

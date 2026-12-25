@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -38,6 +39,18 @@ func TestMain(m *testing.M) {
 	}
 	if err := os.Setenv("TASKMGR_HOME", home); err != nil {
 		panic(err)
+	}
+	// The tests run git, and the developer's config could sign, convert or hook
+	// their commits. A temp directory behind a symlink, the default on macOS,
+	// would differ from the canonical project path that the commands print.
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		panic(err)
+	}
+	for name, value := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "TMPDIR": tmp} {
+		if err := os.Setenv(name, value); err != nil {
+			panic(err)
+		}
 	}
 	// In this process the executable is the test binary, so a real background
 	// sync would run the whole suite again. A test that counts the starts sets

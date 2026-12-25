@@ -85,7 +85,10 @@ func (ff *filterFlags) fieldTerms(cmd *cobra.Command) (string, error) {
 		if !cmd.Flags().Changed(f.name) {
 			continue
 		}
-		values := strings.Split(strings.Join(f.values, ","), ",")
+		var values []string
+		for _, v := range f.values {
+			values = append(values, strings.Split(strings.ReplaceAll(strings.TrimRight(v, "\r\n"), "\n", ","), ",")...)
+		}
 		if f.name == "parent" && len(values) > 1 {
 			return "", &usageError{cmd: cmd, msg: "--parent takes one issue ID"}
 		}

@@ -181,6 +181,6 @@ func selectFields(dto detailDTO, selected []string) (fieldSelection, error) {
 }
 
 func init() {
-	showCmd.Flags().StringSliceVar(&showFlags.fields, "fields", nil, "print only these fields, comma-separated (the keys of show --json: status, description, comments, ...)")
+	listVar(showCmd.Flags(), &showFlags.fields, "fields", "print only these fields, comma-separated (the keys of show --json: status, description, comments, ...)")
 	rootCmd.AddCommand(showCmd)
 }

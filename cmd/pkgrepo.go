@@ -34,6 +34,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -401,7 +402,7 @@ func repoNameFromURL(url string) (string, error) {
 // repoURL reports the clone's origin, best effort: a listing is worth printing
 // for a directory git cannot describe.
 func repoURL(dir string) string {
-	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
+	out, err := gitCommand(dir, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return ""
 	}
@@ -435,6 +436,38 @@ func removeArgs(ref tasks.PackageRef) string {
 	return strings.TrimSpace(ref.Name)
 }
 
+// gitRepoEnv is what `git rev-parse --local-env-vars` lists, without the two that
+// carry a caller's own `git -c` settings. git exports them to its hooks, and they
+// point any git a hook starts at the repository of the hook.
+var gitRepoEnv = []string{
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_OBJECT_DIRECTORY",
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+	"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE",
+	"GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
+}
+
+// gitCommand is git run on the repository in dir, or on none when dir is empty.
+// It never works on another repository: not on one the environment names, and not
+// on one above a dir whose own .git is damaged. git does not ask for a login at
+// the terminal or in a dialog, which an agent would wait on without end, and
+// fails with its own message instead. A program that the user names in
+// GIT_ASKPASS still runs: it can answer on its own. ssh can still ask at a
+// terminal, because only the user's ssh command could stop it.
+func gitCommand(dir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = slices.DeleteFunc(environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == "SSH_ASKPASS" || slices.Contains(gitRepoEnv, name)
+	})
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
+	// git ignores a relative ceiling.
+	if abs, err := filepath.Abs(dir); err == nil && dir != "" {
+		cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(abs))
+	}
+	return cmd
+}
+
 // runGit runs one git command, in dir when it is not empty.
 //
 // git's own stderr is what a caller needs to see — an unreachable host, a
@@ -444,9 +477,7 @@ func runGit(dir string, args ...string) error {
 	if _, err := exec.LookPath("git"); err != nil {
 		return fmt.Errorf("git is not on PATH: installing a package repository clones it, so git must be available")
 	}
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := gitCommand(dir, args...).CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {

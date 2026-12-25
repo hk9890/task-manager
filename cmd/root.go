@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync"
 
 	"github.com/spf13/cobra"
@@ -87,6 +88,14 @@ files — it validates everything and serializes concurrent writers.
 Agents: run 'taskmgr guide' for a how-to, 'taskmgr commands' for the full catalog.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
+	// An empty --store-name is a variable that was not set. Read as no flag, it
+	// would run the command on whatever store the directory resolves to.
+	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("store-name") && strings.TrimSpace(flagStoreName) == "" {
+			return &usageError{cmd: cmd, msg: "--store-name needs a store name"}
+		}
+		return nil
+	},
 }
 
 // silentError marks an error whose output the command already emitted to stdout

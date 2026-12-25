@@ -17,7 +17,12 @@ taskmgr <command> [subcommand] [args] [flags]
 |---|---|---|
 | `--json` | off | Emit machine-readable JSON instead of the human table/detail view. |
 | `-C, --dir <path>` | cwd | Start directory for locating the store; `.tasks` is found by walking up. |
-| `--store-name <name>` | — | Override resolution: operate on the central store with this registry name. |
+| `--store-name <name>` | — | Override resolution: operate on the central store with this registry name. An empty value exits `1`: it is a variable that was not set, and read as no flag it would run the command on the store of the directory. |
+
+A flag that takes a list — `--label`, `--blocked-by`, `--related`, `--add-label`,
+`--remove-label`, `--set-labels`, `--fields`, and `--status` and `--type` of a query — may
+be repeated, and one value may hold several items, separated by commas or line breaks. So the output of a command with one id
+per line is a valid value.
 
 ### Environment variables
 
@@ -536,6 +541,16 @@ meaning here; passing it exits `1` rather than being ignored.
 into any failure — an unreachable host, a missing key and a diverged branch are all its
 message to give.
 
+The git these commands run works on the package repository only, also when a git hook
+starts the command: it runs without the variables git gives a hook to name the hook's
+repository, and it does not search the directories above a clone for one. git does not ask
+for a login at the terminal or in a dialog: it runs with `GIT_TERMINAL_PROMPT=0`, without
+`SSH_ASKPASS`, and with `SSH_ASKPASS_REQUIRE` and `GCM_INTERACTIVE` at `never`, so a
+repository that needs one fails at once with git's message. Two prompts remain. A program
+in `GIT_ASKPASS` or `core.askPass` runs, because it can answer without a person. ssh can
+ask at a terminal for a passphrase or a new host key: to stop that, taskmgr would have to
+replace the user's ssh command.
+
 #### `taskmgr package repo add <url> [--as <name>]`
 
 Clone `url` into `<taskmgr home>/packages/<name>`.
@@ -1044,12 +1059,17 @@ The envelope is a JSON object (timestamps RFC3339):
   without `closed_at` takes `updated_at`.
 - **Validation is strict and atomic**: the whole envelope — fields, references,
   and every comment — is validated before anything is written, so control
-  characters, bad enums, or dangling edges reject the record wholesale. The adapter
-  is responsible for sanitizing source data to fit the model.
+  characters, bad enums, or dangling edges reject the record wholesale. So does a key
+  the envelope does not have, in a comment too: dropped without a word, a misspelt edge or
+  timestamp would be missing from an issue that may be immutable. The adapter is
+  responsible for sanitizing source data to fit the model.
 - **Output:** `{"source_id", "id", "store"}` for a single import; with `--batch`, a
   JSON array of `{"source_id", "id", "store", "error"}` (one per record, `[]` for an
   empty stream) and a
-  **exit `1` if any record failed** (the others still land). `store` is the
+  **exit `1` if any record failed** (the others still land). A record that is JSON but
+  not an envelope, such as one with a string for `priority`, fails alone. Input that is
+  not JSON ends the stream, because no next record can be found after it: the array of the
+  records before it still prints, and the error names the last of them. `store` is the
   registry name the records landed in, omitted for a local store (§6), so the
   source-ID → taskmgr-ID map an adapter builds says which store it maps into.
 
