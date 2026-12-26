@@ -1257,20 +1257,21 @@ func (s *Store) removeWritten(id string, paths []string) error {
 
 // undoOnFailure runs write, which writes the files of the new issue id. When it
 // fails, undoOnFailure removes the files write created, and keeps a sidecar that
-// was there before. The caller holds the store lock.
+// was there before. The caller holds the store lock and got id from resolveID,
+// so neither partition holds an issue file of that id.
 func (s *Store) undoOnFailure(id string, write func() error) error {
-	var absent []string
-	for _, path := range []string{s.filePath(id), s.closedFilePath(id), s.contentPath(id), s.commentsPath(id)} {
+	created := []string{s.filePath(id), s.closedFilePath(id)}
+	for _, path := range []string{s.contentPath(id), s.commentsPath(id)} {
 		_, err := s.fs.Stat(path)
 		switch {
 		case vfs.IsNotExist(err):
-			absent = append(absent, path)
+			created = append(created, path)
 		case err != nil:
 			return err
 		}
 	}
 	if err := write(); err != nil {
-		return errors.Join(err, s.removeWritten(id, absent))
+		return errors.Join(err, s.removeWritten(id, created))
 	}
 	return nil
 }

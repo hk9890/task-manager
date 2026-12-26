@@ -380,11 +380,6 @@ func TestSpec_Storage_SidecarBodyBlockScalar(t *testing.T) {
 func TestSpec_Storage_SidecarCreatedLazily(t *testing.T) {
 	s, m := newMemStore(t)
 	s.cfg = Config{Prefix: "tst"}
-	tick := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time {
-		tick = tick.Add(time.Second)
-		return tick
-	}
 
 	iss, err := unwrap(s.Create(CreateInput{Title: "no comment yet"}))
 	if err != nil {
@@ -415,11 +410,6 @@ func TestSpec_Storage_SidecarCreatedLazily(t *testing.T) {
 func TestSpec_Storage_SidecarPathUnchangedAfterClose(t *testing.T) {
 	s, m := newMemStore(t)
 	s.cfg = Config{Prefix: "tst"}
-	tick := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time {
-		tick = tick.Add(time.Second)
-		return tick
-	}
 
 	iss, err := unwrap(s.Create(CreateInput{Title: "to close"}))
 	if err != nil {
@@ -457,11 +447,6 @@ func TestSpec_Storage_SidecarPathUnchangedAfterClose(t *testing.T) {
 func TestSpec_Storage_ClosedLayout(t *testing.T) {
 	s, m := newMemStore(t)
 	s.cfg = Config{Prefix: "tst"}
-	tick := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time {
-		tick = tick.Add(time.Second)
-		return tick
-	}
 
 	iss, err := unwrap(s.Create(CreateInput{Title: "layout test"}))
 	if err != nil {

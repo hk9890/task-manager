@@ -51,8 +51,14 @@ type pathStore struct {
 
 func newPathStore(t *testing.T, inClosedDir bool, seed func(*Issue)) *pathStore {
 	t.Helper()
-	runner := &exec.Fake{}
-	s, m := newMemStore(t, withRunner(runner))
+	runner, log := &exec.Fake{}, &bytes.Buffer{}
+	ticks := 0
+	clock := func() time.Time {
+		ticks++
+		return pathStart.Add(time.Duration(ticks) * time.Second)
+	}
+	logger := slog.New(slog.NewJSONHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s, m := newMemStore(t, withRunner(runner), WithClock(clock), WithLogger(logger))
 	iss := &Issue{
 		ID: "agt-path01", Title: "x", Status: StatusOpen, Type: TypeTask, Priority: PriorityDefault,
 		Created: pathStored, Updated: pathStored,
@@ -73,13 +79,7 @@ func newPathStore(t *testing.T, inClosedDir bool, seed func(*Issue)) *pathStore 
 		t.Fatal(err)
 	}
 
-	p := &pathStore{Store: s, mem: m, runner: runner, log: &bytes.Buffer{}, id: iss.ID}
-	ticks := 0
-	s.now = func() time.Time {
-		ticks++
-		return pathStart.Add(time.Duration(ticks) * time.Second)
-	}
-	s.logger = slog.New(slog.NewJSONHandler(p.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	p := &pathStore{Store: s, mem: m, runner: runner, log: log, id: iss.ID}
 	hooks := &hookSet{}
 	for _, trans := range []transition{transUpdate, transClose, transReopen} {
 		for _, event := range []string{trans.preEvent(), trans.postEvent()} {

@@ -148,6 +148,37 @@ func TestTestLayout_WhiteBoxStoresComeFromNewMemStore(t *testing.T) {
 	}
 }
 
+// TestTestLayout_ClockIsSetAtConstruction enforces the clock rule of
+// docs/TESTING.md § Conventions: no test assigns the clock of a built store.
+func TestTestLayout_ClockIsSetAtConstruction(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(sdkTasksDir, "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("found no test file in %s: the check checked nothing", sdkTasksDir)
+	}
+	fset := token.NewFileSet()
+	for _, path := range files {
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			assign, ok := n.(*ast.AssignStmt)
+			if !ok {
+				return true
+			}
+			for _, lhs := range assign.Lhs {
+				if sel, ok := lhs.(*ast.SelectorExpr); ok && sel.Sel.Name == "now" {
+					t.Errorf("%s sets a clock after construction: pass WithClock to the constructor, with a closure whose state the test moves (docs/TESTING.md#conventions)", fset.Position(sel.Pos()))
+				}
+			}
+			return true
+		})
+	}
+}
+
 // repoPath names a file under sdkTasksDir from the repository root.
 func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))
