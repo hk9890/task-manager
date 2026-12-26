@@ -73,10 +73,12 @@ var (
 	// another writer held the write lock for the whole timeout. Nothing was
 	// written; the write can be tried again.
 	ErrStoreBusy = errors.New("store busy")
-	// ErrStoreMoved is returned by a write that waited for the write lock while
-	// another process moved or renamed the store. Nothing was written; the store
-	// has to be resolved again.
-	ErrStoreMoved = errors.New("store was moved")
+	// ErrStoreMoved is returned by a read or a write when the store directory is
+	// no longer at the path the Store was opened at: it was moved, renamed or
+	// deleted. The store has to be resolved again. A write that was already
+	// running when the directory went can have landed in part, so read the store
+	// before you repeat that write.
+	ErrStoreMoved = errors.New("store was moved or deleted")
 )
 
 var prefixRe = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
@@ -220,22 +222,33 @@ type Store struct {
 func (s *Store) hooks() (*hookSet, error) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
-	if s.hookBuilt {
-		return s.hookSet, s.hookErr
+	if !s.hookBuilt {
+		s.hookSet, s.hookErr = s.compileHooks()
+		s.hookBuilt = true
 	}
-	s.hookBuilt = true
+	if s.hookErr == nil {
+		return s.hookSet, nil
+	}
+	err := s.orMoved(s.hookErr)
+	if errors.Is(err, ErrStoreMoved) {
+		// A package inside the store is gone with the store. That is no verdict on
+		// the configuration, so it is not kept for a store that comes back.
+		s.hookBuilt = false
+	}
+	return nil, err
+}
+
+// compileHooks is hooks without the cache. The caller holds cfgMu.
+func (s *Store) compileHooks() (*hookSet, error) {
 	global, err := s.globalConfig()
 	if err != nil {
-		s.hookErr = err
-		return nil, s.hookErr
+		return nil, err
 	}
 	chain, _, err := packageChain(s.fs, s.env, s.dir, global, s.cfg)
 	if err != nil {
-		s.hookErr = err
-		return nil, s.hookErr
+		return nil, err
 	}
-	s.hookSet, s.hookErr = buildHookSet(global.HookTimeout, s.cfg.HookTimeout, chain.hooks)
-	return s.hookSet, s.hookErr
+	return buildHookSet(global.HookTimeout, s.cfg.HookTimeout, chain.hooks)
 }
 
 // InitWithVFS creates an initialised store at root using the provided FS seam
@@ -474,6 +487,10 @@ func (s *Store) SetConfig(cfg Config) error {
 // as its status, because the whole point of the listing is to show the entries a
 // mutation would refuse.
 func (s *Store) Packages() ([]PackageInfo, error) {
+	return scan(s, s.packages)
+}
+
+func (s *Store) packages() ([]PackageInfo, error) {
 	global, err := s.globalConfig()
 	if err != nil {
 		return nil, err
@@ -494,6 +511,10 @@ func (s *Store) Packages() ([]PackageInfo, error) {
 // What is wrong with an entry is Packages' to report, and it reports all of them
 // rather than the first.
 func (s *Store) HookChain() ([]HookInfo, error) {
+	return scan(s, s.hookChain)
+}
+
+func (s *Store) hookChain() ([]HookInfo, error) {
 	global, err := s.globalConfig()
 	if err != nil {
 		return nil, err
@@ -511,6 +532,10 @@ func (s *Store) HookChain() ([]HookInfo, error) {
 // answering "nothing, because one entry is broken" teaches it less than the
 // fragments that did load. A package's trouble is `package list`'s to report.
 func (s *Store) GuideTopics() ([]GuideTopic, error) {
+	return scan(s, s.guideTopics)
+}
+
+func (s *Store) guideTopics() ([]GuideTopic, error) {
 	global, err := s.globalConfig()
 	if err != nil {
 		return nil, err
@@ -619,7 +644,7 @@ func (s *Store) closedStatFn() closedStat {
 // Returns ErrImmutable (wrapped with the id) when the issue lives in closed/
 // (TASK-STORAGE-SPEC §5). Caller holds the lock.
 func (s *Store) getMutable(id string) (*Issue, error) {
-	iss, err := s.Get(id)
+	iss, err := s.get(id)
 	if err != nil {
 		return nil, err
 	}
@@ -642,6 +667,16 @@ func (s *Store) getMutable(id string) (*Issue, error) {
 // issue path; the bulk read paths deliberately do not resolve (SDK-SPEC §4) —
 // use ResolveBody on an issue that came from one of those.
 func (s *Store) Get(id string) (*Issue, error) {
+	iss, err := s.get(id)
+	if err != nil {
+		return nil, s.orMoved(err)
+	}
+	return iss, nil
+}
+
+// get is Get for a caller that holds the store lock: withLock checks for a
+// moved store once the lock is released.
+func (s *Store) get(id string) (*Issue, error) {
 	iss, err := s.getUnresolved(id)
 	if err != nil {
 		return nil, err
@@ -650,6 +685,32 @@ func (s *Store) Get(id string) (*Issue, error) {
 		return nil, err
 	}
 	return iss, nil
+}
+
+// orMoved returns ErrStoreMoved when the store directory is gone, and err when
+// it is there. A missing file is an ordinary answer in a store — no such issue,
+// no comments, no closed/ — and means nothing in one that is gone.
+func (s *Store) orMoved(err error) error {
+	if errors.Is(err, ErrStoreMoved) {
+		return err
+	}
+	fi, statErr := s.fs.Stat(s.dir)
+	if vfs.IsNotExist(statErr) || vfs.IsNotDir(statErr) || (statErr == nil && !fi.IsDir()) {
+		return fmt.Errorf("%w: %s", ErrStoreMoved, s.dir)
+	}
+	return err
+}
+
+// scan runs read, which reads several files, and checks the store directory
+// after it even when read succeeds: a store that is moved during the read
+// leaves a short answer and no error.
+func scan[T any](s *Store, read func() (T, error)) (T, error) {
+	out, err := read()
+	if err := s.orMoved(err); err != nil {
+		var none T
+		return none, err
+	}
+	return out, nil
 }
 
 // getUnresolved is Get without the body: it performs the same hot→closed
@@ -746,6 +807,10 @@ func (s *Store) loadIssuesFromDir(dir, errPrefix string) ([]*Issue, error) {
 
 // All loads every issue in the store. Order is by ID for determinism.
 func (s *Store) All() ([]*Issue, error) {
+	return scan(s, s.allHot)
+}
+
+func (s *Store) allHot() ([]*Issue, error) {
 	issues, err := s.loadIssuesFromDir(s.dir, "")
 	if err != nil {
 		return nil, err
@@ -756,7 +821,7 @@ func (s *Store) All() ([]*Issue, error) {
 
 // index loads all hot (active) issues into a map keyed by ID.
 func (s *Store) index() (map[string]*Issue, []*Issue, error) {
-	all, err := s.All()
+	all, err := s.allHot()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -993,7 +1058,19 @@ func (s *Store) writeIssue(iss *Issue) error {
 // migrateInlineComments) run inside the fn closure — they must NOT call
 // withLock themselves, or the non-reentrant Mutex will deadlock.
 // Reads (Get, All, Comments, …) are intentionally lock-free.
+//
+// A failure is checked for a moved store after the lock is released. A denial
+// keeps its own error: the gate decided, and nothing was written.
 func (s *Store) withLock(fn func() error) error {
+	err := s.runLocked(fn)
+	var denied *HookDeniedError
+	if err == nil || errors.As(err, &denied) {
+		return err
+	}
+	return s.orMoved(err)
+}
+
+func (s *Store) runLocked(fn func() error) error {
 	release, err := s.lock()
 	if err != nil {
 		return err
@@ -1145,7 +1222,8 @@ func (s *Store) CreateBatch(entries []BatchEntry) ([]*MutationResult, error) {
 	if err == nil {
 		results, failed, err = s.createSet(entries)
 	}
-	if failed >= 0 {
+	// A store that is gone is no fault of the entry that met it.
+	if failed >= 0 && !errors.Is(err, ErrStoreMoved) {
 		refs, _ := batchRefs(entries)
 		return nil, &BatchEntryError{Index: failed, Ref: refs[failed], Err: err}
 	}
@@ -1331,7 +1409,7 @@ func (s *Store) runTransition(id string, req transitionRequest) (*MutationResult
 	var preHints []string
 	var fired bool
 	err = s.withLock(func() error {
-		iss, err := s.Get(id)
+		iss, err := s.get(id)
 		if err != nil {
 			return err
 		}
@@ -1734,7 +1812,7 @@ func (s *Store) RemoveRelated(issueID, otherID string) error {
 		// is immutable, and the active view never derives inverses from closed/).
 		// A value outside the ID grammar names no issue, so Get answers not-found
 		// for it and it has no inverse side.
-		other, err := s.Get(otherID)
+		other, err := s.get(otherID)
 		if err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return nil
@@ -1805,13 +1883,14 @@ func (s *Store) Labels() ([]string, error) {
 // that appeared after the start. The close carries no cause: call Watch again,
 // and that call returns the error when the cause still holds. Call it on a new
 // handle to follow a moved store. A rename of a directory above the store is
-// not reported: the channel stays open, and a read through this handle fails.
+// not reported: the channel stays open, and a read through this handle returns
+// ErrStoreMoved.
 //
 // Call Watch before the first read, or a change between the two is missed.
 func (s *Store) Watch(ctx context.Context) (<-chan struct{}, error) {
 	changes, err := s.fs.Watch(ctx, s.dir, []string{closedDirName, commentsDirName, contentDirName})
 	if err != nil {
-		return nil, fmt.Errorf("watch store: %w", err)
+		return nil, s.orMoved(fmt.Errorf("watch store: %w", err))
 	}
 	return mergeChanges(changes), nil
 }

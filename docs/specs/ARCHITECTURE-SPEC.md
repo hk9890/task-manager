@@ -207,12 +207,15 @@ enforced:
    the store directory and `.lock` in it (TASK-STORAGE-SPEC §4.5); concurrent writers serialize here, whether goroutines in one
    process or separate processes. A store opened `WithLockTimeout` leaves here with
    `ErrStoreBusy` and writes nothing when the wait runs out ([SDK-SPEC](SDK-SPEC.md) §7).
+   A write of a store that is gone from its path leaves with `ErrStoreMoved`
+   ([SDK-SPEC](SDK-SPEC.md) §6).
 2. **Apply** the change to an in-memory `Issue`.
 3. **Validate** field invariants and referential integrity (referenced IDs exist;
    no cycles).
 4. **Run pre-hooks** for the transition ([HOOK-SPEC.md](HOOK-SPEC.md) §4). These are
    gates: the first hook that denies or errors aborts the mutation — the lock is
-   released and nothing is written.
+   released and nothing is written. The same holds when the store directory went away
+   while the hooks ran.
 5. **Write atomically**: temp file + `fsync` + `rename` over the target (the
    append-only comment sidecar is the one exception — `O_APPEND` + `fsync`). A
    body that overflows writes a second file, the content sidecar; each write is

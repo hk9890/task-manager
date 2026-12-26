@@ -414,8 +414,8 @@ both. In a local store `.lock` is an untracked file, so `git clean -fd` deletes 
 writer holds it, and the next writer would lock a new file. The directory cannot be
 deleted that way. After the wait the writer checks that the store's path still names the
 directory it locked; when the store was moved meanwhile, the write fails with
-`ErrStoreMoved` and writes nothing. The lock on `.lock` stays, for a version that takes
-only that one and for a filesystem that cannot lock a directory, such as NFS.
+`ErrStoreMoved` ([SDK-SPEC](SDK-SPEC.md) §6) and writes nothing. The lock on `.lock` stays,
+for a version that takes only that one and for a filesystem that cannot lock a directory, such as NFS.
 
 ### 4.6 Content sidecar — `content/<id>`
 

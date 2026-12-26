@@ -188,7 +188,9 @@ func (s *Store) selectHooks(candidates []compiledHook, newIss *Issue, idx map[st
 // §4 step 4). It returns the hints gathered from hooks that allowed and, if a
 // hook denies or errors, a *HookDeniedError carrying those hints — the caller
 // must then abort the write. A non-nil error is an engine failure (e.g. reading
-// the store to evaluate `when`), distinct from a denial.
+// the store to evaluate `when`), distinct from a denial. It is ErrStoreMoved
+// when the store went away while the hooks ran: the write would otherwise create
+// closed/ or content/ again, and an empty store with it, at the old path.
 func (s *Store) runPre(hs *hookSet, event string, old, newIss *Issue, idx map[string]*Issue) (hints []string, denial *HookDeniedError, err error) {
 	candidates := hs.forEvent(event)
 	if len(candidates) == 0 {
@@ -222,7 +224,7 @@ func (s *Store) runPre(hs *hookSet, event string, old, newIss *Issue, idx map[st
 			Exit: exit, Reason: msg, Hints: hints,
 		}, nil
 	}
-	return hints, nil, nil
+	return hints, nil, s.orMoved(nil)
 }
 
 // runPost runs the post-hooks for a transition, after the write committed and

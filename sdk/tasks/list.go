@@ -79,6 +79,10 @@ func (s *Store) Blocked() ([]BlockedIssue, error) {
 // gives it, in work order. Ready, Blocked and the open blockers come from one
 // read of the store, so they cannot disagree with each other.
 func (s *Store) Graph() ([]GraphNode, error) {
+	return scan(s, s.graph)
+}
+
+func (s *Store) graph() ([]GraphNode, error) {
 	idx, all, err := s.index()
 	if err != nil {
 		return nil, err
@@ -125,6 +129,10 @@ func (s *Store) Detail(id string) (*Detail, error) {
 // Details is Detail for several issues, in the order of ids, over one read of
 // the hot set. The first ID that fails fails the call.
 func (s *Store) Details(ids ...string) ([]*Detail, error) {
+	return scan(s, func() ([]*Detail, error) { return s.details(ids) })
+}
+
+func (s *Store) details(ids []string) ([]*Detail, error) {
 	idx, all, err := s.index()
 	if err != nil {
 		return nil, err
@@ -269,6 +277,11 @@ func (s *Store) listMatches(f Filter) ([]*Issue, error) {
 	// cannot disagree with the predicate that is about to be evaluated.
 	needClosed := f.IncludeClosed || pred.NeedsClosed
 
+	return scan(s, func() ([]*Issue, error) { return s.selectIssues(f, pred, needClosed) })
+}
+
+// selectIssues is listMatches once the expression is compiled.
+func (s *Store) selectIssues(f Filter, pred *query.Compiled, needClosed bool) ([]*Issue, error) {
 	_, all, err := s.index()
 	if err != nil {
 		return nil, err
