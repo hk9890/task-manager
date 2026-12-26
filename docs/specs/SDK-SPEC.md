@@ -1402,7 +1402,8 @@ the offending field is refused as usual; a write that only removes entries from 
 holds a duplicate or a non-ID value. Without the rule, an invalid field that no input
 struct exposes would freeze its issue: it could never be closed or re-linked.
 
-The rule covers dangling references and cycles too. An `Update` that leaves `Parent`
+The rule covers dangling references and cycles too, except that a reopen counts as the
+write that introduces a cycle ([§4](#write-validated-under-the-lock)). An `Update` that leaves `Parent`
 alone passes on a stored parent cycle or a dangling parent, and an `Update` that sets
 `Parent` to another value or to `""` repairs it. `RemoveDep` and `RemoveRelated` repair
 a stored `blocked_by` or `related` edge the same way; `AddDep` and `AddRelated` are

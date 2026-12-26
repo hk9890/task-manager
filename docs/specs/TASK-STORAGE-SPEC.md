@@ -658,6 +658,11 @@ that changes `related`. A write that sets `parent` or adds an edge is checked on
 field as it will be stored. A write that only removes an edge is never refused by these
 rules: it passes while another bad edge stays in the field, so each removal is a repair.
 
+A reopen is the exception: it brings the stored edges back into the graph, so a
+`blocked_by` cycle through another open issue counts as one it introduces.
+[SDK-SPEC §4](SDK-SPEC.md#write-validated-under-the-lock) states what each way to reopen
+an issue refuses.
+
 Without the rule such an issue is frozen rather than repaired: the constraints cover
 fields no input surface can rewrite, so the only refusal available was a permanent one.
 The same principle governs a config file's package list

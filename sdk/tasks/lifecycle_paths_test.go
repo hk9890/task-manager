@@ -378,8 +378,8 @@ func TestLifecyclePaths_HooksAnswer_HintsAndWarningsReachTheResult(t *testing.T)
 	}
 }
 
-// Update checks the whole issue and its references. Close checks the fields and
-// Reopen nothing, and neither reads the other issues of the store.
+// Update checks the whole issue and its references, Close checks the fields, and
+// Reopen checks only for a dependency cycle.
 func TestLifecyclePaths_ChecksBeforeTheHooks(t *testing.T) {
 	const gone = "agt-gone00"
 	cases := map[string]struct {
@@ -434,6 +434,8 @@ func TestLifecyclePaths_ChecksBeforeTheHooks(t *testing.T) {
 	}
 }
 
+// Reopen reads the other issues only for an issue with a blocker, which this one
+// has not.
 func TestLifecyclePaths_UnreadableNeighbour_StopsOnlyUpdate(t *testing.T) {
 	for name, path := range gatedPaths {
 		t.Run(name, func(t *testing.T) {
