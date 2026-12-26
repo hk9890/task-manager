@@ -111,7 +111,7 @@ func initSync(url string) error {
 		return printJSON(syncInitDTO{Machine: info.Machine, Branch: info.Branch, Path: info.Path, Remote: info.Remote})
 	}
 	_, _ = fmt.Fprintf(stdout, "%s publishes to %s on branch %s\n", info.Path, info.Remote, info.Branch)
-	_, _ = fmt.Fprintln(stdout, "next: taskmgr sync")
+	_, _ = fmt.Fprintln(stderr, "next: taskmgr sync")
 	return nil
 }
 

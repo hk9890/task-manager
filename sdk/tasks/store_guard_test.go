@@ -181,13 +181,8 @@ func TestCreate_BlockedByAnIssueOnAStoredCycle_IsAllowed(t *testing.T) {
 	s, _ := newMemStore(t)
 	a := mustCreate(t, s, CreateInput{Title: "a"})
 	b := mustCreate(t, s, CreateInput{Title: "b", BlockedBy: []string{a.ID}})
-	if _, err := s.Close(b.ID, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddDep(a.ID, b.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Reopen(b.ID); err != nil {
+	a.BlockedBy = []string{b.ID}
+	if err := s.writeIssue(a); err != nil {
 		t.Fatal(err)
 	}
 	x := mustCreate(t, s, CreateInput{Title: "x", BlockedBy: []string{a.ID}})

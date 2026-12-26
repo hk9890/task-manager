@@ -67,11 +67,7 @@ func TestStoretest_L2_AllAndReady(t *testing.T) {
 	}
 	// tst-0001 and tst-0003 are ready; tst-0002 is blocked; tst-0004 is closed.
 	if len(ready) != 2 {
-		ids := make([]string, len(ready))
-		for i, r := range ready {
-			ids[i] = r.ID
-		}
-		t.Errorf("Ready() = %v, want [tst-0001, tst-0003]", ids)
+		t.Errorf("Ready() = %v, want [tst-0001, tst-0003]", issueIDs(ready))
 	}
 }
 

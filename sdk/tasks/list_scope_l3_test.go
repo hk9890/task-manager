@@ -64,10 +64,10 @@ func openIssueMD(id string) []byte {
 		"---\n")
 }
 
-// TestL3_List_DropsAClosedStatusIssueFoundInTheHotPartition is the scope guard's
+// TestList_DropsAClosedStatusIssueFoundInTheHotPartition is the scope guard's
 // taken branch. Without it a hand-edited store leaks finished work into every
 // default `taskmgr list`, and nothing would notice.
-func TestL3_List_DropsAClosedStatusIssueFoundInTheHotPartition(t *testing.T) {
+func TestList_DropsAClosedStatusIssueFoundInTheHotPartition(t *testing.T) {
 	rf := storetest.NewRawFixture(t, t.TempDir())
 	rf.WriteIssue("tst-0001.md", openIssueMD("tst-0001"))
 	rf.WriteIssue("tst-0002.md", closedStatusIssueMD("tst-0002"))
@@ -91,10 +91,10 @@ func TestL3_List_DropsAClosedStatusIssueFoundInTheHotPartition(t *testing.T) {
 	}
 }
 
-// TestL3_List_IncludeClosed_SeesAClosedStatusIssueInTheHotPartition is the other
+// TestList_IncludeClosed_SeesAClosedStatusIssueInTheHotPartition is the other
 // side of the same guard: opting in must not hide the issue. Without this half a
 // guard that dropped the issue unconditionally would still pass the test above.
-func TestL3_List_IncludeClosed_SeesAClosedStatusIssueInTheHotPartition(t *testing.T) {
+func TestList_IncludeClosed_SeesAClosedStatusIssueInTheHotPartition(t *testing.T) {
 	rf := storetest.NewRawFixture(t, t.TempDir())
 	rf.WriteIssue("tst-0001.md", openIssueMD("tst-0001"))
 	rf.WriteIssue("tst-0002.md", closedStatusIssueMD("tst-0002"))

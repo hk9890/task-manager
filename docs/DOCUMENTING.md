@@ -15,6 +15,9 @@ enforces:
 - **Link a heading.** The gate reads fenced blocks like prose, but a `#` line inside a
   fence mints no anchor.
 
+`cmd/user_guide_flags_test.go` checks the commands and flags that `docs/user-guide/` and
+`README.md` name. It runs in `mise run test`, not in `check:docs`.
+
 What the gate cannot see is everything below.
 
 ## `docs/specs/`

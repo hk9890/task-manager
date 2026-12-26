@@ -163,7 +163,10 @@ var reopenCmd = &cobra.Command{
 	Short: "Move a closed issue back to the active set",
 	Long: `Move a closed issue back to the active set: clear its closed timestamp and
 close_reason, set status to open, and move the file from closed/ back to the
-hot directory.`,
+hot directory.
+
+Refused when the issue would close a dependency cycle with open issues. Remove
+the dependency of an open issue on it with 'taskmgr dep rm', then reopen.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var refs issueRefs
@@ -291,7 +294,42 @@ var relRmCmd = &cobra.Command{
 var commentCmd = &cobra.Command{
 	Use:     "comment",
 	Aliases: []string{"comments"},
-	Short:   "Add, edit or delete issue comments (to read them: show <id> --fields comments)",
+	Short:   "Add, list, edit or delete issue comments",
+	// requireSubcommand suggests a near miss only within this distance.
+	SuggestionsMinimumDistance: 2,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		// An issue id or an issue link holds a dash; no subcommand does.
+		if len(args) == 0 || !strings.Contains(args[0], "-") {
+			return requireSubcommand(cmd, args)
+		}
+		if len(args) > 1 {
+			return &usageError{cmd: commentAddCmd, msg: "to add a comment, run 'taskmgr comment add <id> \"<text>\"'"}
+		}
+		return listComments(args)
+	},
+}
+
+var commentListCmd = &cobra.Command{
+	Use:   "list <id> [more ids...]",
+	Short: "Print the comments of one or more issues (the same as show <id> --comments)",
+	Args:  cobra.MinimumNArgs(1),
+	RunE:  func(_ *cobra.Command, args []string) error { return listComments(args) },
+}
+
+func listComments(ids []string) error {
+	s, details, err := openDetails(ids)
+	if err != nil {
+		return err
+	}
+	if !flagJSON {
+		printDetails(s.Name(), details, []string{"comments"})
+		return nil
+	}
+	dtos := make([]issueCommentsDTO, len(details))
+	for i, d := range details {
+		dtos[i] = issueCommentsDTO{ID: d.ID, Comments: toCommentDTOs(d.Comments)}
+	}
+	return printJSON(dtos)
 }
 
 // Each comment subcommand gets its own flag struct. They shared one, which made
@@ -451,7 +489,7 @@ var commentRmCmd = &cobra.Command{
 			return err
 		}
 		if flagJSON {
-			return printJSON(commentDeleteDTO{Op: opCommentDelete, Issue: args[0], CommentID: args[1]})
+			return printJSON(commentDeleteDTO{Op: opCommentDelete, IssueID: args[0], CommentID: args[1]})
 		}
 		_, _ = fmt.Fprintf(stdout, "Deleted comment %s from %s\n", args[1], issueLink(s.Name(), args[0]))
 		return nil
@@ -474,7 +512,8 @@ func reportResult(store string, res *tasks.MutationResult, verb string) error {
 	return nil
 }
 
-// printNotes writes hook hints and warnings to stderr as advisory notes.
+// printNotes writes hints and warnings to stderr as advisory notes, so stdout
+// holds only the result.
 func printNotes(hints, warnings []string) {
 	for _, h := range hints {
 		_, _ = fmt.Fprintln(stderr, "hint: "+h)
@@ -548,7 +587,7 @@ func init() {
 	commentRmCmd.Flags().StringVar(&commentRmFlags.author, "author", "", "comment author for tombstone (default: $USER)")
 	addActorFlags(commentRmCmd, &commentRmFlags.agent, &commentRmFlags.session)
 
-	commentCmd.AddCommand(commentAddCmd, commentEditCmd, commentRmCmd)
+	commentCmd.AddCommand(commentAddCmd, commentListCmd, commentEditCmd, commentRmCmd)
 
 	rootCmd.AddCommand(updateCmd, closeCmd, depCmd, relCmd, commentCmd)
 }

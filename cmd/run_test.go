@@ -20,8 +20,7 @@ package cmd
 //
 // These are the tests that used to require `go build` plus a fork, which is why
 // they either sat behind the integration tag or did not exist. They run in the
-// default (fast) suite. Never call t.Parallel here: Run drives package-level
-// state, so invocations must stay sequential.
+// default (fast) suite.
 
 import (
 	"bytes"
@@ -32,44 +31,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
-
-	"github.com/hk9890/task-manager/sdk/tasks"
 )
-
-// run invokes the CLI in-process and returns stdout, stderr and the exit code.
-// A successful invocation is also held to the commands catalog: what it printed
-// as JSON must be the type the catalog describes for that command.
-func run(t *testing.T, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
-	var outBuf, errBuf bytes.Buffer
-	printedType = nil
-	code = Run(args, &outBuf, &errBuf)
-	if code == 0 {
-		assertPrintsDeclaredType(t, args, outBuf.Bytes())
-	}
-	return outBuf.String(), errBuf.String(), code
-}
-
-// firstShown returns the first element of the array `show --json` prints, as
-// JSON, for the many tests that show one issue to read its fields. Anything that
-// is not such an array comes back unchanged, so the caller's own parse reports it.
-func firstShown(out string) string {
-	var shown []json.RawMessage
-	if json.Unmarshal([]byte(out), &shown) != nil || len(shown) == 0 {
-		return out
-	}
-	return string(shown[0])
-}
-
-// newStore initialises a store in a temp dir and returns its root.
-func newStore(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	if _, err := tasks.Init(root, "tst"); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-	return root
-}
 
 // ── the entry point itself ───────────────────────────────────────────────────
 
@@ -362,14 +324,6 @@ func findCommand(t *testing.T, name string) *cobra.Command {
 	}
 	t.Fatalf("command %q not found on the root", name)
 	return nil
-}
-
-func keysOf(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
 }
 
 // TestRun_NilArgsIsAnEmptyArgumentList: cobra reads SetArgs(nil) as "never set"

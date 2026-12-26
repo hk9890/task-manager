@@ -91,7 +91,8 @@ type ImportInput struct {
 // locked, validated operation, placing it directly in the correct partition
 // (closed/ when Status is closed). The whole record is validated — issue
 // fields, references, and every comment — before anything touches disk, so a
-// malformed record is rejected atomically. See ImportInput.
+// malformed record is rejected atomically. A write that fails is undone, so the
+// same record can be imported again. See ImportInput.
 func (s *Store) Import(in ImportInput) (*MutationResult, error) {
 	// Validate the hooks config (fail-closed, §3.4) even when not running hooks.
 	hs, err := s.hooks()
@@ -189,25 +190,17 @@ func (s *Store) Import(in ImportInput) (*MutationResult, error) {
 		if !in.RunHooks {
 			gate = &hookSet{}
 		}
+		// The comment log is part of that write, so an import whose comments fail
+		// is a failed create: undone, logged as io_error, and without post-hooks.
 		hints, err := s.gateWrite(gate, transCreate, nil, iss, idx, func() error {
-			if status == StatusClosed {
-				return s.closeMove(iss)
-			}
-			return s.writeIssue(iss)
+			return s.undoOnFailure(id, func() error {
+				return s.writeImported(iss, docs)
+			})
 		})
 		if err != nil {
 			return err
 		}
 		preHints = hints
-
-		// Append the already-validated comment log.
-		for _, doc := range docs {
-			if err := appendCommentDoc(s.fs, s.commentsPath(id), doc); err != nil {
-				s.logIOError(opCommentAdd, iss.ID, err)
-				return err
-			}
-		}
-
 		out = iss
 		return nil
 	})
@@ -218,4 +211,20 @@ func (s *Store) Import(in ImportInput) (*MutationResult, error) {
 	// (fired == in.RunHooks); their hints/warnings are returned in the
 	// MutationResult exactly as for the everyday mutations (HOOK-SPEC §6.2).
 	return s.postFinish(hs, in.RunHooks, transCreate, nil, out, preHints), nil
+}
+
+// writeImported writes the comment log last, because an append to a sidecar that
+// existed before the import cannot be undone by removing the file.
+func (s *Store) writeImported(iss *Issue, comments []Comment) error {
+	write := s.writeIssue
+	if iss.Status.IsClosed() {
+		write = s.closeMove
+	}
+	if err := write(iss); err != nil {
+		return err
+	}
+	if len(comments) == 0 {
+		return nil
+	}
+	return appendCommentDocs(s.fs, s.commentsPath(iss.ID), comments...)
 }

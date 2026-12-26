@@ -115,9 +115,9 @@ func TestSync_DebugLogGoesToStderrAndLeavesTheJSONClean(t *testing.T) {
 func TestSyncInit_PrintsWhereAndWhatItPublishes(t *testing.T) {
 	_, stores, remote := syncFixture(t)
 
-	want := stores + " publishes to " + remote + " on branch machine/laptop\nnext: taskmgr sync\n"
-	if out := mustRun(t, "sync", "init", "--remote", remote); out != want {
-		t.Errorf("sync init printed %q, want %q", out, want)
+	want := stores + " publishes to " + remote + " on branch machine/laptop\n"
+	if out, errOut, code := run(t, "sync", "init", "--remote", remote); code != 0 || out != want || errOut != "next: taskmgr sync\n" {
+		t.Errorf("sync init: exit %d, stdout %q, stderr %q; want stdout %q", code, out, errOut, want)
 	}
 	var again syncInitDTO
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "sync", "init", "--remote", remote)), &again); err != nil {
@@ -139,7 +139,7 @@ func TestSyncInit_PrintsTheRemoteWithoutItsUserinfo(t *testing.T) {
 	_, stores, _ := syncFixture(t)
 	const remote, shown = "https://u:secret@127.0.0.1:9/x.git", "https://127.0.0.1:9/x.git"
 
-	want := stores + " publishes to " + shown + " on branch machine/laptop\nnext: taskmgr sync\n"
+	want := stores + " publishes to " + shown + " on branch machine/laptop\n"
 	if out := mustRun(t, "sync", "init", "--remote", remote); out != want {
 		t.Errorf("sync init printed %q, want %q", out, want)
 	}
@@ -209,7 +209,7 @@ func TestSync_RejectedPushExitsOneNamingTheClash(t *testing.T) {
 	if code != 1 || out != "" {
 		t.Fatalf("sync after another push: exit %d, stdout %q; want 1 and no output", code, out)
 	}
-	for _, want := range []string{`another machine publishes under this machine ID "laptop"`, "taskmgr config set machine_id", "[rejected]"} {
+	for _, want := range []string{`another machine publishes under this machine ID "laptop"`, "taskmgr config set machine_id"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr %q does not say %q", errOut, want)
 		}

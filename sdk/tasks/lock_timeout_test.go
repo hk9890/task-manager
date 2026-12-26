@@ -37,11 +37,7 @@ import (
 // write lock.
 func newBoundedStore(t *testing.T, opts ...Option) (*Store, *vfs.Mem, string) {
 	t.Helper()
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/", "agt", m, append([]Option{WithClock(monotonicClock())}, opts...)...)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	s, m := newMemStore(t, opts...)
 	return s, m, filepath.Join(s.dir, lockFileName)
 }
 
@@ -135,9 +131,9 @@ func TestWithLockTimeout_MutexHeld_StoreBusy(t *testing.T) {
 }
 
 func TestWithLockTimeout_BusyWrite_RunsNoPreHook(t *testing.T) {
-	s, m, lockPath := newBoundedStore(t, WithLockTimeout(20*time.Millisecond))
 	var runs int
-	s.runner = &exec.Fake{Func: func(exec.Spec) exec.Result { runs++; return exec.Allow("") }}
+	runner := &exec.Fake{Func: func(exec.Spec) exec.Result { runs++; return exec.Allow("") }}
+	s, m, lockPath := newBoundedStore(t, WithLockTimeout(20*time.Millisecond), withRunner(runner))
 	storePackage(t, s, "p", []Hook{{ID: "g", Event: "pre-create", Run: []string{"g"}}})
 	holdLock(t, m, lockPath)
 

@@ -31,6 +31,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/task-manager/sdk/tasks/internal/env"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/exec"
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
@@ -40,17 +42,22 @@ import (
 //
 //	s, _ := newMemStore(t)
 //
+// The store has no user home, and every hook it runs is allowed without a
+// process. Options apply last, so withRunner, WithLogger and WithClock replace
+// these defaults. A test that needs its own environment calls initWithSeams and
+// is listed in mayBuildAStore (test_layout_test.go).
+//
 // The clock is deterministic and advances one second per call. It is guarded by
 // a mutex so concurrency tests can share the store across goroutines without the
 // clock itself being the race.
-func newMemStore(t *testing.T) (*Store, *vfs.Mem) {
+func newMemStore(t *testing.T, opts ...Option) (*Store, *vfs.Mem) {
 	t.Helper()
 	m := vfs.NewMem()
-	s, err := InitWithVFS("/", "agt", m)
+	opts = append([]Option{WithClock(monotonicClock())}, opts...)
+	s, err := initWithSeams("/", "agt", m, env.Fake{}, &exec.Fake{}, opts...)
 	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
+		t.Fatalf("initWithSeams: %v", err)
 	}
-	s.now = monotonicClock()
 	return s, m
 }
 
@@ -67,3 +74,5 @@ func monotonicClock() func() time.Time {
 		return tick
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

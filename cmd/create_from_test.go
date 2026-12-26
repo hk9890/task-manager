@@ -18,7 +18,6 @@ package cmd
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,15 +54,6 @@ const epicWithTwoChildrenReversed = `
   type: epic
 `
 
-func writeSetFile(t *testing.T, content string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "set.yaml")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 type createdEntry struct {
 	Ref string `json:"ref"`
 	ID  string `json:"id"`
@@ -73,7 +63,7 @@ type createdEntry struct {
 // position, as the command printed them.
 func createFromFile(t *testing.T, root, content string, extra ...string) []createdEntry {
 	t.Helper()
-	args := append([]string{"--dir", root, "--json", "create", "--from", writeSetFile(t, content)}, extra...)
+	args := append([]string{"--dir", root, "--json", "create", "--from", tempFile(t, content)}, extra...)
 	out, errOut, code := run(t, args...)
 	if code != 0 {
 		t.Fatalf("create --from: exit %d, stderr %q", code, errOut)
@@ -83,45 +73,6 @@ func createFromFile(t *testing.T, root, content string, extra ...string) []creat
 		t.Fatalf("parse: %v\n%s", err, out)
 	}
 	return created
-}
-
-type shownIssue struct {
-	Title       string   `json:"title"`
-	Type        string   `json:"type"`
-	Priority    int      `json:"priority"`
-	Parent      string   `json:"parent"`
-	BlockedBy   []string `json:"blocked_by"`
-	Related     []string `json:"related"`
-	Labels      []string `json:"labels"`
-	Description string   `json:"description"`
-	Agent       string   `json:"agent"`
-	Session     string   `json:"session"`
-}
-
-func showIssue(t *testing.T, root, id string) shownIssue {
-	t.Helper()
-	out, errOut, code := run(t, "--dir", root, "--json", "show", id)
-	if code != 0 {
-		t.Fatalf("show %s: exit %d, stderr %q", id, code, errOut)
-	}
-	var iss shownIssue
-	if err := json.Unmarshal([]byte(firstShown(out)), &iss); err != nil {
-		t.Fatalf("parse: %v\n%s", err, out)
-	}
-	return iss
-}
-
-func openIssueCount(t *testing.T, root string) int {
-	t.Helper()
-	out, _, code := run(t, "--dir", root, "--json", "list", "--all")
-	if code != 0 {
-		t.Fatalf("list: exit %d", code)
-	}
-	var issues []json.RawMessage
-	if err := json.Unmarshal([]byte(out), &issues); err != nil {
-		t.Fatalf("parse: %v\n%s", err, out)
-	}
-	return len(issues)
 }
 
 func TestCreateFrom_EpicAndChildren_BuildsTheGraph(t *testing.T) {
@@ -180,7 +131,7 @@ func TestCreateFrom_RefusedEntry_WritesNothingAndNamesIt(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			root := newStore(t)
-			out, errOut, code := run(t, "--dir", root, "create", "--from", writeSetFile(t, c.file))
+			out, errOut, code := run(t, "--dir", root, "create", "--from", tempFile(t, c.file))
 			if code != 1 || out != "" {
 				t.Errorf("exit %d, stdout %q; want 1 and empty", code, out)
 			}
@@ -196,7 +147,7 @@ func TestCreateFrom_RefusedEntry_WritesNothingAndNamesIt(t *testing.T) {
 
 func TestCreateFrom_MisspeltKey_IsRefused(t *testing.T) {
 	root := newStore(t)
-	_, errOut, code := run(t, "--dir", root, "create", "--from", writeSetFile(t, "- title: a\n  blocked-by: [b]\n"))
+	_, errOut, code := run(t, "--dir", root, "create", "--from", tempFile(t, "- title: a\n  blocked-by: [b]\n"))
 	if code != 1 || !strings.Contains(errOut, "blocked-by") {
 		t.Errorf("exit %d, stderr %q; a key the file format does not have must fail and be named", code, errOut)
 	}
@@ -207,7 +158,7 @@ func TestCreateFrom_MisspeltKey_IsRefused(t *testing.T) {
 
 func TestCreateFrom_WithAPerIssueFlag_IsMisuse(t *testing.T) {
 	root := newStore(t)
-	out, errOut, code := run(t, "--dir", root, "create", "--from", writeSetFile(t, epicWithTwoChildren), "--title", "x")
+	out, errOut, code := run(t, "--dir", root, "create", "--from", tempFile(t, epicWithTwoChildren), "--title", "x")
 	if code != 1 || out != "" {
 		t.Fatalf("exit %d, stdout %q; want 1 and empty", code, out)
 	}
@@ -269,7 +220,7 @@ func TestCreateFrom_AgentAndSession_ApplyToEveryIssue(t *testing.T) {
 
 func TestCreateFrom_HumanOutput_OneLinePerIssueWithItsRef(t *testing.T) {
 	root := newStore(t)
-	out, _, code := run(t, "--dir", root, "create", "--from", writeSetFile(t, epicWithTwoChildren))
+	out, _, code := run(t, "--dir", root, "create", "--from", tempFile(t, epicWithTwoChildren))
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}

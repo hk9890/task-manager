@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/hk9890/task-manager/sdk/tasks/internal/exec"
-	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
 // records parses the captured JSON log lines into maps.
@@ -64,11 +63,7 @@ func TestLogHook_RecordsDecisionAndDuration(t *testing.T) {
 	fake := &exec.Fake{Func: func(exec.Spec) exec.Result {
 		return exec.Result{Category: exec.Completed, ExitCode: 0, Stdout: []byte("hi"), Duration: 7 * time.Millisecond}
 	}}
-	s, err := InitWithVFS("/", "x", vfs.NewMem(), WithLogger(lg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.runner = fake
+	s, _ := newMemStore(t, WithLogger(lg), withRunner(fake))
 	storePackage(t, s, "p", []Hook{{ID: "g", Event: "pre-create", Run: []string{"g"}}})
 
 	if _, err := s.Create(CreateInput{Title: "t"}); err != nil {
@@ -98,11 +93,7 @@ func TestLogHook_DenyLogsAtInfo(t *testing.T) {
 	lg := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	fake := &exec.Fake{Func: func(exec.Spec) exec.Result { return exec.Deny(1, "nope") }}
-	s, err := InitWithVFS("/", "x", vfs.NewMem(), WithLogger(lg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.runner = fake
+	s, _ := newMemStore(t, WithLogger(lg), withRunner(fake))
 	storePackage(t, s, "p", []Hook{{ID: "gate", Event: "pre-create", Run: []string{"g"}}})
 
 	if _, err := s.Create(CreateInput{Title: "t"}); err == nil {
@@ -122,11 +113,7 @@ func TestLogHook_PostHookFailureLogsWarnNotDeny(t *testing.T) {
 	lg := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	fake := &exec.Fake{Func: func(exec.Spec) exec.Result { return exec.Deny(1, "notify failed") }}
-	s, err := InitWithVFS("/", "x", vfs.NewMem(), WithLogger(lg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.runner = fake
+	s, _ := newMemStore(t, WithLogger(lg), withRunner(fake))
 	storePackage(t, s, "p", []Hook{{ID: "notify", Event: "post-create", Run: []string{"n"}}})
 
 	res, err := s.Create(CreateInput{Title: "t"})
@@ -160,11 +147,7 @@ func TestLogHook_ErrorDecisionIsPhaseIndependent(t *testing.T) {
 			fake := &exec.Fake{Func: func(exec.Spec) exec.Result {
 				return exec.Result{Category: exec.Timeout}
 			}}
-			s, err := InitWithVFS("/", "x", vfs.NewMem(), WithLogger(lg))
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.runner = fake
+			s, _ := newMemStore(t, WithLogger(lg), withRunner(fake))
 			storePackage(t, s, "p", []Hook{{ID: "h", Event: event, Run: []string{"h"}}})
 
 			_, _ = s.Create(CreateInput{Title: "t"})
@@ -224,12 +207,7 @@ func TestLogIOError_NonTransitionWrites(t *testing.T) {
 			var buf bytes.Buffer
 			lg := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-			m := vfs.NewMem()
-			s, err := InitWithVFS("/", "x", m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.logger = lg
+			s, m := newMemStore(t, WithLogger(lg))
 
 			target, err := unwrap(s.Create(CreateInput{Title: "target"}))
 			if err != nil {
@@ -283,10 +261,7 @@ func TestLogIOError_NonTransitionWrites(t *testing.T) {
 func TestLogger_DefaultIsSilent(t *testing.T) {
 	// No WithLogger: the discard logger must not panic and a successful run is
 	// silent. (We can't capture discard output; this asserts the path is safe.)
-	s, err := InitWithVFS("/", "x", vfs.NewMem())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := newMemStore(t)
 	if _, err := s.Create(CreateInput{Title: "t"}); err != nil {
 		t.Fatal(err)
 	}

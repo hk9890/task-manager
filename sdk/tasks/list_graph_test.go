@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package tasks
+package tasks_test
 
 import (
 	"errors"
@@ -22,15 +22,16 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hk9890/task-manager/sdk/tasks"
 	"github.com/hk9890/task-manager/sdk/tasks/internal/query"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
 func TestGraph_MarksEveryHotIssueInWorkOrder(t *testing.T) {
-	s, _ := batchStore(t)
-	prio := func(p int) *int { return &p }
-	blocker := mustCreate(t, s, CreateInput{Title: "blocker", Priority: prio(3)})
-	blocked := mustCreate(t, s, CreateInput{Title: "blocked", Priority: prio(0), BlockedBy: []string{blocker.ID}})
-	doc := mustCreate(t, s, CreateInput{Title: "notes", Type: TypeDoc, Priority: prio(1)})
+	s := storetest.New(t).Mem()
+	blocker := create(t, s, tasks.CreateInput{Title: "blocker", Priority: ptr(3)})
+	blocked := create(t, s, tasks.CreateInput{Title: "blocked", Priority: ptr(0), BlockedBy: []string{blocker.ID}})
+	doc := create(t, s, tasks.CreateInput{Title: "notes", Type: tasks.TypeDoc, Priority: ptr(1)})
 
 	nodes, err := s.Graph()
 	if err != nil {
@@ -60,10 +61,10 @@ func TestGraph_MarksEveryHotIssueInWorkOrder(t *testing.T) {
 }
 
 func TestGraph_AgreesWithReadyAndBlocked(t *testing.T) {
-	s, _ := batchStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	mustCreate(t, s, CreateInput{Title: "b", BlockedBy: []string{a.ID}})
-	mustCreate(t, s, CreateInput{Title: "c"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	create(t, s, tasks.CreateInput{Title: "b", BlockedBy: []string{a.ID}})
+	create(t, s, tasks.CreateInput{Title: "c"})
 
 	nodes, err := s.Graph()
 	if err != nil {
@@ -99,9 +100,9 @@ func TestGraph_AgreesWithReadyAndBlocked(t *testing.T) {
 }
 
 func TestDetails_ReturnsEachDetailInTheOrderAsked(t *testing.T) {
-	s, _ := batchStore(t)
-	epic := mustCreate(t, s, CreateInput{Title: "epic", Type: TypeEpic})
-	child := mustCreate(t, s, CreateInput{Title: "child", Parent: epic.ID})
+	s := storetest.New(t).Mem()
+	epic := create(t, s, tasks.CreateInput{Title: "epic", Type: tasks.TypeEpic})
+	child := create(t, s, tasks.CreateInput{Title: "child", Parent: epic.ID})
 	if _, err := s.Close(child.ID, "done"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,23 +123,23 @@ func TestDetails_ReturnsEachDetailInTheOrderAsked(t *testing.T) {
 }
 
 func TestDetails_OneMissingID_FailsTheCall(t *testing.T) {
-	s, _ := batchStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	if _, err := s.Details(a.ID, "x-nope"); !errors.Is(err, ErrNotFound) {
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	if _, err := s.Details(a.ID, "x-nope"); !errors.Is(err, tasks.ErrNotFound) {
 		t.Errorf("want ErrNotFound, got %v", err)
 	}
 }
 
 func TestQueryFields_EveryFieldCompiles(t *testing.T) {
-	fields := QueryFields()
+	fields := tasks.QueryFields()
 	if !slices.IsSorted(fields) || !slices.Contains(fields, "status") {
 		t.Fatalf("QueryFields = %v", fields)
 	}
 	for _, f := range fields {
 		// An unknown field is refused at the field name; a known one fails later
 		// or not at all, depending on the value its kind takes.
-		_, err := query.Compile(f + ` == ` + QuoteQueryValue(`a "b" \c`))
-		var pe *ParseError
+		_, err := query.Compile(f + ` == ` + tasks.QuoteQueryValue(`a "b" \c`))
+		var pe *tasks.ParseError
 		if errors.As(err, &pe) && pe.Pos == 0 {
 			t.Errorf("field %q is not known to the engine: %v", f, err)
 		}

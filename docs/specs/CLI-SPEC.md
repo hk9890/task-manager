@@ -195,6 +195,9 @@ A terminal without OSC 8 support shows the bare id; a copied id is the bare id.
 
 ### Errors & help on misuse
 
+Without `--json`, a `warning: ` or `next: ` line of a command that succeeded goes to
+stderr, so stdout holds only the result.
+
 All errors go to stderr prefixed `taskmgr: ` and leave stdout empty (exit `1`). Three
 cases print to stdout on error:
 
@@ -208,7 +211,10 @@ cases print to stdout on error:
 Two classes of error are presented differently:
 
 - **Runtime errors** (not found, validation failure, dependency cycle, no store, …)
-  print the message alone — terse and self-explanatory.
+  print the message alone — terse and self-explanatory. So do some refused flag values
+  and combinations, such as `--sort bogus` or `--description` with `--description-file`:
+  the message names the fix, and the block would add nothing to it. Others are misuse,
+  such as an unknown `--fields` name or two modes of `store move`.
 - **Misuse** — wrong positional args, a missing required flag, or an unknown/bad
   flag — prints a compact **help block**: the error, the command's one-line purpose,
   its usage line and a synthesised example, its own flags (or, for a command group,
@@ -277,7 +283,7 @@ Create a new store for the current project — centrally by default, or locally 
   the store name are derived from its last element. `-C .` would otherwise derive from
   `"."` and take the `task` fallback — into a prefix that is then immutable — and `-C ..`
   a name the store-name grammar rejects.
-- **Output:** the store path and chosen prefix (`{"dir","prefix"}` in JSON; for a
+- **Output:** the store path and chosen prefix (`{"store_path","prefix"}` in JSON; for a
   central store, also `store`, the registry name).
 
 ### 2.1 Store inspection and relocation
@@ -293,7 +299,7 @@ for the resolution rule above. Never errors on no-store; exits `0` with `kind: n
 
 #### `taskmgr store list`
 
-Enumerate the registry entries — each entry's project `path`, `store` name, the store
+Enumerate the registry entries — each entry's `project_path`, `store` name, the store
 directory, and its `health`: `ok`, `dangling` (no subfolder) or `broken` (a subfolder
 without `config.yaml`, or one that could not be read), the same three cases resolution
 acts on.
@@ -551,6 +557,14 @@ in `GIT_ASKPASS` or `core.askPass` runs, because it can answer without a person.
 ask at a terminal for a passphrase or a new host key: to stop that, taskmgr would have to
 replace the user's ssh command.
 
+A `git clone`, `git fetch` or `git merge` that has not finished after 10 minutes is
+ended, so a remote that does not answer cannot hold an agent without end. The limit is
+not configurable. The error is `git clone timed out after 10m0s`, with the git command
+that ran, then what git printed, and the command exits `1`. A clone that ran out of time
+leaves no directory. Only git itself is ended: git stays in the process group of taskmgr
+so that ssh can ask at a terminal, and a transport it started, such as ssh, can run on
+until its connection ends.
+
 #### `taskmgr package repo add <url> [--as <name>]`
 
 Clone `url` into `<taskmgr home>/packages/<name>`.
@@ -593,7 +607,8 @@ repositories provide is visible before it is refused.
 
 #### `taskmgr package repo update [name]`
 
-`git pull --ff-only` one installed repository, or every one of them when no name is given.
+Fast-forward one installed repository to the branch it follows, as `git pull --ff-only`
+does, or every one of them when no name is given.
 
 Every repository is attempted before the first failure is reported: a machine with five
 repositories and one unreachable remote still gets the other four updated, which is what
@@ -674,8 +689,7 @@ A URL that differs only in its credentials exits `1` and names
 An `init` that stopped after creating the repository is repaired by running it again: a
 branch with no commit yet is moved to `machine/<machine-id>`.
 
-- **Output:** the stores directory, the remote and the branch, and a `next: taskmgr sync`
-  line (`syncInitDTO` in JSON, §6). The remote is printed without the user and password a
+- **Output:** the stores directory, the remote and the branch (`syncInitDTO` in JSON, §6). The remote is printed without the user and password a
   URL with a scheme carries (`https://user:token@host/…` prints as `https://host/…`), as
   the SDK returns it; an scp-form address (`git@host:path`) prints as typed. The remote
   `origin` keeps the URL as given.
@@ -702,8 +716,8 @@ per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
 
 - **Which commands check:** all but `sync` and `sync init`, which publish or set up, and
   `help`, `--help`, a command group or the bare `taskmgr` run without a subcommand,
-  `completion`, the shell-completion requests and `version`, which touch no data. A
-  command that fails checks too.
+  `completion`, the shell-completion requests and `version`, which touch no data.
+  `comment <id>` reads an issue, so it checks. A command that fails checks too.
 - **Inside a hook nothing checks.** A command run with `TASKMGR_HOOK_EVENT` set (HOOK-SPEC
   §5.1) neither warns nor starts: the hook's stderr is its message (HOOK-SPEC §6.1), and a
   pre-hook runs under the store lock.
@@ -752,6 +766,7 @@ a partial result.
 | Flag | Meaning |
 |---|---|
 | `--fields <name,...>` | Print only the named fields. A name is a top-level key of `detailDTO` (§6); an unknown one is misuse, and the message lists the valid names. |
+| `--comments` | Short for `--fields comments`. Beside `--fields` it adds the comments to the named fields. |
 
 A name selects a **line of the human block**, and with it every key that line is
 rendered from: `type` and `priority`, `agent` and `session`, `closed` and
@@ -768,13 +783,12 @@ as "this issue has none". Names are trimmed and empty ones dropped (`status, cre
 works); a `--fields` value that names nothing is misuse and never falls back to the
 full output.
 
-A body larger than 4096 bytes is **truncated in human output**, followed by a
+**At a terminal**, a body larger than 4096 bytes is **truncated**, followed by a
 notice giving its full size and, when the body lives in the content sidecar
-(TASK-STORAGE-SPEC §4.6), its path. Truncation is a display choice only: `--json`
-always carries the complete body, because a script or an agent asked for all of
-it, and so does human output when `--fields` names `description`. Bodies are
-unbounded, so a doc holding a generated page would otherwise flood a terminal on
-every `show`.
+(TASK-STORAGE-SPEC §4.6), its path. Bodies are unbounded, so a doc holding a generated
+page would otherwise flood the terminal on every `show`. Every other output carries the
+complete body: a pipe or a file, `--json`, `--fields` with `description`, and a run by a
+coding agent (§1.1), also in a pseudo-terminal: an agent that reads an excerpt works from half an issue.
 
 - **Output (JSON):** an array of `detailDTO` (§6), one element per ID in argument
   order — an array of one for a single ID. Never truncated. A shape that followed the
@@ -1041,12 +1055,12 @@ The envelope is a JSON object (timestamps RFC3339):
   "agent": "…", "session": "…",   // optional; recorded verbatim, never detected (§1.1)
   "labels": ["ext:ext-1"],
   "parent": "<id>", "blocked_by": ["<id>"], "related": ["<id>"],
-  "created_at": "2025-01-02T10:00:00Z",
-  "updated_at": "2025-03-01T09:00:00Z",
-  "closed_at": "2025-03-01T09:00:00Z", "close_reason": "fixed",
+  "created": "2025-01-02T10:00:00Z",
+  "updated": "2025-03-01T09:00:00Z",
+  "closed": "2025-03-01T09:00:00Z", "close_reason": "fixed",
   "description": "markdown body",
   "comments": [{"author": "alice", "agent": "…", "session": "…",
-                "created_at": "2025-02-01T12:00:00Z", "body": "…"}]
+                "created": "2025-02-01T12:00:00Z", "body": "…"}]
 }
 ```
 
@@ -1054,9 +1068,9 @@ The envelope is a JSON object (timestamps RFC3339):
   exist** — `import` enforces referential integrity and acyclicity exactly like
   `create`. Import in dependency order and translate foreign IDs to taskmgr IDs in
   the adapter.
-- **Timestamps** are preserved as given. An unset `updated_at` inherits
-  `created_at`; an unset `created_at` inherits the store clock. A `closed` status
-  without `closed_at` takes `updated_at`.
+- **Timestamps** are preserved as given. An unset `updated` inherits
+  `created`; an unset `created` inherits the store clock. A `closed` status
+  without `closed` takes `updated`.
 - **Validation is strict and atomic**: the whole envelope — fields, references,
   and every comment — is validated before anything is written, so control
   characters, bad enums, or dangling edges reject the record wholesale. So does a key
@@ -1110,6 +1124,10 @@ Close an issue: set status `closed`, stamp the close time, optionally record
 Move a closed issue back to the active set, clear its closed timestamp/reason, and
 set its status to `open`. No-op on an already-active issue. (To reopen directly into
 another status, use `update --status`.)
+
+Refused when the issue would close a dependency cycle with open issues, with
+`blocked_by: dependency cycle: <id> -> … -> <id>; this issue is closed, so remove another
+step of it with 'taskmgr dep rm'`.
 
 ### `taskmgr dep add <dependent> <blocker>`
 
@@ -1175,6 +1193,17 @@ argument or `--file`.
   CRLF normalized) so they store as readable block scalars.
 - **Output (JSON):** `commentDTO` for the new comment (including its `id`), so
   callers can use the id for a later `comment edit` or `comment rm`.
+
+### `taskmgr comment list <id> [more ids...]`
+
+Print the comments of each named issue: the same as `show <id> --comments`, in both
+output modes. `comment <id>` without a subcommand does the same, and `comments` is an
+alias of `comment`. `comment <id> <text>` writes nothing: it is misuse, and the message
+names `comment add`. Adding the comment was rejected, because `<id>` is recognised by its
+dash alone and a mistyped subcommand must never write.
+
+- **Output (JSON):** an array of `issueCommentsDTO` (§6), one element per ID in argument
+  order.
 
 ### `taskmgr comment edit <id> <comment-id> [body] [options]`
 
@@ -1300,7 +1329,7 @@ what it prints. A command that prints none has no `output` key.
 | `type` | `object` or `array` — what the top level of the result is. |
 | `items` | For an `array`, the JSON type of each element: `object` or `string`. |
 | `fields` | The fields of the object, or of each element of an array of objects, in print order. Absent for an array of strings. |
-| `with_flag` | Present when a flag replaces the shape: one entry per flag, carrying `flag` (the flag name, no dashes) and that shape's own `type`, `items` and `fields`. `guide --list`, `import --batch` and `create --from` are the three. A flag that only *narrows* the shape is not listed: `show --fields` prints a subset of the fields of `show`, so a field the catalog does not mark `optional` is absent there when it was not selected. |
+| `with_flag` | Present when a flag replaces the shape: one entry per flag, carrying `flag` (the flag name, no dashes) and that shape's own `type`, `items` and `fields`. `guide --list`, `import --batch` and `create --from` are the three. A flag that only *narrows* the shape is not listed: `show --fields` prints a subset of the fields of `show`, so a field the catalog does not mark `optional` is absent there when it was not selected, and `show --comments` does the same. |
 
 A field carries `name`, `type` (`string` \| `integer` \| `boolean` \| `array` \|
 `object`), `items` for an array, `optional: true` when the field is omitted while
@@ -1383,6 +1412,10 @@ is the comment's random token (`^[0-9a-z]{8}$`); `author`, `agent`, `session` an
 provenance of **this document** (§1.1). The `comments` array (in `detailDTO`) is the **resolved** log: each
 `replaces`-chain collapsed to its newest revision, tombstoned comments omitted.
 
+**`issueCommentsDTO`** — `{id, comments}`, the keys of `detailDTO` that `show --comments`
+prints; `comments` is omitted when empty. Emitted by `comment list` and `comment <id>`,
+always as an array.
+
 **`detailDTO`** — `issueDTO` plus: `description`, `body_external` (bool, omitted
 when false), `parent_ref` (`refDTO`), `blocked_by_refs`, `related_refs`,
 `blocks`, `children` (each `refDTO[]`), and `comments` (`commentDTO[]`). Emitted
@@ -1411,7 +1444,7 @@ tracks (the store's parent for a local store); both are omitted when `kind` is `
 ```
 
 **`storeEntryDTO`** — emitted by `store list`, one per registry entry:
-`{path, store, store_path, health, detail}` (the project path, the registry name, the
+`{project_path, store, store_path, health, detail}` (the project path, the registry name, the
 resolved store directory, `ok` | `dangling` | `broken` — §2.1 — and why the store
 directory could not be read). `health` is always present; it mirrors the engine's
 `StoreHealth` (SDK-SPEC §1). `detail` is omitted unless the read failed.
@@ -1495,7 +1528,7 @@ roster and the guide agree about sequence.
 dependent to its blocker, a related link from the side the edge is stored on to
 its peer.
 
-**`commentDeleteDTO`** — emitted by `comment rm`: `{op, issue, comment_id}` with
+**`commentDeleteDTO`** — emitted by `comment rm`: `{op, issue_id, comment_id}` with
 `op` always `comment_delete`.
 
 The `op` values of both are the engine's own log operation names (the `op`

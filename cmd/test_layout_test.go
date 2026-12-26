@@ -40,8 +40,31 @@ import (
 // binds a file if it binds for some setting of the other build tags
 // (integrationTagUse), and a file whose constraint needs the integration tag
 // for some settings and not for others fails.
+//
+// Each tagged file with a test is in mayFork with its reason, and each entry
+// of mayFork names such a file.
 func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	const rule = "docs/TESTING.md#conventions"
+	const notMovedYet = "output or store effect is the subject; not moved in-process yet"
+	mayFork := map[string]string{
+		"comment_cli_test.go":          "a file size limit of the shell cuts a write short",
+		"import_cli_test.go":           "stdin",
+		"lock_cli_test.go":             "processes contend for the store lock",
+		"spec_cli_conformance_test.go": "exit codes as the shell sees them",
+		"sync_cli_test.go":             "runs git against a remote; it does not fork taskmgr",
+
+		"central_cli_test.go":          notMovedYet,
+		"create_from_hook_cli_test.go": notMovedYet,
+		"creator_cli_test.go":          notMovedYet,
+		"guide_cli_test.go":            notMovedYet,
+		"hook_cli_test.go":             notMovedYet,
+		"mutate_cli_test.go":           notMovedYet,
+		"nostore_cli_test.go":          notMovedYet,
+		"overflow_cli_test.go":         notMovedYet,
+		"rel_deferred_cli_test.go":     notMovedYet,
+		"reopen_cli_test.go":           notMovedYet,
+		"store_move_cli_test.go":       notMovedYet,
+	}
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +72,7 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("found no test file in cmd/: the check checked nothing")
 	}
+	taggedWithTest := map[string]bool{}
 	for _, name := range files {
 		if ignoredByGo(name) {
 			continue
@@ -65,15 +89,27 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		if use.withoutTag && strings.HasSuffix(name, "_cli_test.go") {
 			t.Errorf("cmd/%s is named *_cli_test.go but builds without the integration tag (%s)", name, rule)
 		}
-		if !use.onlyWithTag || forkName {
+		if !use.onlyWithTag {
 			continue
 		}
 		hasTest, err := declaresTest(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if hasTest {
+		if !hasTest {
+			continue
+		}
+		taggedWithTest[name] = true
+		if !forkName {
 			t.Errorf("cmd/%s builds only with the integration tag but is not named *_cli_test.go (%s)", name, rule)
+		}
+		if mayFork[name] == "" {
+			t.Errorf("cmd/%s is not in mayFork: write its tests in-process, or add the file with the reason it must fork (%s)", name, rule)
+		}
+	}
+	for name := range mayFork {
+		if !taggedWithTest[name] {
+			t.Errorf("mayFork names cmd/%s, which is no test file behind the integration tag: remove the entry (%s)", name, rule)
 		}
 	}
 }

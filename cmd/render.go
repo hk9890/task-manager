@@ -154,7 +154,7 @@ type edgeResultDTO struct {
 // commentDeleteDTO is the --json shape of `comment rm`.
 type commentDeleteDTO struct {
 	Op        string `json:"op"`
-	Issue     string `json:"issue"`
+	IssueID   string `json:"issue_id"`
 	CommentID string `json:"comment_id"`
 }
 
@@ -183,6 +183,12 @@ type commentDTO struct {
 	Created  time.Time `json:"created"`
 	Replaces string    `json:"replaces,omitempty"`
 	Body     string    `json:"body,omitempty"`
+}
+
+// issueCommentsDTO is detailDTO reduced to the keys `show --comments` prints.
+type issueCommentsDTO struct {
+	ID       string       `json:"id"`
+	Comments []commentDTO `json:"comments,omitempty"`
 }
 
 type detailDTO struct {
@@ -250,13 +256,19 @@ func toDetailDTO(store string, d *tasks.Detail) detailDTO {
 		RelatedRefs:   toRefDTOs(d.RelatedRefs),
 		Blocks:        toRefDTOs(d.Blocks),
 		Children:      toRefDTOs(d.Children),
+		Comments:      toCommentDTOs(d.Comments),
 	}
 	if d.ParentRef != nil {
 		r := toRefDTO(*d.ParentRef)
 		out.ParentRef = &r
 	}
-	for _, c := range d.Comments {
-		out.Comments = append(out.Comments, toCommentDTO(c))
+	return out
+}
+
+func toCommentDTOs(comments []tasks.Comment) []commentDTO {
+	var out []commentDTO
+	for _, c := range comments {
+		out = append(out, toCommentDTO(c))
 	}
 	return out
 }
@@ -355,13 +367,16 @@ var detailSections = []detailSection{
 
 // printDetail renders an issue for human reading: the header line, then every
 // section, or only those that render a field in selected. A section the caller
-// named prints in full — naming the description is asking for all of it.
+// named prints in full — naming the description is asking for all of it — and so
+// does every section for a reader that is no person at a terminal: a pipe, or a
+// coding agent, which can run its commands in a pseudo-terminal.
 func printDetail(store string, d *tasks.Detail, selected []string) {
 	_, _ = fmt.Fprintf(stdout, "%s  %s\n", issueLink(store, d.ID), d.Title)
+	unattended := !isTerminal(stdout) || agentMarked(getenv)
 	for _, sec := range detailSections {
 		named := slices.ContainsFunc(sec.fields, func(f string) bool { return slices.Contains(selected, f) })
 		if len(selected) == 0 || named {
-			sec.print(d, store, named)
+			sec.print(d, store, named || unattended)
 		}
 	}
 }
@@ -394,10 +409,10 @@ func agentLine(agent, session string) string {
 	return agent + "  session: " + session
 }
 
-// showBodyLimit bounds how much of a body the human renderer prints. Bodies are
+// showBodyLimit bounds how much of a body show prints at a terminal. Bodies are
 // unbounded — an issue may legitimately hold a generated HTML page or a long
 // migration plan — and dumping megabytes into a terminal is not a useful default.
-// JSON output is never truncated: a script or an agent asked for the whole thing.
+// Any other output is never truncated: a script or an agent asked for the whole thing.
 const showBodyLimit = 4096
 
 // printBody renders the issue body, truncated for humans unless full is set. The

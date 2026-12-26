@@ -26,12 +26,14 @@
 //   - List(Filter{IncludeClosed:true}) returns hot+closed.
 //   - Query("status == \"closed\"") triggers closed-scope and returns closed issues.
 //   - Ready() and Labels() are hot-only.
-package tasks
+package tasks_test
 
 import (
 	"testing"
 
+	"github.com/hk9890/task-manager/sdk/tasks"
 	"github.com/hk9890/task-manager/sdk/tasks/internal/query"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
@@ -89,19 +91,19 @@ func TestCompiled_NeedsClosed_ScopeTable(t *testing.T) {
 
 // newScopedMemStore returns a mem-backed store with two open issues and one
 // closed issue (in closed/) plus a deterministic clock.
-func newScopedMemStore(t *testing.T) (*Store, *vfs.Mem, string, string, string) {
+func newScopedMemStore(t *testing.T) (*tasks.Store, *vfs.Mem, string, string, string) {
 	t.Helper()
-	s, m := newMemStore(t)
+	s, m := storetest.New(t).MemFS()
 
-	open1, err := unwrap(s.Create(CreateInput{Title: "open one", Labels: []string{"area:hot"}}))
+	open1, err := unwrap(s.Create(tasks.CreateInput{Title: "open one", Labels: []string{"area:hot"}}))
 	if err != nil {
 		t.Fatalf("Create open1: %v", err)
 	}
-	open2, err := unwrap(s.Create(CreateInput{Title: "open two", Labels: []string{"area:hot"}}))
+	open2, err := unwrap(s.Create(tasks.CreateInput{Title: "open two", Labels: []string{"area:hot"}}))
 	if err != nil {
 		t.Fatalf("Create open2: %v", err)
 	}
-	closed1, err := unwrap(s.Create(CreateInput{Title: "closed one", Labels: []string{"area:cold"}}))
+	closed1, err := unwrap(s.Create(tasks.CreateInput{Title: "closed one", Labels: []string{"area:cold"}}))
 	if err != nil {
 		t.Fatalf("Create closed1: %v", err)
 	}
@@ -121,11 +123,7 @@ func TestAll_HotSetOnly(t *testing.T) {
 		t.Fatalf("All(): %v", err)
 	}
 	if len(all) != 2 {
-		ids := make([]string, len(all))
-		for i, iss := range all {
-			ids[i] = iss.ID
-		}
-		t.Errorf("All() = %v (len %d), want [%s %s] (len 2)", ids, len(all), open1ID, open2ID)
+		t.Errorf("All() = %v (len %d), want [%s %s] (len 2)", issueIDs(all), len(all), open1ID, open2ID)
 	}
 	for _, iss := range all {
 		if iss.ID == closedID {
@@ -196,7 +194,7 @@ func TestAll_NeverDescendsIntoComments(t *testing.T) {
 func TestList_Default_HotOnly(t *testing.T) {
 	s, _, _, _, closedID := newScopedMemStore(t)
 
-	issues, err := s.List(Filter{})
+	issues, err := s.List(tasks.Filter{})
 	if err != nil {
 		t.Fatalf("List(Filter{}): %v", err)
 	}
@@ -215,16 +213,12 @@ func TestList_Default_HotOnly(t *testing.T) {
 func TestList_IncludeClosed_ReturnsHotAndCold(t *testing.T) {
 	s, _, open1ID, open2ID, closedID := newScopedMemStore(t)
 
-	issues, err := s.List(Filter{IncludeClosed: true})
+	issues, err := s.List(tasks.Filter{IncludeClosed: true})
 	if err != nil {
 		t.Fatalf("List(IncludeClosed=true): %v", err)
 	}
 	if len(issues) != 3 {
-		ids := make([]string, len(issues))
-		for i, iss := range issues {
-			ids[i] = iss.ID
-		}
-		t.Errorf("List(IncludeClosed=true) = %v (len %d), want 3 (hot+cold)", ids, len(issues))
+		t.Errorf("List(IncludeClosed=true) = %v (len %d), want 3 (hot+cold)", issueIDs(issues), len(issues))
 	}
 	have := map[string]bool{}
 	for _, iss := range issues {
@@ -245,7 +239,7 @@ func TestQuery_ClosedExpr_IncludesClosed(t *testing.T) {
 
 	// An expression that explicitly asks for closed issues must include the cold
 	// partition; otherwise closed issues are unreachable.
-	issues, err := s.List(Filter{Expr: `status == "closed"`})
+	issues, err := s.List(tasks.Filter{Expr: `status == "closed"`})
 	if err != nil {
 		t.Fatalf("Query(status==closed): %v", err)
 	}
@@ -271,7 +265,7 @@ func TestQuery_ClosedExpr_IncludesClosed(t *testing.T) {
 func TestQuery_EmptyExpr_HotOnly(t *testing.T) {
 	s, _, _, _, closedID := newScopedMemStore(t)
 
-	issues, err := s.List(Filter{Expr: ""})
+	issues, err := s.List(tasks.Filter{Expr: ""})
 	if err != nil {
 		t.Fatalf("Query(\"\"): %v", err)
 	}
@@ -290,7 +284,7 @@ func TestQuery_EmptyExpr_HotOnly(t *testing.T) {
 func TestQuery_NonClosedExpr_HotOnly(t *testing.T) {
 	s, _, _, _, closedID := newScopedMemStore(t)
 
-	issues, err := s.List(Filter{Expr: `status == "open"`})
+	issues, err := s.List(tasks.Filter{Expr: `status == "open"`})
 	if err != nil {
 		t.Fatalf("Query(status==open): %v", err)
 	}
@@ -370,7 +364,7 @@ func TestList_StatusNeq_Closed_HotOnly(t *testing.T) {
 	}
 
 	// List with "status != \"closed\"" must NOT scan cold and must NOT error.
-	issues, err := s.List(Filter{Expr: `status != "closed"`})
+	issues, err := s.List(tasks.Filter{Expr: `status != "closed"`})
 	if err != nil {
 		t.Fatalf(`List(status != "closed") returned error (likely scanned cold/): %v`, err)
 	}

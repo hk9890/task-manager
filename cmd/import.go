@@ -54,19 +54,19 @@ type importEnvelope struct {
 	Parent      string            `json:"parent,omitempty"`
 	BlockedBy   []string          `json:"blocked_by,omitempty"`
 	Related     []string          `json:"related,omitempty"`
-	CreatedAt   string            `json:"created_at,omitempty"`
-	UpdatedAt   string            `json:"updated_at,omitempty"`
-	ClosedAt    string            `json:"closed_at,omitempty"`
+	Created     string            `json:"created,omitempty"`
+	Updated     string            `json:"updated,omitempty"`
+	Closed      string            `json:"closed,omitempty"`
 	CloseReason string            `json:"close_reason,omitempty"`
 	Comments    []commentEnvelope `json:"comments,omitempty"`
 }
 
 type commentEnvelope struct {
-	Author    string `json:"author,omitempty"`
-	Agent     string `json:"agent,omitempty"`
-	Session   string `json:"session,omitempty"`
-	CreatedAt string `json:"created_at,omitempty"`
-	Body      string `json:"body"`
+	Author  string `json:"author,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Session string `json:"session,omitempty"`
+	Created string `json:"created,omitempty"`
+	Body    string `json:"body"`
 }
 
 // importResult is the per-record outcome reported back to the caller, so it can
@@ -99,15 +99,15 @@ func parseImportTime(field, s string) (time.Time, error) {
 }
 
 func (e importEnvelope) toInput() (tasks.ImportInput, error) {
-	created, err := parseImportTime("created_at", e.CreatedAt)
+	created, err := parseImportTime("created", e.Created)
 	if err != nil {
 		return tasks.ImportInput{}, err
 	}
-	updated, err := parseImportTime("updated_at", e.UpdatedAt)
+	updated, err := parseImportTime("updated", e.Updated)
 	if err != nil {
 		return tasks.ImportInput{}, err
 	}
-	closed, err := parseImportTime("closed_at", e.ClosedAt)
+	closed, err := parseImportTime("closed", e.Closed)
 	if err != nil {
 		return tasks.ImportInput{}, err
 	}
@@ -132,7 +132,7 @@ func (e importEnvelope) toInput() (tasks.ImportInput, error) {
 		CloseReason: e.CloseReason,
 	}
 	for i, c := range e.Comments {
-		cCreated, err := parseImportTime(fmt.Sprintf("comments[%d].created_at", i), c.CreatedAt)
+		cCreated, err := parseImportTime(fmt.Sprintf("comments[%d].created", i), c.Created)
 		if err != nil {
 			return tasks.ImportInput{}, err
 		}

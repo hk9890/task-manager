@@ -16,10 +16,12 @@
 
 //go:build integration
 
-package tasks
+package tasks_test
 
 import (
 	"testing"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
 // TestStoreOnRealFS_ReopenRoundTrips verifies that a store re-opened from disk
@@ -33,17 +35,17 @@ import (
 func TestStoreOnRealFS_ReopenRoundTrips(t *testing.T) {
 	dir := t.TempDir()
 
-	if _, err := Init(dir, "tst"); err != nil {
+	if _, err := tasks.Init(dir, "tst"); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
-	s2, err := Open(dir)
+	s2, err := tasks.Open(dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 
 	// Create an issue through the seam-routed store.
-	iss, err := unwrap(s2.Create(CreateInput{Title: "seam test"}))
+	iss, err := unwrap(s2.Create(tasks.CreateInput{Title: "seam test"}))
 	if err != nil {
 		t.Fatalf("Create via seam: %v", err)
 	}
@@ -62,20 +64,20 @@ func TestStoreOnRealFS_ReopenRoundTrips(t *testing.T) {
 // against a real osFS.
 func TestStoreOnRealFS_AllOps(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Init(dir, "tst"); err != nil {
+	if _, err := tasks.Init(dir, "tst"); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
-	s2, err := Open(dir, WithClock(monotonicClock()))
+	s2, err := tasks.Open(dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 
-	a, err := unwrap(s2.Create(CreateInput{Title: "a"}))
+	a, err := unwrap(s2.Create(tasks.CreateInput{Title: "a"}))
 	if err != nil {
 		t.Fatalf("Create a: %v", err)
 	}
-	b, err := unwrap(s2.Create(CreateInput{Title: "b"}))
+	b, err := unwrap(s2.Create(tasks.CreateInput{Title: "b"}))
 	if err != nil {
 		t.Fatalf("Create b: %v", err)
 	}

@@ -124,13 +124,12 @@ func TestIssuesEqualIgnoringUpdated_ComparesFieldsNotTimestamps(t *testing.T) {
 // L2: a redundant Update (fields set to their current values) writes nothing and
 // does not advance Updated — the engine-level no-op (HOOK-SPEC §2.1).
 func TestUpdate_NoOpWritesNothing(t *testing.T) {
-	s, _ := newMemStore(t)
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	s, _ := newMemStore(t, WithClock(func() time.Time { return now }))
 	iss := mustCreate(t, s, CreateInput{Title: "orig", Description: "body"})
 
 	// Advance the clock so a write, if it happened, would visibly bump Updated.
-	// This test is inside package tasks, so it sets the field directly; an
-	// external caller injects a clock with tasks.WithClock at construction.
-	s.now = func() time.Time { return iss.Updated.Add(time.Hour) }
+	now = now.Add(time.Hour)
 
 	sameTitle := "orig"
 	out, err := unwrap(s.Update(iss.ID, UpdateInput{Title: &sameTitle}))

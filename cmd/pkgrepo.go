@@ -30,6 +30,9 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,7 +40,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -140,7 +145,7 @@ func addPackageRepo(url, as string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(dir), err)
 	}
-	if err := runGit("", "clone", "--quiet", url, dir); err != nil {
+	if err := clonePackageRepo(gitTimeout, url, dir); err != nil {
 		return err
 	}
 
@@ -160,12 +165,34 @@ func addPackageRepo(url, as string) error {
 	}
 	_, _ = fmt.Fprintf(stdout, "Installed package repository %s at %s\n", name, dir)
 	if len(out.Packages) == 0 {
-		_, _ = fmt.Fprintf(stdout, "warning: it provides no packages — no top-level directory holds a %s\n", tasks.PackageManifestName)
+		printNotes(nil, []string{fmt.Sprintf("%s provides no packages — no top-level directory holds a %s", name, tasks.PackageManifestName)})
 		return nil
 	}
 	_, _ = fmt.Fprintf(stdout, "It provides: %s\n", strings.Join(out.Packages, ", "))
-	_, _ = fmt.Fprintf(stdout, "next: taskmgr package add %s --global\n", out.Packages[0])
+	_, _ = fmt.Fprintf(stderr, "next: taskmgr package add %s --global\n", out.Packages[0])
 	return nil
+}
+
+// clonePackageRepo clones url into dir, which must not exist. git removes the
+// directory of a clone that fails; one that ran out of time may have been killed
+// before it could, and what it leaves would block the next `package repo add`.
+func clonePackageRepo(timeout time.Duration, url, dir string) error {
+	err := runGit(timeout, "", "clone", "--quiet", url, dir)
+	if errors.Is(err, errGitTimedOut) {
+		return errors.Join(err, os.RemoveAll(dir))
+	}
+	return err
+}
+
+// pullPackageRepo runs the two steps of `git pull --ff-only` one by one. git ends
+// no process it started, so a `git pull` that ran out of time would leave its
+// fetch running, and that fetch breaks the next update. The fetch prunes, so that
+// the merge fails, as a pull does, when the remote no longer has the branch.
+func pullPackageRepo(timeout time.Duration, dir string) error {
+	if err := runGit(timeout, dir, "fetch", "--quiet", "--prune"); err != nil {
+		return err
+	}
+	return runGit(timeout, dir, "merge", "--quiet", "--ff-only", "@{upstream}")
 }
 
 var packageRepoListCmd = &cobra.Command{
@@ -284,7 +311,7 @@ func updatePackageRepos(name string) error {
 	var first error
 	out := make([]repoAddedDTO, 0, len(repos))
 	for _, r := range repos {
-		if err := runGit(r.Path, "pull", "--quiet", "--ff-only"); err != nil {
+		if err := pullPackageRepo(gitTimeout, r.Path); err != nil {
 			if first == nil {
 				first = err
 			}
@@ -355,7 +382,7 @@ what to reinstall rather than silently ungating a store.`,
 		}
 		_, _ = fmt.Fprintf(stdout, "Removed package repository %s from %s\n", name, dir)
 		for _, ref := range orphanedRefs {
-			_, _ = fmt.Fprintf(stdout, "warning: the per-user config still uses %s; remove it with 'taskmgr package rm %s --global'\n", refLabel(ref), removeArgs(ref))
+			printNotes(nil, []string{fmt.Sprintf("the per-user config still uses %s; remove it with 'taskmgr package rm %s --global'", refLabel(ref), removeArgs(ref))})
 		}
 		return nil
 	},
@@ -404,7 +431,7 @@ func repoNameFromURL(url string) (string, error) {
 // repoURL reports the clone's origin, best effort: a listing is worth printing
 // for a directory git cannot describe.
 func repoURL(dir string) string {
-	out, err := gitCommand(dir, "remote", "get-url", "origin").Output()
+	out, err := gitCommand(context.Background(), dir, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return ""
 	}
@@ -412,7 +439,8 @@ func repoURL(dir string) string {
 }
 
 // loginRe matches the user and password of a URL with a scheme, up to the last @
-// before the path.
+// before the path. It is the twin of userinfoRe in sdk/tasks/publish.go:
+// sdk/tasks/testdata/url_credentials.json holds the cases both must pass.
 var loginRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]+@`)
 
 // withoutLogin removes the user and password from every URL in s: a token must
@@ -463,8 +491,8 @@ var gitRepoEnv = []string{
 // fails with its own message instead. A program that the user names in
 // GIT_ASKPASS still runs: it can answer on its own. ssh can still ask at a
 // terminal, because only the user's ssh command could stop it.
-func gitCommand(dir string, args ...string) *exec.Cmd {
-	cmd := exec.Command("git", args...)
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = slices.DeleteFunc(environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
@@ -478,18 +506,50 @@ func gitCommand(dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// runGit runs one git command, in dir when it is not empty.
+// gitTimeout ends a clone, a fetch or a merge that has not finished, so that an
+// agent does not wait on a dead remote without end. It is the limit the SDK gives
+// the push of a publish (publishPushTimeout in sdk/tasks/publish.go).
+const gitTimeout = 10 * time.Minute
+
+// gitKillGrace is how long git gets to clean up after it was told to end, and how
+// long a process that outlives git can hold its output open.
+const gitKillGrace = 2 * time.Second
+
+// errGitTimedOut is a git command that ran out of time.
+var errGitTimedOut = errors.New("timed out")
+
+// runGit runs one git command, in dir when it is not empty, and ends it after
+// timeout.
 //
 // git's own stderr is what a caller needs to see — an unreachable host, a
 // missing key, a diverged branch are all its message to give — so it is carried
 // into the error rather than replaced with a summary of it.
-func runGit(dir string, args ...string) error {
+func runGit(timeout time.Duration, dir string, args ...string) error {
 	if _, err := exec.LookPath("git"); err != nil {
 		return fmt.Errorf("git is not on PATH: installing a package repository clones it, so git must be available")
 	}
-	out, err := gitCommand(dir, args...).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := gitCommand(ctx, dir, args...)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = gitKillGrace
+	err := cmd.Run()
+	// git succeeded, and a process it left behind, such as a credential cache,
+	// holds its output open.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	if err != nil {
-		msg, command := withoutLogin(strings.TrimSpace(string(out))), withoutLogin(strings.Join(args, " "))
+		msg, command := withoutLogin(strings.TrimSpace(out.String())), withoutLogin(strings.Join(args, " "))
+		if ctx.Err() != nil {
+			err = fmt.Errorf("git %s %w after %s", args[0], errGitTimedOut, timeout)
+			if msg == "" {
+				return err
+			}
+			return fmt.Errorf("%w: %s", err, msg)
+		}
 		if msg == "" {
 			return fmt.Errorf("git %s: %w", command, err)
 		}

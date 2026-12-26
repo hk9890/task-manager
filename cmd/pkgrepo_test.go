@@ -23,49 +23,16 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
-
-// originRepo builds a git repository whose top-level directories are packages,
-// and returns a URL for it. Each package gets one pre-create hook.
-func originRepo(t *testing.T, packages ...string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for _, name := range packages {
-		writeCmdPackageAt(t, filepath.Join(dir, name), `hooks:
-  - id: gate
-    event: pre-create
-    run: ["/bin/true"]
-`)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("packages\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(t, dir, "init", "--quiet", "-b", "main")
-	git(t, dir, "add", "-A")
-	git(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "--quiet", "-m", "packages")
-	return dir
-}
-
-// git runs git in dir, fails the test on a non-zero exit, and returns the
-// trimmed output.
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 // The whole flow, in the order a user meets it: install a repository, see what
 // it provides, use one of its packages, and find that package gating the store.
@@ -79,8 +46,11 @@ func TestPackageRepoAdd_ClonesAndItsPackagesBecomeUsable(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("repo add: exit %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "task-writing") {
-		t.Errorf("stdout = %q, want it to name the package the repository provides", out)
+	if !strings.Contains(out, "It provides: task-writing") || strings.Contains(out, "next:") {
+		t.Errorf("stdout = %q, want the result alone, with the package the repository provides", out)
+	}
+	if want := "next: taskmgr package add task-writing --global\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 
 	// The name is the URL's last segment, and the clone is the install.
@@ -98,6 +68,14 @@ func TestPackageRepoAdd_ClonesAndItsPackagesBecomeUsable(t *testing.T) {
 	}
 	if !strings.Contains(out, "pkg:task-writing:gate") {
 		t.Errorf("hook list = %q, want the installed package gating the store", out)
+	}
+}
+
+func TestPackageRepoAdd_NoPackageInIt_WarnsOnStderr(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	out, errOut, code := run(t, "package", "repo", "add", originRepo(t), "--as", "empty")
+	if code != 0 || !strings.HasPrefix(errOut, "warning: empty provides no packages") || strings.Contains(out, "warning") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the warning on stderr alone", code, out, errOut)
 	}
 }
 
@@ -382,6 +360,101 @@ func TestPackageRepo_LoginInTheURL_IsNeverPrinted(t *testing.T) {
 	}
 }
 
+// The SDK has a redactor of its own, redactUserinfo, which a test there runs over
+// the same cases.
+func TestWithoutLogin_SharedCases_KeepNoCredential(t *testing.T) {
+	data, err := os.ReadFile("../sdk/tasks/testdata/url_credentials.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ In, Want string }
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("the file holds no case: the test checked nothing")
+	}
+	for _, tc := range cases {
+		if got := withoutLogin(tc.In); got != tc.Want {
+			t.Errorf("withoutLogin(%q) = %q, want %q", tc.In, got, tc.Want)
+		}
+	}
+}
+
+// fakeGit puts a shell script in the place of git.
+func fakeGit(t *testing.T, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestClonePackageRepo_OutOfTime_NamesTheLimitAndLeavesNoDirectory(t *testing.T) {
+	fakeGit(t, `mkdir -p "$4/.git"; echo "connecting to $3" >&2; exec sleep 60`)
+	dir := filepath.Join(t.TempDir(), "pkgs")
+	const timeout = 500 * time.Millisecond
+
+	err := clonePackageRepo(timeout, "https://user:s3cret@host/pkgs.git", dir)
+	if want := "git clone timed out after 500ms: connecting to https://host/pkgs.git"; err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the clone left %s: %v", dir, err)
+	}
+}
+
+func TestPackageRepoUpdate_TheRemoteLostTheBranch_IsAnError(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	origin := originRepo(t, "gate-a")
+	if _, errOut, code := run(t, "package", "repo", "add", origin, "--as", "pkgs"); code != 0 {
+		t.Fatalf("repo add: %s", errOut)
+	}
+	git(t, origin, "branch", "-m", "main", "other")
+
+	if out, _, code := run(t, "package", "repo", "update"); code != 1 {
+		t.Errorf("repo update exited %d with %q, want 1: the clone can no longer follow its branch", code, out)
+	}
+}
+
+func TestPullPackageRepo_OutOfTime_NamesTheFetchAndMergesNothing(t *testing.T) {
+	merged := filepath.Join(t.TempDir(), "merged")
+	fakeGit(t, `[ "$1" = merge ] && touch '`+merged+`'; exec sleep 60`)
+	err := pullPackageRepo(100*time.Millisecond, t.TempDir())
+	if want := "git fetch timed out after 100ms"; !errors.Is(err, errGitTimedOut) || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(merged); !os.IsNotExist(err) {
+		t.Errorf("a merge ran after the fetch timed out: %v", err)
+	}
+}
+
+// A credential cache that git starts outlives it and holds its output open.
+func TestPullPackageRepo_GitLeavesAProcessBehind_SucceedsWithoutWaitingForIt(t *testing.T) {
+	fakeGit(t, `[ "$1" = fetch ] && sleep 30 & exit 0`)
+	start := time.Now()
+	if err := pullPackageRepo(time.Minute, t.TempDir()); err != nil {
+		t.Errorf("error = %v, want the pull to succeed", err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the pull took %v: it waited for the process git left behind", took)
+	}
+}
+
+func TestClonePackageRepo_GitFails_IsNoTimeoutAndDeletesNothing(t *testing.T) {
+	fakeGit(t, "exit 128")
+	dir := t.TempDir()
+
+	err := clonePackageRepo(time.Minute, "https://host/pkgs.git", dir)
+	if err == nil || errors.Is(err, errGitTimedOut) {
+		t.Errorf("error = %v, want git's own failure", err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("a directory another command made is gone: %v", err)
+	}
+}
+
 func TestPackageRepoUpdate_AnUninstalledNameIsAnError(t *testing.T) {
 	t.Setenv("TASKMGR_HOME", t.TempDir())
 	_, errOut, code := run(t, "package", "repo", "update", "nope")
@@ -412,8 +485,8 @@ func TestPackageRepoRm_RemovesTheCloneAndWarnsAboutUsedPackages(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("repo rm: exit %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "task-writing") {
-		t.Errorf("stdout = %q, want it to warn that the config still uses the package", out)
+	if !strings.HasPrefix(errOut, "warning: the per-user config still uses task-writing") || strings.Contains(out, "warning") {
+		t.Errorf("stdout %q, stderr %q; want the warning on stderr alone", out, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(home, "packages", filepath.Base(origin))); !os.IsNotExist(err) {
 		t.Errorf("the clone must be gone, got %v", err)
@@ -625,13 +698,13 @@ func TestPackageRepoRm_APathEntryIntoTheRepository_NamesTheRemedyThatRemovesIt(t
 		t.Fatalf("setup: package add --path: %s", errOut)
 	}
 
-	out, errOut, code := run(t, "package", "repo", "rm", "first")
+	_, errOut, code := run(t, "package", "repo", "rm", "first")
 	if code != 0 {
 		t.Fatalf("repo rm: exit %d, stderr %q", code, errOut)
 	}
 	want := "remove it with 'taskmgr package rm --path packages/first/task-writing --global'"
-	if !strings.Contains(out, want) {
-		t.Fatalf("stdout = %q, want %q", out, want)
+	if !strings.Contains(errOut, want) {
+		t.Fatalf("stderr = %q, want %q", errOut, want)
 	}
 	if _, errOut, code := run(t, "package", "rm", "--path", "packages/first/task-writing", "--global"); code != 0 {
 		t.Errorf("the printed remedy: exit %d, stderr %q", code, errOut)
@@ -661,19 +734,19 @@ func TestPackageRepoRm_TwoEntriesForOnePackage_WarnForEachAndNameThePackageOnce(
 				}
 				return
 			}
-			out, errOut, code := run(t, "package", "repo", "rm", "first")
+			_, errOut, code := run(t, "package", "repo", "rm", "first")
 			if code != 0 {
 				t.Fatalf("repo rm: exit %d, stderr %q", code, errOut)
 			}
-			if got := strings.Count(out, "warning:"); got != 2 {
-				t.Errorf("stdout = %q, want two warnings, got %d", out, got)
+			if got := strings.Count(errOut, "warning:"); got != 2 {
+				t.Errorf("stderr = %q, want two warnings, got %d", errOut, got)
 			}
 			for _, want := range []string{
 				"still uses task-writing; remove it with 'taskmgr package rm task-writing --global'",
 				"still uses path packages/first/task-writing; remove it with 'taskmgr package rm --path packages/first/task-writing --global'",
 			} {
-				if !strings.Contains(out, want) {
-					t.Errorf("stdout = %q, want %q", out, want)
+				if !strings.Contains(errOut, want) {
+					t.Errorf("stderr = %q, want %q", errOut, want)
 				}
 			}
 		})

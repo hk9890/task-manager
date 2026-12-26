@@ -28,9 +28,9 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
-// TestL3_CheckRefs_ClosedParentAccepted verifies on a real disk that Create
+// TestCheckRefs_ClosedParentAfterReload_IsAccepted verifies on a real disk that Create
 // with a parent in closed/ succeeds (checkRefsWith falls through to closed/).
-func TestL3_CheckRefs_ClosedParentAccepted(t *testing.T) {
+func TestCheckRefs_ClosedParentAfterReload_IsAccepted(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -60,9 +60,9 @@ func TestL3_CheckRefs_ClosedParentAccepted(t *testing.T) {
 	}
 }
 
-// TestL3_CheckRefs_ClosedBlockerAccepted verifies on a real disk that Create
+// TestCheckRefs_ClosedBlockerAfterReload_IsAccepted verifies on a real disk that Create
 // with a blocker in closed/ succeeds.
-func TestL3_CheckRefs_ClosedBlockerAccepted(t *testing.T) {
+func TestCheckRefs_ClosedBlockerAfterReload_IsAccepted(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -91,9 +91,9 @@ func TestL3_CheckRefs_ClosedBlockerAccepted(t *testing.T) {
 	}
 }
 
-// TestL3_Ready_ClosedBlockerCountsAsResolved verifies on a real disk that
+// TestReady_ClosedBlockerAfterReload_CountsAsResolved verifies on a real disk that
 // Ready() treats a blocker in closed/ as resolved.
-func TestL3_Ready_ClosedBlockerCountsAsResolved(t *testing.T) {
+func TestReady_ClosedBlockerAfterReload_CountsAsResolved(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -129,17 +129,13 @@ func TestL3_Ready_ClosedBlockerCountsAsResolved(t *testing.T) {
 		}
 	}
 	if !found {
-		ids := make([]string, len(ready))
-		for i, r := range ready {
-			ids[i] = r.ID
-		}
-		t.Errorf("dep must be ready when its only blocker is in closed/, ready=%v", ids)
+		t.Errorf("dep must be ready when its only blocker is in closed/, ready=%v", issueIDs(ready))
 	}
 }
 
-// TestL3_Detail_ResolvesClosedParentRef verifies on a real disk that Detail
+// TestDetail_ClosedParentAfterReload_IsResolved verifies on a real disk that Detail
 // populates ParentRef from the closed/ partition.
-func TestL3_Detail_ResolvesClosedParentRef(t *testing.T) {
+func TestDetail_ClosedParentAfterReload_IsResolved(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -178,10 +174,10 @@ func TestL3_Detail_ResolvesClosedParentRef(t *testing.T) {
 	}
 }
 
-// TestL3_Storetest_ClosedBlockerRefResolution verifies via the storetest builder
+// TestStoretest_ClosedBlockerRefResolution verifies via the storetest builder
 // (TempDir backend) that an issue with a closed blocker validates OK and is
 // ready after the blocker is closed.
-func TestL3_Storetest_ClosedBlockerRefResolution(t *testing.T) {
+func TestStoretest_ClosedBlockerRefResolution(t *testing.T) {
 	// tst-0001: closed (blocker)
 	// tst-0002: open, blocked_by tst-0001 (closed → resolved)
 	store := storetest.New(t).
@@ -201,17 +197,13 @@ func TestL3_Storetest_ClosedBlockerRefResolution(t *testing.T) {
 		}
 	}
 	if !found {
-		ids := make([]string, len(ready))
-		for i, r := range ready {
-			ids[i] = r.ID
-		}
-		t.Errorf("tst-0002 must be ready (its only blocker tst-0001 is closed), ready=%v", ids)
+		t.Errorf("tst-0002 must be ready (its only blocker tst-0001 is closed), ready=%v", issueIDs(ready))
 	}
 }
 
-// TestL3_Storetest_ClosedBlockerRefResolution_Mem verifies the same behaviour
+// TestStoretest_ClosedBlockerRefResolution_Mem verifies the same behaviour
 // on the Mem backend (cross-backend consistency).
-func TestL3_Storetest_ClosedBlockerRefResolution_Mem(t *testing.T) {
+func TestStoretest_ClosedBlockerRefResolution_Mem(t *testing.T) {
 	store := storetest.New(t).
 		Closed("tst-0001").
 		Issue("tst-0002", storetest.Open, storetest.BlockedBy("tst-0001")).
@@ -229,10 +221,6 @@ func TestL3_Storetest_ClosedBlockerRefResolution_Mem(t *testing.T) {
 		}
 	}
 	if !found {
-		ids := make([]string, len(ready))
-		for i, r := range ready {
-			ids[i] = r.ID
-		}
-		t.Errorf("tst-0002 must be ready (its only blocker tst-0001 is closed), ready=%v", ids)
+		t.Errorf("tst-0002 must be ready (its only blocker tst-0001 is closed), ready=%v", issueIDs(ready))
 	}
 }

@@ -22,7 +22,6 @@ import (
 	"testing"
 
 	"github.com/hk9890/task-manager/sdk/tasks/internal/exec"
-	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
 // L2: the public mutation methods, gated by hooks end-to-end (HOOK-SPEC §4/§6.2).
@@ -246,10 +245,7 @@ func TestUpdate_NoOpFiresNoHooks(t *testing.T) {
 }
 
 func TestConfigError_FailsMutationsClosed(t *testing.T) {
-	s, err := InitWithVFS("/", "x", vfs.NewMem())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := newMemStore(t)
 	storePackage(t, s, "bad", []Hook{{ID: "g", Event: "bogus-event", Run: []string{"x"}}}) // malformed
 
 	if _, err := s.Create(CreateInput{Title: "x"}); err == nil {

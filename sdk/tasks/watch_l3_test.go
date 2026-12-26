@@ -29,7 +29,7 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
-func TestL3_Watch_WriteThroughAnotherHandle_Signals(t *testing.T) {
+func TestWatch_WriteThroughAnotherHandle_Signals(t *testing.T) {
 	s := storetest.New(t).TempDir(t)
 	signals := watchStore(t, s)
 	other, err := tasks.Open(s.Root())
@@ -45,7 +45,7 @@ func TestL3_Watch_WriteThroughAnotherHandle_Signals(t *testing.T) {
 	wantNoSignal(t, signals)
 }
 
-func TestL3_Watch_FileWrittenOutsideTheEngine_Signals(t *testing.T) {
+func TestWatch_FileWrittenOutsideTheEngine_Signals(t *testing.T) {
 	s := storetest.New(t).TempDir(t)
 	signals := watchStore(t, s)
 
@@ -59,7 +59,7 @@ func TestL3_Watch_FileWrittenOutsideTheEngine_Signals(t *testing.T) {
 // The comments directory does not exist until the first comment. The second
 // comment appends to a file inside it, which only a watch on that directory
 // reports.
-func TestL3_Watch_SubdirectoryCreatedAfterWatch_IsWatched(t *testing.T) {
+func TestWatch_SubdirectoryCreatedAfterWatch_IsWatched(t *testing.T) {
 	s := storetest.New(t).Issue("tst-0001").TempDir(t)
 	if _, err := os.Stat(filepath.Join(s.Dir(), "comments")); !os.IsNotExist(err) {
 		t.Fatalf("comments directory: Stat error = %v, want it absent before the first comment", err)
@@ -80,7 +80,7 @@ func TestL3_Watch_SubdirectoryCreatedAfterWatch_IsWatched(t *testing.T) {
 
 // A write that changes nothing still takes the lock, and the first one creates
 // the lock file.
-func TestL3_Watch_NoOpWrite_GivesNoSignal(t *testing.T) {
+func TestWatch_NoOpWrite_GivesNoSignal(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("TASKMGR_HOME", t.TempDir())
 	raw := storetest.NewRawFixture(t, root)
@@ -104,7 +104,7 @@ func TestL3_Watch_NoOpWrite_GivesNoSignal(t *testing.T) {
 	wantNoSignal(t, signals)
 }
 
-func TestL3_Watch_StoreDirectoryRenamed_ClosesChannel(t *testing.T) {
+func TestWatch_StoreDirectoryRenamed_ClosesChannel(t *testing.T) {
 	s := storetest.New(t).TempDir(t)
 	signals := watchStore(t, s)
 
@@ -115,7 +115,7 @@ func TestL3_Watch_StoreDirectoryRenamed_ClosesChannel(t *testing.T) {
 	wantClosed(t, signals)
 }
 
-func TestL3_Watch_StoreDirectoryRemoved_ClosesChannel(t *testing.T) {
+func TestWatch_StoreDirectoryRemoved_ClosesChannel(t *testing.T) {
 	s := storetest.New(t).TempDir(t)
 	signals := watchStore(t, s)
 

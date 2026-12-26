@@ -26,36 +26,6 @@ import (
 	"testing"
 )
 
-// writeCmdPackage writes a package directory under dir and returns its path.
-// hooksYAML is the manifest body below `version: 1`.
-func writeCmdPackage(t *testing.T, dir, name, hooksYAML string) string {
-	t.Helper()
-	return writeCmdPackageAt(t, filepath.Join(dir, "packages", name), hooksYAML)
-}
-
-// writeCmdHomePackage writes a package into an installed repository under a
-// taskmgr home — <home>/packages/<repo>/<name>, which is where a `name:` entry
-// resolves (HOOK-SPEC §3.5).
-func writeCmdHomePackage(t *testing.T, home, repo, name, hooksYAML string) string {
-	t.Helper()
-	return writeCmdPackageAt(t, filepath.Join(home, "packages", repo, name), hooksYAML)
-}
-
-func writeCmdPackageAt(t *testing.T, pkg, hooksYAML string) string {
-	t.Helper()
-	if err := os.MkdirAll(pkg, 0o755); err != nil {
-		t.Fatalf("mkdir package: %v", err)
-	}
-	body := "version: 1\n" + hooksYAML
-	if err := os.WriteFile(filepath.Join(pkg, "taskmgr-package.yaml"), []byte(body), 0o644); err != nil {
-		t.Fatalf("write manifest: %v", err)
-	}
-	return pkg
-}
-
-// storeDataDir is the directory a store's own config.yaml and packages live in.
-func storeDataDir(root string) string { return filepath.Join(root, ".tasks") }
-
 func TestPackageAdd_ByNameAndList(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("TASKMGR_HOME", home)
@@ -128,12 +98,12 @@ func TestPackageAdd_MissingPackageIsWarnedAndListedMissing(t *testing.T) {
 		t.Fatal("setup: package add installed")
 	}
 
-	out, _, code := run(t, "--dir", root, "package", "add", "not-installed")
+	out, errOut, code := run(t, "--dir", root, "package", "add", "not-installed")
 	if code != 0 {
 		t.Fatalf("package add: exit %d", code)
 	}
-	if !strings.Contains(out, "missing") {
-		t.Errorf("stdout = %q, want a warning that the package is missing", out)
+	if !strings.HasPrefix(errOut, "warning: not-installed is missing") || strings.Contains(out, "warning") {
+		t.Errorf("stdout %q, stderr %q; want the warning on stderr alone", out, errOut)
 	}
 
 	out, _, _ = run(t, "--dir", root, "package", "list")
@@ -257,12 +227,12 @@ func TestPackageList_MarksAShadowedEntry(t *testing.T) {
 	// The store names the same package. `package add` sees the entry that
 	// already provides it and says so, rather than reporting it at the next
 	// unrelated mutation.
-	addOut, _, code := run(t, "--dir", root, "package", "add", "shared")
+	_, addErr, code := run(t, "--dir", root, "package", "add", "shared")
 	if code != 0 {
 		t.Fatal("setup: package add")
 	}
-	if !strings.Contains(addOut, "contributes no hooks") {
-		t.Errorf("package add = %q, want it to warn that the entry is shadowed", addOut)
+	if !strings.HasPrefix(addErr, "warning: shared contributes no hooks") {
+		t.Errorf("package add wrote %q to stderr, want it to warn that the entry is shadowed", addErr)
 	}
 
 	out, _, _ := run(t, "--dir", root, "package", "list")

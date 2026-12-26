@@ -61,9 +61,9 @@ type cliImportResult struct {
 func TestL4_Import_SingleClosedWithComment(t *testing.T) {
 	root := initStore(t, "imp")
 	env := `{"source_id":"ext-1","title":"old closed task","type":"bug","priority":1,
-	  "status":"closed","created_at":"2025-01-02T10:00:00Z","updated_at":"2025-03-01T09:00:00Z",
-	  "closed_at":"2025-03-01T09:00:00Z","close_reason":"fixed","labels":["ext:ext-1"],
-	  "comments":[{"author":"alice","created_at":"2025-02-01T12:00:00Z","body":"a note"}]}`
+	  "status":"closed","created":"2025-01-02T10:00:00Z","updated":"2025-03-01T09:00:00Z",
+	  "closed":"2025-03-01T09:00:00Z","close_reason":"fixed","labels":["ext:ext-1"],
+	  "comments":[{"author":"alice","created":"2025-02-01T12:00:00Z","body":"a note"}]}`
 
 	stdout, stderr, code := taskmgrStdin(t, root, env, "import", "--json")
 	if code != 0 {
@@ -98,8 +98,8 @@ func TestL4_Import_BatchWithEdges(t *testing.T) {
 	root := initStore(t, "imp")
 	// Dependency order: epic first (with a known ID), then a child referencing it.
 	ndjson := strings.Join([]string{
-		`{"source_id":"ext-epic","id":"imp-epic1","title":"epic","type":"epic","status":"open","created_at":"2025-01-01T00:00:00Z"}`,
-		`{"source_id":"ext-child","title":"child","parent":"imp-epic1","blocked_by":["imp-epic1"],"status":"in_progress","created_at":"2025-01-05T00:00:00Z"}`,
+		`{"source_id":"ext-epic","id":"imp-epic1","title":"epic","type":"epic","status":"open","created":"2025-01-01T00:00:00Z"}`,
+		`{"source_id":"ext-child","title":"child","parent":"imp-epic1","blocked_by":["imp-epic1"],"status":"in_progress","created":"2025-01-05T00:00:00Z"}`,
 	}, "\n")
 
 	stdout, stderr, code := taskmgrStdin(t, root, ndjson, "import", "--batch", "--json")

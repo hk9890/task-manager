@@ -30,11 +30,11 @@ import (
 
 // storeEntryDTO is the JSON shape of one `store list` entry (CLI-SPEC §6).
 type storeEntryDTO struct {
-	Path      string `json:"path"`
-	Store     string `json:"store"`
-	StorePath string `json:"store_path"`
-	Health    string `json:"health"`
-	Detail    string `json:"detail,omitempty"`
+	ProjectPath string `json:"project_path"`
+	Store       string `json:"store"`
+	StorePath   string `json:"store_path"`
+	Health      string `json:"health"`
+	Detail      string `json:"detail,omitempty"`
 }
 
 // storeMoveDTO is the JSON shape of `store move` (CLI-SPEC §6).
@@ -62,7 +62,7 @@ var storeListCmd = &cobra.Command{
 		if flagJSON {
 			out := make([]storeEntryDTO, 0, len(entries))
 			for _, e := range entries {
-				out = append(out, storeEntryDTO{Path: e.Path, Store: e.Store, StorePath: e.StorePath, Health: e.Health.String(), Detail: e.Detail})
+				out = append(out, storeEntryDTO{ProjectPath: e.Path, Store: e.Store, StorePath: e.StorePath, Health: e.Health.String(), Detail: e.Detail})
 			}
 			return printJSON(out)
 		}
@@ -227,7 +227,7 @@ func runStoreMoveRelink(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	project, err := tasks.RelinkCentral(storeMoveFlags.to, dir)
+	project, err := tasks.RelinkCentral(dir, storeMoveFlags.to)
 	if err != nil {
 		return err
 	}

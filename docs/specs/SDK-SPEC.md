@@ -25,7 +25,7 @@ func Init(root, prefix string, opts ...Option) (*Store, error)   // create a loc
 func InitCentral(projectPath, name, prefix string, opts ...Option) (*Store, error) // create + register
 func MoveToCentral(projectPath, name string, opts ...Option) (*Store, error) // promote a local store
 func RenameCentral(oldName, newName string) (string, error)      // rename folder + entry
-func RelinkCentral(name, projectPath string) (string, error)     // re-point an entry at a moved project
+func RelinkCentral(projectPath, name string) (string, error)     // re-point an entry at a moved project
 func Stores() ([]StoreEntry, error)                              // enumerate the central registry
 func InitPublish(remote string, opts ...Option) (PublishInfo, error) // make <central_root>/stores a work tree publishing to remote
 func Publish(opts ...Option) (PublishResult, error)               // commit the central stores and push machine/<id>
@@ -1117,7 +1117,12 @@ func (s *Store) RemoveRelated(a, b string) error           // severs both sides
   works in dependency order and translates foreign IDs to taskmgr IDs. It writes the
   comment sidecar with the supplied provenance and timestamps. Because validation is
   up-front, a rejected record (e.g. a control character in a comment body) leaves
-  **nothing** behind. By default `Import` runs with hooks **omitted**
+  **nothing** behind. A write that fails, the comment log included, removes the files
+  the import created and reports any it could not remove: the same record can be
+  imported again, no post-hook runs, and a comment sidecar that was there before keeps
+  its content. As for `CreateBatch`, this covers a failure, not a crash: a process
+  killed before the comment log lands leaves the issue without its comments. By
+  default `Import` runs with hooks **omitted**
   ([decision 0010](../decisions/0010-a-gate-has-no-bypass.md)) — bulk loading should
   not fire a gate per issue; set `ImportInput.RunHooks` to gate/notify each imported
   transition like an ordinary write.
@@ -1147,9 +1152,13 @@ func (s *Store) RemoveRelated(a, b string) error           // severs both sides
   `closed/`. `Reopen` always lands on
   `open`; to reopen directly into another active status use `Update` with that
   `Status`. On an already-active issue `Reopen` is a no-op, returning it unchanged.
-  `Reopen` runs no reference check, so it can make live a cycle that runs through the
-  closed issue (storage §9); `Update` with a non-closed `Status` runs the check and
-  refuses it.
+  `Reopen` refuses to make live a `blocked_by` cycle that runs through the closed issue
+  and another one (storage §9): a `*ValidationError` on `blocked_by` that names the
+  cycle. It accepts every other stored fault, such as a dangling reference, a parent
+  cycle or a self-edge, which `Update` with a non-closed `Status` refuses: a closed
+  issue takes no edit, so only a reopen lets a caller repair it. To find the cycle,
+  `Reopen` reads the open issues that the issue's blockers lead to, and fails when it
+  cannot read one of them.
 - **`AddRelated` / `RemoveRelated`** manage the non-blocking `related` link, the
   peer to `AddDep`/`RemoveDep` for `blocked_by`. The relationship is **symmetric**:
   `AddRelated(a, b)` stores the edge on `a` (idempotent; rejects a self-link and a
@@ -1394,7 +1403,8 @@ the offending field is refused as usual; a write that only removes entries from 
 holds a duplicate or a non-ID value. Without the rule, an invalid field that no input
 struct exposes would freeze its issue: it could never be closed or re-linked.
 
-The rule covers dangling references and cycles too. An `Update` that leaves `Parent`
+The rule covers dangling references and cycles too, except that a reopen counts as the
+write that introduces a cycle ([§4](#write-validated-under-the-lock)). An `Update` that leaves `Parent`
 alone passes on a stored parent cycle or a dangling parent, and an `Update` that sets
 `Parent` to another value or to `""` repairs it. `RemoveDep` and `RemoveRelated` repair
 a stored `blocked_by` or `related` edge the same way; `AddDep` and `AddRelated` are

@@ -85,7 +85,7 @@ func TestRelinkCentral_RefusesADuplicateAcrossASymlink(t *testing.T) {
 	}
 
 	// Relinking b onto the same project must be refused.
-	_, err = relinkCentralWith("b", link, fs, e)
+	_, err = relinkCentralWith(link, "b", fs, e)
 	if err == nil {
 		t.Fatal("relink created a second entry for a project that already has one")
 	}

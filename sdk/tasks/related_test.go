@@ -14,15 +14,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package tasks
+package tasks_test
 
 import (
 	"errors"
 	"testing"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
 // hasRef reports whether refs contains an issue with the given id.
-func hasRef(refs []Ref, id string) bool {
+func hasRef(refs []tasks.Ref, id string) bool {
 	for _, r := range refs {
 		if r.ID == id {
 			return true
@@ -31,7 +34,7 @@ func hasRef(refs []Ref, id string) bool {
 	return false
 }
 
-func relDetail(t *testing.T, s *Store, id string) *Detail {
+func relDetail(t *testing.T, s *tasks.Store, id string) *tasks.Detail {
 	t.Helper()
 	d, err := s.Detail(id)
 	if err != nil {
@@ -41,9 +44,9 @@ func relDetail(t *testing.T, s *Store, id string) *Detail {
 }
 
 func TestAddRelated_IsSymmetricInView(t *testing.T) {
-	s, _ := newMemStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	b := mustCreate(t, s, CreateInput{Title: "b"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	b := create(t, s, tasks.CreateInput{Title: "b"})
 
 	if err := s.AddRelated(a.ID, b.ID); err != nil {
 		t.Fatalf("AddRelated: %v", err)
@@ -59,9 +62,9 @@ func TestAddRelated_IsSymmetricInView(t *testing.T) {
 }
 
 func TestAddRelated_NoDuplicateWhenStoredBothWays(t *testing.T) {
-	s, _ := newMemStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	b := mustCreate(t, s, CreateInput{Title: "b"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	b := create(t, s, tasks.CreateInput{Title: "b"})
 	if err := s.AddRelated(a.ID, b.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +85,9 @@ func TestAddRelated_NoDuplicateWhenStoredBothWays(t *testing.T) {
 }
 
 func TestAddRelated_IdempotentAndRejectsSelf(t *testing.T) {
-	s, _ := newMemStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	b := mustCreate(t, s, CreateInput{Title: "b"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	b := create(t, s, tasks.CreateInput{Title: "b"})
 	if err := s.AddRelated(a.ID, b.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -101,19 +104,19 @@ func TestAddRelated_IdempotentAndRejectsSelf(t *testing.T) {
 }
 
 func TestAddRelated_RejectsDangling(t *testing.T) {
-	s, _ := newMemStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
 	err := s.AddRelated(a.ID, "agt-nope")
-	var ve *ValidationError
+	var ve *tasks.ValidationError
 	if !errors.As(err, &ve) || ve.Field != "related" {
 		t.Errorf("want related ValidationError, got %v", err)
 	}
 }
 
 func TestRemoveRelated_ClearsBothSides(t *testing.T) {
-	s, _ := newMemStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	b := mustCreate(t, s, CreateInput{Title: "b"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	b := create(t, s, tasks.CreateInput{Title: "b"})
 	// Edge stored on BOTH sides.
 	if err := s.AddRelated(a.ID, b.ID); err != nil {
 		t.Fatal(err)
@@ -135,16 +138,16 @@ func TestRemoveRelated_ClearsBothSides(t *testing.T) {
 }
 
 func TestRelated_WriteToClosedIsImmutable(t *testing.T) {
-	s, _ := newMemStore(t)
-	a := mustCreate(t, s, CreateInput{Title: "a"})
-	b := mustCreate(t, s, CreateInput{Title: "b"})
+	s := storetest.New(t).Mem()
+	a := create(t, s, tasks.CreateInput{Title: "a"})
+	b := create(t, s, tasks.CreateInput{Title: "b"})
 	if _, err := s.Close(a.ID, "done"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddRelated(a.ID, b.ID); !errors.Is(err, ErrImmutable) {
+	if err := s.AddRelated(a.ID, b.ID); !errors.Is(err, tasks.ErrImmutable) {
 		t.Errorf("AddRelated on closed primary should be ErrImmutable, got %v", err)
 	}
-	if err := s.RemoveRelated(a.ID, b.ID); !errors.Is(err, ErrImmutable) {
+	if err := s.RemoveRelated(a.ID, b.ID); !errors.Is(err, tasks.ErrImmutable) {
 		t.Errorf("RemoveRelated on closed primary should be ErrImmutable, got %v", err)
 	}
 }

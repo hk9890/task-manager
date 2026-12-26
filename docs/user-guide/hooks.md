@@ -63,6 +63,10 @@ git does not ask for a user name or a password during the clone and the update. 
 private repository, set up a git credential helper first, such as `gh auth setup-git`, or
 use ssh with a key that needs no prompt.
 
+A clone or an update that takes more than 10 minutes stops with `timed out after 10m0s`.
+Check the connection to the remote, then run the command again. A clone that timed out
+leaves nothing to clean up.
+
 - A repository's name comes from the URL's last part, minus `.git`. Use `--as <name>`
   when two repositories would land on the same one.
 - If two installed repositories provide a package with the same name, `package add <name>`

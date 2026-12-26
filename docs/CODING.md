@@ -45,7 +45,7 @@ the sentinel and the refs git leaves behind, never git's text.
 | Store resolution / global config / registry | `sdk/tasks` (`resolve.go` pure matching; `config.go`/`registry.go` shell, via the vfs/env seams) — see [CONFIG-SPEC](specs/CONFIG-SPEC.md) |
 | Hook packages: the format, `use:` resolution, the `argv[0]` rule | `sdk/tasks` (`packages.go` pure; `packageload.go` reads a package directory) |
 | Hook compilation / orchestration | `sdk/tasks` (`hooks.go` compile+validate, `hookrun.go` run, `hookpayload.go`) |
-| Pure logic (`ids`, `ready`, `resolve`) | its own file in `sdk/tasks`, no FS import **and no `*Store` method** → unit-tests at L1 |
+| Pure logic (`ids`, `ready`, `refs`, `resolve`) | its own file in `sdk/tasks`, no FS import **and no `*Store` method** → unit-tests at L1 |
 | Repo tooling that ships with neither binary | `scripts/<name>/` — its own `main` package, stdlib only, run from a `mise` task |
 
 ## Guide sections

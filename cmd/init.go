@@ -35,9 +35,9 @@ var initFlags struct {
 // initDTO is the --json shape of `init`. Store is the registry name of a
 // central store and is omitted for a local one, which has none.
 type initDTO struct {
-	Dir    string `json:"dir"`
-	Prefix string `json:"prefix"`
-	Store  string `json:"store,omitempty"`
+	StorePath string `json:"store_path"`
+	Prefix    string `json:"prefix"`
+	Store     string `json:"store,omitempty"`
 }
 
 var initCmd = &cobra.Command{
@@ -86,7 +86,7 @@ has no registry name, so its issues have no links.`,
 				return err
 			}
 			if flagJSON {
-				return printJSON(initDTO{Dir: s.Dir(), Prefix: s.Prefix()})
+				return printJSON(initDTO{StorePath: s.Dir(), Prefix: s.Prefix()})
 			}
 			_, _ = fmt.Fprintf(stdout, "Initialized task-manager store at %s (prefix %q)\n", s.Dir(), s.Prefix())
 			_, _ = fmt.Fprintln(stderr, "next: run 'taskmgr guide' to learn the workflow")
@@ -112,7 +112,7 @@ has no registry name, so its issues have no links.`,
 			return err
 		}
 		if flagJSON {
-			return printJSON(initDTO{Dir: s.Dir(), Prefix: s.Prefix(), Store: name})
+			return printJSON(initDTO{StorePath: s.Dir(), Prefix: s.Prefix(), Store: name})
 		}
 		_, _ = fmt.Fprintf(stdout, "Initialized central store %q at %s (prefix %q)\n", name, s.Dir(), s.Prefix())
 		_, _ = fmt.Fprintln(stderr, "next: run 'taskmgr guide' to learn the workflow")

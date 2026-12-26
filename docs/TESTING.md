@@ -100,11 +100,16 @@ asserts again. What `vfs.Mem` cannot model is in its doc comment
     instead of `_l3_test.go`. Only the file name is exempt: the tag is still required.
 - A test in `cmd/` follows the two speeds of L4. An in-process
   `cmd.Run(args, stdout, stderr) int` test is the default for anything whose
-  subject is what a command printed; it is untagged and may build its store in
-  `t.TempDir()`. Fork the binary only when the process itself is the subject:
-  exit codes as the shell sees them, stdin, signals, or two processes contending
-  the store lock. A forked test sits in a `*_cli_test.go` file behind
-  `//go:build integration` and uses the harness in `cmd/harness_cli_test.go`.
+  subject is what a command printed; it is untagged, may build its store in
+  `t.TempDir()`, and takes its fixtures from `cmd/harness_test.go`. Fork the
+  binary only when the process itself is the subject: exit codes as the shell sees
+  them, stdin, signals, or two processes contending the store lock. A forked test
+  sits in a `*_cli_test.go` file behind `//go:build integration`, uses the harness
+  in `cmd/harness_cli_test.go`, and is listed with its reason to fork in `mayFork`
+  (`cmd/test_layout_test.go`).
+  An in-process test may run real git: it stays untagged when git only reads a
+  package repository from a local directory, and takes the tag in a `*_cli_test.go`
+  file when it publishes to a remote.
   The CLI spec conformance suite (`cmd/spec_cli_conformance_test.go`) forks the
   binary under its own name. `cmd.Run` drives package-level state, so a test that
   calls it never uses `t.Parallel`. The guard is

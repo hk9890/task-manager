@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package tasks
+package tasks_test
 
 // L1 tests for adversarial/malformed frontmatter inputs.
 //
@@ -31,6 +31,8 @@ package tasks
 import (
 	"strings"
 	"testing"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
 // TestUnmarshal_MalformedYAML verifies that a file whose YAML block is
@@ -61,7 +63,7 @@ func TestUnmarshal_MalformedYAML(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Must not panic. If it panics, the test harness will report it.
-			_, err := Unmarshal([]byte(tc.input))
+			_, err := tasks.Unmarshal([]byte(tc.input))
 			// Some of the above may parse leniently under go.yaml.in/yaml/v3.
 			// What we care about: no panic. An error is acceptable; silent
 			// data loss for these malformed inputs would also be acceptable
@@ -82,7 +84,7 @@ func TestUnmarshal_MalformedYAML(t *testing.T) {
 	}
 	for _, tc := range mustFail {
 		t.Run("mustFail/"+tc.name, func(t *testing.T) {
-			_, err := Unmarshal([]byte(tc.input))
+			_, err := tasks.Unmarshal([]byte(tc.input))
 			if err == nil {
 				t.Errorf("Unmarshal(%q): expected error for malformed YAML, got nil", tc.input)
 			}
@@ -120,7 +122,7 @@ func TestUnmarshal_MissingOpeningFence(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Unmarshal([]byte(tc.input))
+			_, err := tasks.Unmarshal([]byte(tc.input))
 			if err == nil {
 				t.Errorf("Unmarshal(%q): expected error for missing fence, got nil", tc.input)
 			}
@@ -132,7 +134,7 @@ func TestUnmarshal_MissingOpeningFence(t *testing.T) {
 // but no closing "---" returns a clear "unterminated frontmatter" error.
 func TestUnmarshal_MissingClosingFence(t *testing.T) {
 	input := "---\nid: agt-0001\ntitle: no closing fence\n"
-	_, err := Unmarshal([]byte(input))
+	_, err := tasks.Unmarshal([]byte(input))
 	if err == nil {
 		t.Fatalf("Unmarshal: expected error for unterminated frontmatter, got nil")
 	}
@@ -151,7 +153,7 @@ func TestUnmarshal_UTF8BOM(t *testing.T) {
 	bom := "\xEF\xBB\xBF"
 	input := bom + validContent
 
-	iss, err := Unmarshal([]byte(input))
+	iss, err := tasks.Unmarshal([]byte(input))
 	if err != nil {
 		t.Fatalf("Unmarshal with BOM: unexpected error: %v", err)
 	}
@@ -184,7 +186,7 @@ func TestUnmarshal_CRLFLineEndings(t *testing.T) {
 	}
 	input := strings.Join(lines, "\r\n")
 
-	iss, err := Unmarshal([]byte(input))
+	iss, err := tasks.Unmarshal([]byte(input))
 	if err != nil {
 		t.Fatalf("Unmarshal with CRLF: unexpected error: %v", err)
 	}
@@ -222,7 +224,7 @@ func TestUnmarshal_BodyContainingFenceLine(t *testing.T) {
 		"\n" +
 		"Section two.\n"
 
-	iss, err := Unmarshal([]byte(input))
+	iss, err := tasks.Unmarshal([]byte(input))
 	if err != nil {
 		t.Fatalf("Unmarshal with fence-in-body: unexpected error: %v", err)
 	}
@@ -266,7 +268,7 @@ func TestUnmarshal_NoPanic_AdversarialInputs(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			// Must not panic. Error return is acceptable.
-			_, _ = Unmarshal(tc.input)
+			_, _ = tasks.Unmarshal(tc.input)
 		})
 	}
 }

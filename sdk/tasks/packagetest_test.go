@@ -18,6 +18,7 @@ package tasks
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func writePackageAt(t *testing.T, fs vfs.FS, pkgDir string, hooks []Hook) string
 	m := packageManifest{Version: 1, Hooks: make([]Hook, 0, len(hooks))}
 	for i, h := range hooks {
 		if h.ID == "" {
-			h.ID = "h" + itoa(i)
+			h.ID = "h" + strconv.Itoa(i)
 		}
 		m.Hooks = append(m.Hooks, h)
 	}

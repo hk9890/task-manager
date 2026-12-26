@@ -22,15 +22,15 @@
 //   §1  Global conventions — exit codes (0 = success, 1 = any error); errors
 //       printed to stderr, prefixed "taskmgr: "; nothing printed to stdout on error.
 //   §4  Mutation commands — close idempotency (taskmgr close); dep add idempotency;
-//       comment rm idempotency (already in comment_cli_test.go — not duplicated here).
+//       comment rm idempotency (already in comment_test.go — not duplicated here).
 //   §6  JSON output shapes — lists return JSON arrays ([]) not null; empty list
 //       returns []; issueDTO required fields present; detailDTO has comments array.
 //
 // Already well-covered elsewhere (not duplicated here):
-//   - comment rm idempotency → comment_cli_test.go (TestL4_CommentRm_Idempotent)
-//   - malformed -q exit 1 + stderr prefix → query_cli_test.go (TestL4_MalformedExpr_ExitOne)
-//   - list/search --all and hot-only scoping → list_all_cli_test.go and query_cli_test.go
-//   - comment add/edit/rm JSON shapes → comment_cli_test.go
+//   - comment rm idempotency → comment_test.go (TestCommentRm_Idempotent)
+//   - malformed -q exit 1 + stderr prefix → query_test.go (TestMalformedExpr_ExitOne)
+//   - list/search --all and hot-only scoping → list_all_test.go and query_test.go
+//   - comment add/edit/rm JSON shapes → comment_test.go
 //   - reopen and update --status → reopen_cli_test.go
 
 package cmd_test
@@ -559,7 +559,7 @@ func TestSpec_CLI_EdgeJSON_OpVocabulary(t *testing.T) {
 	}
 	var del struct {
 		Op        string `json:"op"`
-		Issue     string `json:"issue"`
+		IssueID   string `json:"issue_id"`
 		CommentID string `json:"comment_id"`
 	}
 	if err := json.Unmarshal([]byte(out), &del); err != nil {
@@ -568,7 +568,7 @@ func TestSpec_CLI_EdgeJSON_OpVocabulary(t *testing.T) {
 	if del.Op != "comment_delete" {
 		t.Errorf("op = %q, want %q", del.Op, "comment_delete")
 	}
-	if del.Issue != a.ID || del.CommentID != cmt.ID {
-		t.Errorf("comment rm = issue %s comment %s, want %s / %s", del.Issue, del.CommentID, a.ID, cmt.ID)
+	if del.IssueID != a.ID || del.CommentID != cmt.ID {
+		t.Errorf("comment rm = issue %s comment %s, want %s / %s", del.IssueID, del.CommentID, a.ID, cmt.ID)
 	}
 }

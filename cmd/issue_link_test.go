@@ -25,20 +25,6 @@ import (
 	"testing"
 )
 
-// newCentralStore creates a central store named name in a TASKMGR_HOME of the
-// test's own, and returns the project directory it is registered for.
-func newCentralStore(t *testing.T, name string) string {
-	t.Helper()
-	t.Setenv("TASKMGR_HOME", t.TempDir())
-	root := t.TempDir()
-	if _, errOut, code := run(t, "--dir", root, "--store-name", name, "init", "--prefix", "tst"); code != 0 {
-		t.Fatalf("init %s: exit %d, stderr %q", name, code, errOut)
-	}
-	return root
-}
-
-func link(store, id string) string { return "taskmgr://" + store + "/issue/" + id }
-
 // Every command runs from a directory that resolves no store: the link alone
 // names it.
 func TestIssueLink_EveryIDArgumentAcceptsIt(t *testing.T) {

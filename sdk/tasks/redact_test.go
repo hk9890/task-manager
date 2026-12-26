@@ -14,18 +14,31 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build integration
+package tasks
 
-package cmd_test
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
 
-import "github.com/hk9890/task-manager/sdk/tasks"
-
-// unwrap adapts the (*MutationResult, error) returned by the SDK's gated
-// mutation methods back to (*Issue, error) for L4 CLI tests that seed fixtures
-// via the SDK and only need the resulting issue.
-func unwrap(r *tasks.MutationResult, err error) (*tasks.Issue, error) {
+// cmd/ has a redactor of its own, withoutLogin, which a test there runs over the
+// same cases.
+func TestRedactUserinfo_SharedCases_KeepNoCredential(t *testing.T) {
+	data, err := os.ReadFile("testdata/url_credentials.json")
 	if err != nil {
-		return nil, err
+		t.Fatal(err)
 	}
-	return r.Issue, nil
+	var cases []struct{ In, Want string }
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("the file holds no case: the test checked nothing")
+	}
+	for _, tc := range cases {
+		if got := redactUserinfo(tc.In); got != tc.Want {
+			t.Errorf("redactUserinfo(%q) = %q, want %q", tc.In, got, tc.Want)
+		}
+	}
 }

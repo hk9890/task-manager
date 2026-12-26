@@ -44,9 +44,9 @@ func l3Store(t *testing.T) (*tasks.Store, string) {
 	return s, filepath.Join(root, tasks.DataDirName)
 }
 
-// TestL3_Overflow_OnDiskLayout verifies the real on-disk result: a bounded .md
+// TestOverflow_OnDiskLayout verifies the real on-disk result: a bounded .md
 // in the hot directory and the body in content/<id> with no extension.
-func TestL3_Overflow_OnDiskLayout(t *testing.T) {
+func TestOverflow_OnDiskLayout(t *testing.T) {
 	s, dir := l3Store(t)
 	body := bigL3Body("needle-l3")
 
@@ -87,9 +87,9 @@ func TestL3_Overflow_OnDiskLayout(t *testing.T) {
 	}
 }
 
-// TestL3_Overflow_SurvivesStoreReopen: a second Open of the same directory —
+// TestOverflow_SurvivesStoreReopen: a second Open of the same directory —
 // what a separate taskmgr process does — sees the same resolved body.
-func TestL3_Overflow_SurvivesStoreReopen(t *testing.T) {
+func TestOverflow_SurvivesStoreReopen(t *testing.T) {
 	s, dir := l3Store(t)
 	body := bigL3Body("needle-reopen")
 	iss, err := s.Create(tasks.CreateInput{Title: "big", Description: body})
@@ -112,9 +112,9 @@ func TestL3_Overflow_SurvivesStoreReopen(t *testing.T) {
 	}
 }
 
-// TestL3_Overflow_CloseMovesOnlyTheMD checks the partition rule on real disk:
+// TestOverflow_CloseMovesOnlyTheMD checks the partition rule on real disk:
 // the .md moves to closed/, the sidecar stays put, and the body still resolves.
-func TestL3_Overflow_CloseMovesOnlyTheMD(t *testing.T) {
+func TestOverflow_CloseMovesOnlyTheMD(t *testing.T) {
 	s, dir := l3Store(t)
 	iss, err := s.Create(tasks.CreateInput{Title: "big", Description: bigL3Body("needle-cl3")})
 	if err != nil {
@@ -145,10 +145,10 @@ func TestL3_Overflow_CloseMovesOnlyTheMD(t *testing.T) {
 	}
 }
 
-// TestL3_Overflow_JoinRemovesSidecarFromDisk verifies the rejoin actually
+// TestOverflow_JoinRemovesSidecarFromDisk verifies the rejoin actually
 // unlinks the file rather than merely ignoring it — a leftover would be dead
 // weight in git forever.
-func TestL3_Overflow_JoinRemovesSidecarFromDisk(t *testing.T) {
+func TestOverflow_JoinRemovesSidecarFromDisk(t *testing.T) {
 	s, dir := l3Store(t)
 	iss, err := s.Create(tasks.CreateInput{Title: "big", Description: bigL3Body("needle-join")})
 	if err != nil {
@@ -182,7 +182,7 @@ func TestL3_Overflow_JoinRemovesSidecarFromDisk(t *testing.T) {
 
 // A body that a user made private stays so: on the split into a sidecar, and
 // when the sidecar is rewritten.
-func TestL3_Overflow_KeepsThePermissionsOfTheBody(t *testing.T) {
+func TestOverflow_KeepsThePermissionsOfTheBody(t *testing.T) {
 	s, err := tasks.Init(t.TempDir(), "prm")
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +213,7 @@ func TestL3_Overflow_KeepsThePermissionsOfTheBody(t *testing.T) {
 
 // Inline comments of an old file move to the sidecar on the next write, and must
 // not become readable to more users by that. Neither must a closed issue.
-func TestL3_PrivateIssueFile_StaysPrivateThroughMoveAndClose(t *testing.T) {
+func TestPrivateIssueFile_StaysPrivateThroughMoveAndClose(t *testing.T) {
 	s, err := tasks.Init(t.TempDir(), "prm")
 	if err != nil {
 		t.Fatal(err)
