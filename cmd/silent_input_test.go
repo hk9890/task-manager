@@ -26,15 +26,6 @@ import (
 	"testing"
 )
 
-func tempFile(t *testing.T, content string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "input")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func TestCreate_InputThatHoldsNothing_IsRefused(t *testing.T) {
 	isolatedHome(t)
 	root := newStore(t)

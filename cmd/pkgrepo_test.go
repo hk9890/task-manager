@@ -23,49 +23,16 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
-
-// originRepo builds a git repository whose top-level directories are packages,
-// and returns a URL for it. Each package gets one pre-create hook.
-func originRepo(t *testing.T, packages ...string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for _, name := range packages {
-		writeCmdPackageAt(t, filepath.Join(dir, name), `hooks:
-  - id: gate
-    event: pre-create
-    run: ["/bin/true"]
-`)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("packages\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(t, dir, "init", "--quiet", "-b", "main")
-	git(t, dir, "add", "-A")
-	git(t, dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "--quiet", "-m", "packages")
-	return dir
-}
-
-// git runs git in dir, fails the test on a non-zero exit, and returns the
-// trimmed output.
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 // The whole flow, in the order a user meets it: install a repository, see what
 // it provides, use one of its packages, and find that package gating the store.
@@ -379,6 +346,101 @@ func TestPackageRepo_LoginInTheURL_IsNeverPrinted(t *testing.T) {
 		if strings.Contains(out+errOut, "cret") {
 			t.Errorf("%v prints the password: %s%s", args, out, errOut)
 		}
+	}
+}
+
+// The SDK has a redactor of its own, redactUserinfo, which a test there runs over
+// the same cases.
+func TestWithoutLogin_SharedCases_KeepNoCredential(t *testing.T) {
+	data, err := os.ReadFile("../sdk/tasks/testdata/url_credentials.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ In, Want string }
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("the file holds no case: the test checked nothing")
+	}
+	for _, tc := range cases {
+		if got := withoutLogin(tc.In); got != tc.Want {
+			t.Errorf("withoutLogin(%q) = %q, want %q", tc.In, got, tc.Want)
+		}
+	}
+}
+
+// fakeGit puts a shell script in the place of git.
+func fakeGit(t *testing.T, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestClonePackageRepo_OutOfTime_NamesTheLimitAndLeavesNoDirectory(t *testing.T) {
+	fakeGit(t, `mkdir -p "$4/.git"; echo "connecting to $3" >&2; exec sleep 60`)
+	dir := filepath.Join(t.TempDir(), "pkgs")
+	const timeout = 500 * time.Millisecond
+
+	err := clonePackageRepo(timeout, "https://user:s3cret@host/pkgs.git", dir)
+	if want := "git clone timed out after 500ms: connecting to https://host/pkgs.git"; err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the clone left %s: %v", dir, err)
+	}
+}
+
+func TestPackageRepoUpdate_TheRemoteLostTheBranch_IsAnError(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	origin := originRepo(t, "gate-a")
+	if _, errOut, code := run(t, "package", "repo", "add", origin, "--as", "pkgs"); code != 0 {
+		t.Fatalf("repo add: %s", errOut)
+	}
+	git(t, origin, "branch", "-m", "main", "other")
+
+	if out, _, code := run(t, "package", "repo", "update"); code != 1 {
+		t.Errorf("repo update exited %d with %q, want 1: the clone can no longer follow its branch", code, out)
+	}
+}
+
+func TestPullPackageRepo_OutOfTime_NamesTheFetchAndMergesNothing(t *testing.T) {
+	merged := filepath.Join(t.TempDir(), "merged")
+	fakeGit(t, `[ "$1" = merge ] && touch '`+merged+`'; exec sleep 60`)
+	err := pullPackageRepo(100*time.Millisecond, t.TempDir())
+	if want := "git fetch timed out after 100ms"; !errors.Is(err, errGitTimedOut) || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(merged); !os.IsNotExist(err) {
+		t.Errorf("a merge ran after the fetch timed out: %v", err)
+	}
+}
+
+// A credential cache that git starts outlives it and holds its output open.
+func TestPullPackageRepo_GitLeavesAProcessBehind_SucceedsWithoutWaitingForIt(t *testing.T) {
+	fakeGit(t, `[ "$1" = fetch ] && sleep 30 & exit 0`)
+	start := time.Now()
+	if err := pullPackageRepo(time.Minute, t.TempDir()); err != nil {
+		t.Errorf("error = %v, want the pull to succeed", err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the pull took %v: it waited for the process git left behind", took)
+	}
+}
+
+func TestClonePackageRepo_GitFails_IsNoTimeoutAndDeletesNothing(t *testing.T) {
+	fakeGit(t, "exit 128")
+	dir := t.TempDir()
+
+	err := clonePackageRepo(time.Minute, "https://host/pkgs.git", dir)
+	if err == nil || errors.Is(err, errGitTimedOut) {
+		t.Errorf("error = %v, want git's own failure", err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("a directory another command made is gone: %v", err)
 	}
 }
 

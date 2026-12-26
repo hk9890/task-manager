@@ -24,68 +24,10 @@ package cmd_test
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// taskmgrCentral runs the binary from working dir with TASKMGR_HOME set, so the
-// per-user central root is an isolated temp dir (no real ~/.taskmgr touched).
-func taskmgrCentral(t *testing.T, workDir, home string, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
-	return taskmgrCentralEnv(t, workDir, home, nil, args...)
-}
-
-// taskmgrCentralEnv is taskmgrCentral with extra environment entries appended
-// after TASKMGR_HOME, for tests that need to set a variable themselves.
-func taskmgrCentralEnv(t *testing.T, workDir, home string, extraEnv []string, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
-	return taskmgrCentralIn(t, "", workDir, home, extraEnv, args...)
-}
-
-// taskmgrCentralCwd runs the binary with its process working directory set to
-// cwd and --dir passed verbatim, so a test can exercise a *relative* --dir.
-func taskmgrCentralCwd(t *testing.T, cwd, home, dirFlag string, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
-	return taskmgrCentralIn(t, cwd, dirFlag, home, nil, args...)
-}
-
-// taskmgrCentralIn is the shared core: cwd (empty → inherit), the --dir value,
-// an isolated TASKMGR_HOME, and any extra environment.
-func taskmgrCentralIn(t *testing.T, cwd, dirFlag, home string, extraEnv []string, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
-	bin := taskmgrBin(t)
-	cmd := exec.Command(bin, append([]string{"--dir", dirFlag}, args...)...)
-	cmd.Dir = cwd
-	cmd.Env = append(append(os.Environ(), "TASKMGR_HOME="+home), extraEnv...)
-	var o, e strings.Builder
-	cmd.Stdout = &o
-	cmd.Stderr = &e
-	if err := cmd.Run(); err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			code = ee.ExitCode()
-		} else {
-			code = 1
-		}
-	}
-	return o.String(), e.String(), code
-}
-
-type whereJSON struct {
-	Kind        string `json:"kind"`
-	Store       string `json:"store"`
-	StorePath   string `json:"store_path"`
-	ProjectPath string `json:"project_path"`
-}
-
-type storeListJSON struct {
-	Path      string `json:"path"`
-	Store     string `json:"store"`
-	StorePath string `json:"store_path"`
-	Health    string `json:"health"`
-	Detail    string `json:"detail"`
-}
 
 // centralStoresBetaUnreadable creates the central stores alpha and beta under a
 // new home, each for a project of its own, and puts the directory of beta at

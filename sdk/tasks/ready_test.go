@@ -293,11 +293,7 @@ func ids(issues []*Issue) []string {
 func TestDetail_RefResolutionFailureIsNotSwallowed(t *testing.T) {
 	newPair := func(t *testing.T) (*vfs.Mem, *Store, *Issue, *Issue) {
 		t.Helper()
-		m := vfs.NewMem()
-		s, err := InitWithVFS("/p", "tst", m)
-		if err != nil {
-			t.Fatal(err)
-		}
+		s, m := newMemStore(t)
 		blocker := mustCreate(t, s, CreateInput{Title: "blocker"})
 		dependent := mustCreate(t, s, CreateInput{Title: "dependent"})
 		if err := s.AddDep(dependent.ID, blocker.ID); err != nil {

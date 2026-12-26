@@ -19,7 +19,7 @@ package tasks
 // L1 pure tests for resolveComments, sanitizeCommentBody, and byte-golden
 // round-trips (no FS, no Store).
 //
-// L2 tests (Mem FS) for appendCommentDoc, readCommentStream, and the
+// L2 tests (Mem FS) for appendCommentDocs, readCommentStream, and the
 // store.All() no-sidecar guard are in the same file to keep comment
 // primitives co-located.
 
@@ -326,7 +326,7 @@ func TestNewCommentID_Unique(t *testing.T) {
 	}
 }
 
-// ── L2 (Mem): appendCommentDoc + readCommentStream ─────────────────────────
+// ── L2 (Mem): appendCommentDocs + readCommentStream ─────────────────────────
 
 func TestCommentStream_AppendAndRead(t *testing.T) {
 	_, m := newMemStore(t)
@@ -337,11 +337,11 @@ func TestCommentStream_AppendAndRead(t *testing.T) {
 	c1 := Comment{ID: "abcd1234", Author: "hans", Created: ts, Body: "first note\n"}
 	c2 := Comment{ID: "efgh5678", Author: "alice", Created: ts.Add(time.Second), Body: "second note\n"}
 
-	if err := appendCommentDoc(m, path, c1); err != nil {
-		t.Fatalf("appendCommentDoc c1: %v", err)
+	if err := appendCommentDocs(m, path, c1); err != nil {
+		t.Fatalf("appendCommentDocs c1: %v", err)
 	}
-	if err := appendCommentDoc(m, path, c2); err != nil {
-		t.Fatalf("appendCommentDoc c2: %v", err)
+	if err := appendCommentDocs(m, path, c2); err != nil {
+		t.Fatalf("appendCommentDocs c2: %v", err)
 	}
 
 	got, err := readCommentStream(m, path)
@@ -371,7 +371,7 @@ func TestAppendCommentDoc_AnyBody_ReadsBackBesideItsNeighbours(t *testing.T) {
 				m := vfs.NewMem()
 				for i, text := range []string{"first", body, "last"} {
 					doc := Comment{ID: fmt.Sprintf("aaaaaaa%d", i), Created: time.Unix(0, 0), Body: text}
-					if err := appendCommentDoc(m, "/c/x.yml", doc); err != nil {
+					if err := appendCommentDocs(m, "/c/x.yml", doc); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -390,7 +390,7 @@ func TestAppendCommentDoc_AnyBody_ReadsBackBesideItsNeighbours(t *testing.T) {
 func TestReadCommentStream_CRLFCheckout_ReadsEveryComment(t *testing.T) {
 	m := vfs.NewMem()
 	for i, body := range []string{"one\nline two", "two", "three"} {
-		if err := appendCommentDoc(m, "/c/x.yml", Comment{ID: fmt.Sprintf("aaaaaaa%d", i), Created: time.Unix(0, 0), Body: body}); err != nil {
+		if err := appendCommentDocs(m, "/c/x.yml", Comment{ID: fmt.Sprintf("aaaaaaa%d", i), Created: time.Unix(0, 0), Body: body}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -426,7 +426,7 @@ func TestAppendCommentDoc_NoFinalLineFeed_StartsANewLine(t *testing.T) {
 	if err := m.WriteAtomic("/c/x.yml", first, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendCommentDoc(m, "/c/x.yml", Comment{ID: "aaaaaaa2", Created: time.Unix(0, 0), Body: "two"}); err != nil {
+	if err := appendCommentDocs(m, "/c/x.yml", Comment{ID: "aaaaaaa2", Created: time.Unix(0, 0), Body: "two"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readCommentStream(m, "/c/x.yml"); err != nil || len(got) != 2 {
@@ -456,8 +456,8 @@ func TestAppendCommentDoc_BodyRoundTrip(t *testing.T) {
 	body := sanitizeCommentBody("## Title\n\n```\n$ cmd\n```\n---\nafter\n")
 	c := Comment{ID: "testtest", Author: "hans", Created: ts, Body: body}
 
-	if err := appendCommentDoc(m, path, c); err != nil {
-		t.Fatalf("appendCommentDoc: %v", err)
+	if err := appendCommentDocs(m, path, c); err != nil {
+		t.Fatalf("appendCommentDocs: %v", err)
 	}
 
 	got, err := readCommentStream(m, path)
@@ -484,11 +484,11 @@ func TestAppendCommentDoc_TombstoneRoundTrip(t *testing.T) {
 		Deleted:  true,
 	}
 
-	if err := appendCommentDoc(m, path, c1); err != nil {
-		t.Fatalf("appendCommentDoc c1: %v", err)
+	if err := appendCommentDocs(m, path, c1); err != nil {
+		t.Fatalf("appendCommentDocs c1: %v", err)
 	}
-	if err := appendCommentDoc(m, path, c2); err != nil {
-		t.Fatalf("appendCommentDoc c2: %v", err)
+	if err := appendCommentDocs(m, path, c2); err != nil {
+		t.Fatalf("appendCommentDocs c2: %v", err)
 	}
 
 	got, err := readCommentStream(m, path)
@@ -522,8 +522,8 @@ func TestStoreAll_NeverOpensSidecar(t *testing.T) {
 	sidecarPath := s.commentsPath(iss.ID)
 	ts := time.Date(2026, 6, 4, 15, 22, 37, 0, time.UTC)
 	c := Comment{ID: "sideside", Author: "hans", Created: ts, Body: "a note\n"}
-	if err := appendCommentDoc(m, sidecarPath, c); err != nil {
-		t.Fatalf("appendCommentDoc: %v", err)
+	if err := appendCommentDocs(m, sidecarPath, c); err != nil {
+		t.Fatalf("appendCommentDocs: %v", err)
 	}
 
 	// Poison the sidecar: if All() reads it, it will get an error.

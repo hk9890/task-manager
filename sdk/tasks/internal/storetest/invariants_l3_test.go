@@ -61,7 +61,7 @@ func check(t *testing.T, s *tasks.Store) []string {
 // A healthy store built through the API reports nothing. Without this case a
 // checker that reported a violation unconditionally would pass every other test
 // in this file.
-func TestL3_Invariants_HealthyStoreIsQuiet(t *testing.T) {
+func TestInvariants_HealthyStoreIsQuiet(t *testing.T) {
 	s := New(t).
 		Issue("tst-0001").
 		Issue("tst-0002", Parent("tst-0001")).
@@ -76,7 +76,7 @@ func TestL3_Invariants_HealthyStoreIsQuiet(t *testing.T) {
 // A store that has never closed anything has no closed/ directory at all. The
 // checker must read that as an empty closed set, not as a failure — otherwise it
 // errors out before checking anything on the majority of fixtures.
-func TestL3_Invariants_MissingClosedDirIsNotAViolation(t *testing.T) {
+func TestInvariants_MissingClosedDirIsNotAViolation(t *testing.T) {
 	s := openStore(t, func(rf *RawFixture) {
 		rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
 	})
@@ -92,7 +92,7 @@ func TestL3_Invariants_MissingClosedDirIsNotAViolation(t *testing.T) {
 
 // Invariant 1 (root cause C1): the same ID in both partitions. This is the state
 // an interrupted close leaves, and the one the checker exists for.
-func TestL3_Invariants_DetectsSplitBrain(t *testing.T) {
+func TestInvariants_DetectsSplitBrain(t *testing.T) {
 	s := openStore(t, func(rf *RawFixture) {
 		rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open"))
 		rf.WriteIssue("closed/tst-0001.md", issueMD("tst-0001", "closed"))
@@ -104,7 +104,7 @@ func TestL3_Invariants_DetectsSplitBrain(t *testing.T) {
 // Invariant 2: two files in one partition carrying the same ID, which is what a
 // copied file looks like. The engine refuses to scan a hot directory in this
 // state, so the checker's own scan of closed/ is where it can still see it.
-func TestL3_Invariants_DetectsDuplicateIDsInAPartition(t *testing.T) {
+func TestInvariants_DetectsDuplicateIDsInAPartition(t *testing.T) {
 	s := openStore(t, func(rf *RawFixture) {
 		rf.WriteIssue("closed/tst-0001.md", issueMD("tst-0001", "closed"))
 		rf.WriteIssue("closed/tst-0002.md", issueMD("tst-0001", "closed"))
@@ -115,7 +115,7 @@ func TestL3_Invariants_DetectsDuplicateIDsInAPartition(t *testing.T) {
 
 // Invariant 3: a closed-status issue sitting in the hot partition. The partition
 // and the status field must agree; List carries its own guard for the same state.
-func TestL3_Invariants_DetectsClosedStatusInTheHotPartition(t *testing.T) {
+func TestInvariants_DetectsClosedStatusInTheHotPartition(t *testing.T) {
 	s := openStore(t, func(rf *RawFixture) {
 		rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "closed"))
 	})
@@ -126,7 +126,7 @@ func TestL3_Invariants_DetectsClosedStatusInTheHotPartition(t *testing.T) {
 // Invariant 4: a reference to an ID that is in neither partition. Each of the
 // three edge kinds is checked separately — they are three loops, and one of them
 // could stop working on its own.
-func TestL3_Invariants_DetectsDanglingRefs(t *testing.T) {
+func TestInvariants_DetectsDanglingRefs(t *testing.T) {
 	cases := []struct {
 		name  string
 		extra string
@@ -149,7 +149,7 @@ func TestL3_Invariants_DetectsDanglingRefs(t *testing.T) {
 // A reference that resolves into closed/ is legitimate: work is routinely
 // blocked by something already finished. Without this case a checker that
 // ignored the closed partition when resolving refs would pass every test above.
-func TestL3_Invariants_ARefIntoClosedResolves(t *testing.T) {
+func TestInvariants_ARefIntoClosedResolves(t *testing.T) {
 	s := openStore(t, func(rf *RawFixture) {
 		rf.WriteIssue("tst-0001.md", issueMD("tst-0001", "open", "blocked_by: [tst-0002]"))
 		rf.WriteIssue("closed/tst-0002.md", issueMD("tst-0002", "closed"))

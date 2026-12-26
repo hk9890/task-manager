@@ -158,13 +158,9 @@ func TestHooksFromManifest_IDRules(t *testing.T) {
 // failed *every* command, reads included, and took both documented recovery
 // paths with it: `list` and `package list`.
 func TestPackageRef_ScalarEntryKeepsReadsWorking(t *testing.T) {
-	fs := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", fs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := "prefix: tst\nuse:\n  - doc-policy\n"
-	if err := fs.WriteAtomic("/p/.tasks/config.yaml", []byte(raw), 0o644); err != nil {
+	s, fs := newMemStore(t)
+	raw := "prefix: agt\nuse:\n  - doc-policy\n"
+	if err := fs.WriteAtomic("/.tasks/config.yaml", []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -191,15 +187,13 @@ func TestPackageRef_ScalarEntryKeepsReadsWorking(t *testing.T) {
 func chainStore(t *testing.T) (*Store, vfs.FS) {
 	t.Helper()
 	fs := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", fs)
+	s, err := initWithSeams("/p", "tst", fs, env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}}, &exec.Fake{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.env = env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}}
 	if err := fs.MkdirAll("/hm", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s.runner = &exec.Fake{Func: func(exec.Spec) exec.Result { return exec.Allow("") }}
 	return s, fs
 }
 
@@ -383,6 +377,53 @@ func TestInspectPackage_SeesTheEntriesThatAlreadyApply(t *testing.T) {
 	}
 	if got.Status != PackageOK {
 		t.Errorf("status = %q, want a shadowed entry to still load", got.Status)
+	}
+}
+
+func TestInspectGlobalPackage_ReportsTheEntryAndWritesNothing(t *testing.T) {
+	fs := repoHome(t, "first/policy")
+	home := env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}}
+
+	got, err := inspectGlobalPackageWith(PackageRef{Name: "policy"}, fs, home)
+	if err != nil || got.Status != PackageOK || got.Scope != scopeGlobal || got.Shadowed {
+		t.Errorf("installed package = %+v, %v; want it ok in the global scope", got, err)
+	}
+	got, err = inspectGlobalPackageWith(PackageRef{Name: "absent"}, fs, home)
+	if err != nil || got.Status != PackageMissing {
+		t.Errorf("absent package = %+v, %v; want it missing", got, err)
+	}
+	if _, err := fs.Stat("/hm/config.yaml"); !vfs.IsNotExist(err) {
+		t.Errorf("Stat of the per-user config = %v, want no file written", err)
+	}
+}
+
+func TestInspectGlobalPackage_SeesTheEntriesThatAlreadyApply(t *testing.T) {
+	fs := repoHome(t, "first/policy")
+	if err := fs.WriteAtomic("/hm/config.yaml", []byte("version: 1\nuse:\n    - name: policy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := inspectGlobalPackageWith(PackageRef{Path: "packages/first/policy"}, fs, env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}})
+	if err != nil || !got.Shadowed {
+		t.Errorf("inspect = %+v, %v; want the entry reported shadowed", got, err)
+	}
+}
+
+func TestInspectGlobalPackage_NoHome_IsAnError(t *testing.T) {
+	_, err := inspectGlobalPackageWith(PackageRef{Name: "policy"}, vfs.NewMem(), env.Fake{})
+	if err == nil || !strings.Contains(err.Error(), "locate taskmgr home") {
+		t.Errorf("err = %v, want it to say the home could not be located", err)
+	}
+}
+
+func TestInspectGlobalPackage_UnreadableConfig_IsAnError(t *testing.T) {
+	fs := vfs.NewMem()
+	denied := errors.New("permission denied")
+	fs.FailOn("ReadFile", "/hm/config.yaml", denied)
+
+	_, err := inspectGlobalPackageWith(PackageRef{Name: "policy"}, fs, env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}})
+	if !errors.Is(err, denied) {
+		t.Errorf("err = %v, want the read fault", err)
 	}
 }
 

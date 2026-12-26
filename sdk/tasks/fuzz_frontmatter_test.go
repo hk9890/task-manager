@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package tasks
+package tasks_test
 
 // fuzz_frontmatter_test.go — Go native fuzz target for Unmarshal / Marshal round-trip.
 //
@@ -30,6 +30,8 @@ package tasks
 import (
 	"testing"
 	"time"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
 // FuzzFrontmatterUnmarshal fuzzes Unmarshal with arbitrary byte inputs.
@@ -88,7 +90,7 @@ func FuzzFrontmatterUnmarshal(f *testing.F) {
 			}
 		}()
 
-		iss, err := Unmarshal(data)
+		iss, err := tasks.Unmarshal(data)
 		if err != nil {
 			// Malformed input: error is acceptable. Nothing more to check.
 			return
@@ -108,14 +110,14 @@ func FuzzFrontmatterUnmarshal(f *testing.F) {
 		if iss.Updated.IsZero() {
 			iss.Updated = iss.Created
 		}
-		marshaled, err2 := Marshal(iss)
+		marshaled, err2 := tasks.Marshal(iss)
 		if err2 != nil {
 			t.Errorf("Marshal(Unmarshal(data)) failed: %v (data[:64]=%q)", err2, truncate(data, 64))
 			return
 		}
 
 		// ── invariant 3 & 4: second Unmarshal must succeed and preserve ID ────
-		iss2, err3 := Unmarshal(marshaled)
+		iss2, err3 := tasks.Unmarshal(marshaled)
 		if err3 != nil {
 			t.Errorf("Unmarshal(Marshal(Unmarshal(data))) failed: %v", err3)
 			return

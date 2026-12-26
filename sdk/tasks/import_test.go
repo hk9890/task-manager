@@ -17,13 +17,19 @@
 package tasks
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-)
 
-// ptr is a tiny helper for *int priority fields.
-func ptr(i int) *int { return &i }
+	"github.com/hk9890/task-manager/sdk/tasks/internal/exec"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
+)
 
 var (
 	tCreated = time.Date(2025, 1, 2, 10, 0, 0, 0, time.UTC)
@@ -193,5 +199,232 @@ func TestImport_RejectsUnknownStatus(t *testing.T) {
 	var ve *ValidationError
 	if !errors.As(err, &ve) || ve.Field != "status" {
 		t.Errorf("want status ValidationError, got %v", err)
+	}
+}
+
+var errDiskFull = errors.New("simulated disk full")
+
+func assertFiles(t *testing.T, s *Store, want map[string]string) {
+	t.Helper()
+	got := filesUnder(t, s.fs, s.dir)
+	for path := range got {
+		if _, ok := want[path]; !ok {
+			t.Errorf("%s was left behind", path)
+		}
+	}
+	for path, data := range want {
+		if got[path] != data {
+			t.Errorf("%s was changed or removed", path)
+		}
+	}
+}
+
+func filesUnder(t *testing.T, fs vfs.FS, dir string) map[string]string {
+	t.Helper()
+	entries, err := fs.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if e.IsDir() {
+			maps.Copy(files, filesUnder(t, fs, path))
+			continue
+		}
+		data, err := fs.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = string(data)
+	}
+	return files
+}
+
+func importWithComments(id string) ImportInput {
+	return ImportInput{
+		ID: id, Title: "imported", Created: tCreated,
+		Comments: []ImportComment{{Author: "a", Body: "first"}, {Author: "b", Body: "second"}},
+	}
+}
+
+func TestImport_FailedWrite_LeavesTheStoreUnchangedAndCanBeRetried(t *testing.T) {
+	const id = "agt-import"
+	open := importWithComments(id)
+	closed := importWithComments(id)
+	closed.Status = StatusClosed
+	overflowed := importWithComments(id)
+	overflowed.Description = strings.Repeat("x", MaxInlineBody+1)
+	overflowedClosed := overflowed
+	overflowedClosed.Status = StatusClosed
+
+	for _, tc := range []struct {
+		name       string
+		in         ImportInput
+		failOp     string
+		failedPath func(*Store) string
+	}{
+		{"comment log of an open issue", open, "Append", func(s *Store) string { return s.commentsPath(id) }},
+		{"comment log of a closed issue", closed, "Append", func(s *Store) string { return s.commentsPath(id) }},
+		{"comment log of an overflowed issue", overflowed, "Append", func(s *Store) string { return s.commentsPath(id) }},
+		{"comment log of an overflowed closed issue", overflowedClosed, "Append", func(s *Store) string { return s.commentsPath(id) }},
+		{"issue file after its content sidecar", overflowed, "WriteAtomic", func(s *Store) string { return s.filePath(id) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m := newMemStore(t)
+			mustCreate(t, s, CreateInput{Title: "bystander"})
+			before := filesUnder(t, m, s.dir)
+			m.FailOn(tc.failOp, tc.failedPath(s), errDiskFull)
+
+			if _, err := s.Import(tc.in); !errors.Is(err, errDiskFull) {
+				t.Fatalf("want the disk error, got %v", err)
+			}
+			assertFiles(t, s, before)
+
+			if _, err := s.Import(tc.in); err != nil {
+				t.Fatalf("retry: %v", err)
+			}
+			got, err := s.Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Description != tc.in.Description || got.Status.IsClosed() != tc.in.Status.IsClosed() {
+				t.Errorf("the retry landed status %s with a body of %d bytes", got.Status, len(got.Description))
+			}
+			if cs, err := s.Comments(id); err != nil || len(cs) != 2 {
+				t.Errorf("the retry landed %d comments (err %v), want 2", len(cs), err)
+			}
+		})
+	}
+}
+
+// A file at a path the import would use, left by an earlier crash or a hand edit,
+// is not the import's to remove.
+func TestImport_FailedWrite_KeepsTheFilesThatExistedBefore(t *testing.T) {
+	const id = "agt-import"
+	for _, tc := range []struct {
+		failOp     string
+		failedPath func(*Store) string
+	}{
+		{"Append", func(s *Store) string { return s.commentsPath(id) }},
+		{"WriteAtomic", func(s *Store) string { return s.filePath(id) }},
+	} {
+		t.Run(tc.failOp, func(t *testing.T) {
+			s, m := newMemStore(t)
+			if err := appendCommentDocs(m, s.commentsPath(id), Comment{ID: "aaaaaaaa", Created: tComment, Body: "earlier"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.MkdirAll(s.contentDir(), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.WriteAtomic(s.contentPath(id), []byte("orphan"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before := filesUnder(t, m, s.dir)
+			m.FailOn(tc.failOp, tc.failedPath(s), errDiskFull)
+
+			if _, err := s.Import(importWithComments(id)); !errors.Is(err, errDiskFull) {
+				t.Fatalf("want the disk error, got %v", err)
+			}
+			assertFiles(t, s, before)
+		})
+	}
+}
+
+func TestImport_WithoutComments_WritesNoCommentSidecar(t *testing.T) {
+	s, m := newMemStore(t)
+	iss, err := unwrap(s.Import(ImportInput{Title: "quiet"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := filesUnder(t, m, s.dir)[s.commentsPath(iss.ID)]; ok {
+		t.Error("an import without comments wrote a comment sidecar")
+	}
+}
+
+// appendFS counts the appends, and returns err from each one after it landed,
+// as a failed fsync of the parent directory does.
+type appendFS struct {
+	*vfs.Mem
+	appends int
+	err     error
+}
+
+func (f *appendFS) Append(name string, data []byte, perm os.FileMode) error {
+	f.appends++
+	return errors.Join(f.Mem.Append(name, data, perm), f.err)
+}
+
+func TestImport_AppendFailsAfterItLanded_RemovesTheCommentSidecar(t *testing.T) {
+	s, m := newMemStore(t)
+	before := filesUnder(t, m, s.dir)
+	s.fs = &appendFS{Mem: m, err: errDiskFull}
+
+	if _, err := s.Import(importWithComments("")); !errors.Is(err, errDiskFull) {
+		t.Fatalf("want the disk error, got %v", err)
+	}
+	assertFiles(t, s, before)
+}
+
+// One append is all or nothing. With one for each comment, a later failure would
+// leave the earlier comments in a sidecar that existed before the import.
+func TestImport_CommentLog_IsOneAppend(t *testing.T) {
+	s, m := newMemStore(t)
+	fs := &appendFS{Mem: m}
+	s.fs = fs
+	if _, err := s.Import(importWithComments("")); err != nil {
+		t.Fatal(err)
+	}
+	if fs.appends != 1 {
+		t.Errorf("the comment log took %d appends, want 1", fs.appends)
+	}
+}
+
+func TestImport_FailedUndo_NamesTheIssueLeftBehind(t *testing.T) {
+	const id = "agt-import"
+	s, m := newMemStore(t)
+	readOnly := errors.New("simulated read-only directory")
+	m.FailOn("Append", s.commentsPath(id), errDiskFull)
+	m.FailOn("Remove", s.filePath(id), readOnly)
+
+	_, err := s.Import(importWithComments(id))
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, readOnly) || !strings.Contains(err.Error(), id) {
+		t.Errorf("want both errors and the ID, got %v", err)
+	}
+}
+
+func TestImport_FailedWrite_LogsNoWriteAndRunsNoPostHook(t *testing.T) {
+	const id = "agt-import"
+	postRuns := 0
+	fake := &exec.Fake{Func: func(exec.Spec) exec.Result {
+		postRuns++
+		return exec.Allow("")
+	}}
+	s, _ := hookTestStore(t, fake, []Hook{{ID: "notify", Event: "post-create", Run: []string{"n"}}})
+	var buf bytes.Buffer
+	s.logger = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	s.fs.(*vfs.Mem).FailOn("Append", s.commentsPath(id), errDiskFull)
+	in := importWithComments(id)
+	in.RunHooks = true
+
+	if _, err := s.Import(in); !errors.Is(err, errDiskFull) {
+		t.Fatalf("want the disk error, got %v", err)
+	}
+	recs := records(t, &buf)
+	if find(recs, "write") != nil {
+		t.Error("a failed import must not log a write record")
+	}
+	if rec := find(recs, "io_error"); rec == nil || rec["op"] != "create" || rec["issue"] != id {
+		t.Errorf("io_error record = %v, want op create on %s", rec, id)
+	}
+	if postRuns != 0 {
+		t.Errorf("a failed import ran %d post-create hooks", postRuns)
+	}
+
+	if _, err := s.Import(in); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if postRuns != 1 {
+		t.Errorf("the import that landed ran %d post-create hooks, want 1", postRuns)
 	}
 }

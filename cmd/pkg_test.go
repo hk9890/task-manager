@@ -26,36 +26,6 @@ import (
 	"testing"
 )
 
-// writeCmdPackage writes a package directory under dir and returns its path.
-// hooksYAML is the manifest body below `version: 1`.
-func writeCmdPackage(t *testing.T, dir, name, hooksYAML string) string {
-	t.Helper()
-	return writeCmdPackageAt(t, filepath.Join(dir, "packages", name), hooksYAML)
-}
-
-// writeCmdHomePackage writes a package into an installed repository under a
-// taskmgr home — <home>/packages/<repo>/<name>, which is where a `name:` entry
-// resolves (HOOK-SPEC §3.5).
-func writeCmdHomePackage(t *testing.T, home, repo, name, hooksYAML string) string {
-	t.Helper()
-	return writeCmdPackageAt(t, filepath.Join(home, "packages", repo, name), hooksYAML)
-}
-
-func writeCmdPackageAt(t *testing.T, pkg, hooksYAML string) string {
-	t.Helper()
-	if err := os.MkdirAll(pkg, 0o755); err != nil {
-		t.Fatalf("mkdir package: %v", err)
-	}
-	body := "version: 1\n" + hooksYAML
-	if err := os.WriteFile(filepath.Join(pkg, "taskmgr-package.yaml"), []byte(body), 0o644); err != nil {
-		t.Fatalf("write manifest: %v", err)
-	}
-	return pkg
-}
-
-// storeDataDir is the directory a store's own config.yaml and packages live in.
-func storeDataDir(root string) string { return filepath.Join(root, ".tasks") }
-
 func TestPackageAdd_ByNameAndList(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("TASKMGR_HOME", home)

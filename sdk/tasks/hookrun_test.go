@@ -74,11 +74,7 @@ func TestHookMessage_StdoutThenStderr(t *testing.T) {
 // hookTestStore builds a real-temp store with the given hooks and a fake runner.
 func hookTestStore(t *testing.T, fake *exec.Fake, hooks []Hook) (*Store, *hookSet) {
 	t.Helper()
-	s, err := InitWithVFS("/", "x", vfs.NewMem())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.runner = fake
+	s, _ := newMemStore(t, withRunner(fake))
 	storePackage(t, s, "p", hooks)
 	hs, err := s.hooks()
 	if err != nil {

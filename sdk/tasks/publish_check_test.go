@@ -18,7 +18,7 @@ package tasks
 
 // publish_check_test.go — L2 for CheckPublish (SDK-SPEC §8): when it asks for a
 // publish, the attempt it records, and when it reports the mirror stale, on
-// the publish fixture of publishrun_test.go.
+// the publish fixture of publishfixture_test.go.
 
 import (
 	"errors"

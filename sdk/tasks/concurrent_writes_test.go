@@ -14,12 +14,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package tasks
+package tasks_test
 
 import (
 	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
 // TestConcurrentWrites_NoRace verifies that many goroutines calling Create,
@@ -31,14 +34,14 @@ import (
 func TestConcurrentWrites_NoRace(t *testing.T) {
 	const numWorkers = 20
 
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
 	// Pre-create two seed issues that workers can reference and mutate.
-	seed1, err := unwrap(s.Create(CreateInput{Title: "seed-1"}))
+	seed1, err := unwrap(s.Create(tasks.CreateInput{Title: "seed-1"}))
 	if err != nil {
 		t.Fatalf("Create seed-1: %v", err)
 	}
-	seed2, err := unwrap(s.Create(CreateInput{Title: "seed-2"}))
+	seed2, err := unwrap(s.Create(tasks.CreateInput{Title: "seed-2"}))
 	if err != nil {
 		t.Fatalf("Create seed-2: %v", err)
 	}
@@ -52,7 +55,7 @@ func TestConcurrentWrites_NoRace(t *testing.T) {
 			defer wg.Done()
 
 			// Each goroutine creates a new issue.
-			_, err := s.Create(CreateInput{
+			_, err := s.Create(tasks.CreateInput{
 				Title:  fmt.Sprintf("concurrent-%d", n),
 				Labels: []string{"concurrent"},
 			})
@@ -63,13 +66,13 @@ func TestConcurrentWrites_NoRace(t *testing.T) {
 
 			// Update seed-1 title (concurrently with others doing the same).
 			newTitle := fmt.Sprintf("seed-1-updated-by-%d", n)
-			if _, err := s.Update(seed1.ID, UpdateInput{Title: &newTitle}); err != nil {
+			if _, err := s.Update(seed1.ID, tasks.UpdateInput{Title: &newTitle}); err != nil {
 				errs <- fmt.Errorf("worker %d Update: %w", n, err)
 				return
 			}
 
 			// Add a comment to seed-2.
-			if _, err := s.AddComment(seed2.ID, Actor{Name: "bot"}, fmt.Sprintf("comment from worker %d", n)); err != nil {
+			if _, err := s.AddComment(seed2.ID, tasks.Actor{Name: "bot"}, fmt.Sprintf("comment from worker %d", n)); err != nil {
 				errs <- fmt.Errorf("worker %d AddComment: %w", n, err)
 				return
 			}
@@ -124,13 +127,13 @@ func TestConcurrentWrites_NoRace(t *testing.T) {
 func TestConcurrentWrites_DepRace(t *testing.T) {
 	const numWorkers = 10
 
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	dep, err := unwrap(s.Create(CreateInput{Title: "dep"}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dep"}))
 	if err != nil {
 		t.Fatalf("Create dep: %v", err)
 	}
-	issue, err := unwrap(s.Create(CreateInput{Title: "issue"}))
+	issue, err := unwrap(s.Create(tasks.CreateInput{Title: "issue"}))
 	if err != nil {
 		t.Fatalf("Create issue: %v", err)
 	}

@@ -20,6 +20,7 @@ package tasks
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,6 +191,72 @@ func TestPackageRepos_NoPackagesDirectoryIsNotAnError(t *testing.T) {
 	}
 	if len(repos) != 0 {
 		t.Errorf("repos = %+v, want none", repos)
+	}
+}
+
+func TestRemovePackageRepo_RemovesOnlyTheNamedRepository(t *testing.T) {
+	fs := repoHome(t, "first/lint", "second/style")
+
+	dir, err := removePackageRepoWith("first", fs, env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}})
+	if err != nil || dir != "/hm/packages/first" {
+		t.Fatalf("remove = %q, %v; want /hm/packages/first", dir, err)
+	}
+	assertInstalledRepos(t, fs, "second")
+}
+
+func TestRemovePackageRepo_Refused_RemovesNothing(t *testing.T) {
+	home := env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}}
+	cases := []struct {
+		name, repo string
+		env        env.Fake
+		errWant    string
+	}{
+		{"not installed", "absent", home, "is installed at /hm/packages/absent"},
+		{"parent directory", "..", home, "invalid repository name"},
+		{"path", "first/lint", home, "invalid repository name"},
+		{"empty name", "", home, "invalid repository name"},
+		{"no home", "first", env.Fake{}, "locate taskmgr home"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fs := repoHome(t, "first/lint")
+			dir, err := removePackageRepoWith(c.repo, fs, c.env)
+			if err == nil || !strings.Contains(err.Error(), c.errWant) || dir != "" {
+				t.Errorf("remove = %q, %v; want an error with %q", dir, err, c.errWant)
+			}
+			assertInstalledRepos(t, fs, "first")
+		})
+	}
+}
+
+func TestRemovePackageRepo_DiskFault_IsReturned(t *testing.T) {
+	for _, op := range []string{"Stat", "RemoveAll"} {
+		t.Run(op, func(t *testing.T) {
+			fs := repoHome(t, "first/lint")
+			denied := errors.New("permission denied")
+			fs.(*vfs.Mem).FailOn(op, "/hm/packages/first", denied)
+
+			dir, err := removePackageRepoWith("first", fs, env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}})
+			if !errors.Is(err, denied) || dir != "" {
+				t.Errorf("remove = %q, %v; want the %s fault", dir, err, op)
+			}
+			assertInstalledRepos(t, fs, "first")
+		})
+	}
+}
+
+func assertInstalledRepos(t *testing.T, fs vfs.FS, want ...string) {
+	t.Helper()
+	repos, err := packageRepos(fs, "/hm/packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range repos {
+		got = append(got, r.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("installed repositories = %v, want %v", got, want)
 	}
 }
 

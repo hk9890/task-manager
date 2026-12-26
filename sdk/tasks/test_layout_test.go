@@ -92,6 +92,93 @@ func TestTestLayout_DiskTestsFollowConventions(t *testing.T) {
 	}
 }
 
+// TestTestLayout_WhiteBoxStoresComeFromNewMemStore enforces the store fixture
+// rule of docs/TESTING.md § Conventions: a `package tasks` test takes its store
+// from newMemStore. Each function that builds one itself is in mayBuildAStore
+// with its reason, and each entry of mayBuildAStore names such a function.
+func TestTestLayout_WhiteBoxStoresComeFromNewMemStore(t *testing.T) {
+	const rule = "docs/TESTING.md#conventions"
+	mayBuildAStore := map[string]string{
+		"memstore_test.go newMemStore": "the shared fixture itself",
+
+		"global_hooks_test.go globalHookStore":                                "its environment has a user home with a global config",
+		"global_hooks_test.go TestStoreHooks_AbsentHomeIsNotAnError":          "the absent home is the subject",
+		"hookrun_test.go TestHookDir_FallsBackWhenTheProjectRootIsGone":       "its project root is outside the store directory",
+		"hookrun_test.go TestHookDir_IsTheProjectRootWhenItExists":            "its project root is outside the store directory",
+		"packages_test.go chainStore":                                         "its environment has a user home with hook packages",
+		"resolve_test.go makeStore":                                           "it puts several stores, local and central, on one disk",
+		"spec_storage_conformance_test.go TestSpec_Storage_PrefixLengthBound": "the prefix bound is the subject",
+	}
+	files, err := filepath.Glob(filepath.Join(sdkTasksDir, "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	builds := map[string]bool{}
+	fset := token.NewFileSet()
+	for _, path := range files {
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Name.Name != "tasks" {
+			continue
+		}
+		for _, decl := range f.Decls {
+			site := filepath.Base(path)
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				site += " " + fn.Name.Name
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				id, ok := n.(*ast.Ident)
+				if !ok || id.Name != "InitWithVFS" && id.Name != "initWithSeams" && id.Name != "initData" {
+					return true
+				}
+				builds[site] = true
+				if mayBuildAStore[site] == "" {
+					t.Errorf("%s: %s builds its own store with %s: use newMemStore, or add it to mayBuildAStore with the reason it cannot (%s)", fset.Position(id.Pos()), site, id.Name, rule)
+				}
+				return true
+			})
+		}
+	}
+	for site := range mayBuildAStore {
+		if !builds[site] {
+			t.Errorf("mayBuildAStore names %q, which builds no store: remove the entry (%s)", site, rule)
+		}
+	}
+}
+
+// TestTestLayout_ClockIsSetAtConstruction enforces the clock rule of
+// docs/TESTING.md § Conventions: no test assigns the clock of a built store.
+func TestTestLayout_ClockIsSetAtConstruction(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(sdkTasksDir, "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("found no test file in %s: the check checked nothing", sdkTasksDir)
+	}
+	fset := token.NewFileSet()
+	for _, path := range files {
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			assign, ok := n.(*ast.AssignStmt)
+			if !ok {
+				return true
+			}
+			for _, lhs := range assign.Lhs {
+				if sel, ok := lhs.(*ast.SelectorExpr); ok && sel.Sel.Name == "now" {
+					t.Errorf("%s sets a clock after construction: pass WithClock to the constructor, with a closure whose state the test moves (docs/TESTING.md#conventions)", fset.Position(sel.Pos()))
+				}
+			}
+			return true
+		})
+	}
+}
+
 // repoPath names a file under sdkTasksDir from the repository root.
 func repoPath(path string) string {
 	return filepath.ToSlash(filepath.Join("sdk/tasks", path))

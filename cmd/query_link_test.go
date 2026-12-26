@@ -19,28 +19,9 @@
 package cmd
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
-
-// listIDs runs a --json list-shaped command and returns the ids it printed.
-func listIDs(t *testing.T, args ...string) string {
-	t.Helper()
-	out, errOut, code := run(t, append([]string{"--json"}, args...)...)
-	if code != 0 {
-		t.Fatalf("%s: exit %d, stderr %q", strings.Join(args, " "), code, errOut)
-	}
-	var issues []issueDTO
-	if err := json.Unmarshal([]byte(out), &issues); err != nil {
-		t.Fatalf("parse %s output: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	ids := make([]string, len(issues))
-	for i, iss := range issues {
-		ids[i] = iss.ID
-	}
-	return strings.Join(ids, " ")
-}
 
 // queryLink runs a list-shaped command with --link and returns the link.
 func queryLink(t *testing.T, args ...string) string {

@@ -22,8 +22,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
 func TestFrontmatter_MarshalUnmarshalRoundTrip(t *testing.T) {
@@ -234,11 +232,7 @@ func TestUnmarshal_RejectsIDThatEscapesTheStore(t *testing.T) {
 
 	// And the read paths inherit it: a hand-planted file cannot make the store
 	// key anything on such an id.
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, m := newMemStore(t)
 	evil := "---\nid: ../../../../etc/passwd\ntitle: pwn\nbody_external: true\n---\n"
 	if err := m.WriteAtomic(filepath.Join(s.dir, "notes.md"), []byte(evil), 0o644); err != nil {
 		t.Fatal(err)

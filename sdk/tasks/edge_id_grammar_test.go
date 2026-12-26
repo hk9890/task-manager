@@ -153,7 +153,7 @@ func TestUpdate_ParentOutsideTheIDGrammar_IsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = s.Update(iss.ID, UpdateInput{Parent: strPtr("../" + open.ID)})
+	_, err = s.Update(iss.ID, UpdateInput{Parent: ptr("../" + open.ID)})
 	var ve *ValidationError
 	if !errors.As(err, &ve) || ve.Field != "parent" {
 		t.Fatalf("got %v, want a parent validation error", err)
@@ -188,12 +188,12 @@ func TestUpdate_StoredEdgeOutsideTheIDGrammar_DoesNotFreezeTheIssue(t *testing.T
 		t.Fatal(err)
 	}
 	seedBlocker(t, fs, s, dangling.ID, "../gone")
-	if _, err := s.Update(dangling.ID, UpdateInput{Title: strPtr("renamed")}); err != nil {
+	if _, err := s.Update(dangling.ID, UpdateInput{Title: ptr("renamed")}); err != nil {
 		t.Fatalf("a stored value that names no file must not freeze the issue either: %v", err)
 	}
 
 	// A write that leaves the value alone goes through...
-	got, err := unwrap(s.Update(iss.ID, UpdateInput{Title: strPtr("renamed")}))
+	got, err := unwrap(s.Update(iss.ID, UpdateInput{Title: ptr("renamed")}))
 	if err != nil {
 		t.Fatalf("update --title must not be refused by an edge it does not touch: %v", err)
 	}

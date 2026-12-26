@@ -23,11 +23,12 @@
 // L2 (Mem):  TestQuery_ValidExpr_Correctness — Query selects correctly.
 // L2 (Mem):  TestList_ExprFilter_* — List with Expr behaves correctly.
 // L2 (Mem):  TestList_NewFilter_NoOldFields — new Filter only has Expr/IncludeClosed/Sort/Reverse/Limit.
-// L3: TestQuery_MalformedExpr_L3 — same ParseError guarantee on real FS.
+// L3: TestQuery_MalformedExpr — same ParseError guarantee on real FS.
 package tasks_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/hk9890/task-manager/sdk/tasks"
@@ -290,7 +291,7 @@ func TestReadyBlocked_SurfacesAgree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List(ready): %v", err)
 	}
-	if got, want := issueIDs(readyViaQuery), issueIDs(ready); !equalIDs(got, want) {
+	if got, want := issueIDs(readyViaQuery), issueIDs(ready); !slices.Equal(got, want) {
 		t.Errorf("list -q ready = %v; ready = %v — the two surfaces disagree", got, want)
 	}
 
@@ -306,7 +307,7 @@ func TestReadyBlocked_SurfacesAgree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List(blocked): %v", err)
 	}
-	if got := issueIDs(blockedViaQuery); !equalIDs(got, blockedIDs) {
+	if got := issueIDs(blockedViaQuery); !slices.Equal(got, blockedIDs) {
 		t.Errorf("list -q blocked = %v; blocked = %v — the two surfaces disagree", got, blockedIDs)
 	}
 
@@ -315,19 +316,6 @@ func TestReadyBlocked_SurfacesAgree(t *testing.T) {
 	if len(ready) == 0 || len(blocked) == 0 {
 		t.Fatalf("fixture exercises nothing: ready=%v blocked=%v", issueIDs(ready), blockedIDs)
 	}
-}
-
-// equalIDs compares two ID slices element-wise, order included.
-func equalIDs(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestQuery_BlockedPredicate(t *testing.T) {

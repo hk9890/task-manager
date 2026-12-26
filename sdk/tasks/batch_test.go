@@ -25,7 +25,6 @@ import (
 	"testing"
 
 	"github.com/hk9890/task-manager/sdk/tasks/internal/exec"
-	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
 // ---- L1: the ref rule ----
@@ -126,16 +125,6 @@ func TestFindParentCycle_ReportsTheChainBackToStart(t *testing.T) {
 
 // ---- L2: the set, all or nothing ----
 
-func batchStore(t *testing.T) (*Store, *vfs.Mem) {
-	t.Helper()
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/", "x", m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s, m
-}
-
 func assertStoreEmpty(t *testing.T, s *Store) {
 	t.Helper()
 	all, err := s.All()
@@ -148,7 +137,7 @@ func assertStoreEmpty(t *testing.T, s *Store) {
 }
 
 func TestCreateBatch_ForwardRefs_BuildTheGraph(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	existing := mustCreate(t, s, CreateInput{Title: "already here"})
 
 	// Children first: every edge points at an entry further down the set.
@@ -174,10 +163,10 @@ func TestCreateBatch_ForwardRefs_BuildTheGraph(t *testing.T) {
 }
 
 func TestCreateBatch_UnknownEdge_WritesNothing(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	_, err := s.CreateBatch([]BatchEntry{
 		{CreateInput: CreateInput{Title: "ok"}},
-		{Ref: "b", CreateInput: CreateInput{Title: "dangling", BlockedBy: []string{"x-nope"}}},
+		{Ref: "b", CreateInput: CreateInput{Title: "dangling", BlockedBy: []string{"agt-nope"}}},
 	})
 	var be *BatchEntryError
 	var ve *ValidationError
@@ -201,7 +190,7 @@ func TestCreateBatch_EdgeNeitherRefNorID_SaysBoth(t *testing.T) {
 			case "related":
 				in.Related = []string{"schemma"}
 			}
-			s, _ := batchStore(t)
+			s, _ := newMemStore(t)
 			_, err := s.CreateBatch([]BatchEntry{
 				{Ref: "schema", CreateInput: CreateInput{Title: "schema"}},
 				{Ref: "b", CreateInput: in},
@@ -222,7 +211,7 @@ func TestCreateBatch_EdgeNeitherRefNorID_SaysBoth(t *testing.T) {
 // A value that is a valid ID keeps the reference check's message, and Create,
 // which has no refs, keeps the field check's.
 func TestCreateBatch_EdgeNeitherRefNorID_LeavesTheOtherMessagesAlone(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	var ve *ValidationError
 
 	_, err := s.CreateBatch([]BatchEntry{{Ref: "b", CreateInput: CreateInput{Title: "b", BlockedBy: []string{"step-one"}}}})
@@ -237,7 +226,7 @@ func TestCreateBatch_EdgeNeitherRefNorID_LeavesTheOtherMessagesAlone(t *testing.
 }
 
 func TestCreateBatch_CycleAcrossEntries_WritesNothing(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	_, err := s.CreateBatch([]BatchEntry{
 		{Ref: "a", CreateInput: CreateInput{Title: "a", BlockedBy: []string{"b"}}},
 		{Ref: "b", CreateInput: CreateInput{Title: "b", BlockedBy: []string{"a"}}},
@@ -250,7 +239,7 @@ func TestCreateBatch_CycleAcrossEntries_WritesNothing(t *testing.T) {
 }
 
 func TestCreateBatch_ParentCycleAcrossEntries_WritesNothing(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	_, err := s.CreateBatch([]BatchEntry{
 		{Ref: "a", CreateInput: CreateInput{Title: "a", Parent: "b"}},
 		{Ref: "b", CreateInput: CreateInput{Title: "b", Parent: "a"}},
@@ -267,7 +256,7 @@ func TestCreateBatch_Cycle_NamesTheRefsNotTheAllocatedIDs(t *testing.T) {
 		"blocked_by": func(to string) CreateInput { return CreateInput{Title: "t", BlockedBy: []string{to}} },
 		"parent":     func(to string) CreateInput { return CreateInput{Title: "t", Parent: to} },
 	} {
-		s, _ := batchStore(t)
+		s, _ := newMemStore(t)
 		_, err := s.CreateBatch([]BatchEntry{
 			{Ref: "a", CreateInput: edge("b")},
 			{Ref: "b", CreateInput: edge("a")},
@@ -276,14 +265,14 @@ func TestCreateBatch_Cycle_NamesTheRefsNotTheAllocatedIDs(t *testing.T) {
 		if !errors.As(err, &ve) || ve.Field != field {
 			t.Fatalf("%s: want the cycle validation error, got %v", field, err)
 		}
-		if !strings.Contains(ve.Message, "a -> b -> a") || strings.Contains(ve.Message, "x-") {
+		if !strings.Contains(ve.Message, "a -> b -> a") || strings.Contains(ve.Message, "agt-") {
 			t.Errorf("%s: message = %q, want the cycle in refs and no allocated ID", field, ve.Message)
 		}
 	}
 }
 
 func TestCreateBatch_PaddedRefAndEdge_ResolveAsTrimmed(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	res, err := s.CreateBatch([]BatchEntry{
 		{Ref: " a", CreateInput: CreateInput{Title: "a"}},
 		{CreateInput: CreateInput{Title: "b", Parent: "a ", BlockedBy: []string{"a "}, Related: []string{" a"}}},
@@ -298,7 +287,7 @@ func TestCreateBatch_PaddedRefAndEdge_ResolveAsTrimmed(t *testing.T) {
 }
 
 func TestCreateBatch_StoreCannotBeListed_BlamesNoEntry(t *testing.T) {
-	s, m := batchStore(t)
+	s, m := newMemStore(t)
 	ioErr := errors.New("simulated EIO")
 	m.FailOn("ReadDir", s.dir, ioErr)
 
@@ -310,12 +299,12 @@ func TestCreateBatch_StoreCannotBeListed_BlamesNoEntry(t *testing.T) {
 }
 
 func TestCreateBatch_AllocatedIDs_AreDistinct(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	entries := make([]BatchEntry, maxBatchEntries)
 	for i := range entries {
 		entries[i].Title = "t"
 	}
-	entries[0].ID = "x-aaaaaa"
+	entries[0].ID = "agt-aaaaaa"
 	res, err := s.CreateBatch(entries)
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +319,7 @@ func TestCreateBatch_AllocatedIDs_AreDistinct(t *testing.T) {
 }
 
 func TestUpdate_ParentCycle_IsRefused(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	a := mustCreate(t, s, CreateInput{Title: "a"})
 	b := mustCreate(t, s, CreateInput{Title: "b", Parent: a.ID})
 	c := mustCreate(t, s, CreateInput{Title: "c", Parent: b.ID})
@@ -349,7 +338,7 @@ func TestUpdate_ParentCycle_IsRefused(t *testing.T) {
 }
 
 func TestCreateBatch_EntryRelatedToItself_WritesNothing(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	_, err := s.CreateBatch([]BatchEntry{{Ref: "a", CreateInput: CreateInput{Title: "a", Related: []string{"a"}}}})
 	var ve *ValidationError
 	if !errors.As(err, &ve) || ve.Field != "related" {
@@ -361,17 +350,17 @@ func TestCreateBatch_EntryRelatedToItself_WritesNothing(t *testing.T) {
 // A set cut short between two writes must leave only issues whose edges
 // resolve, so the files land referenced-first whatever the entry order.
 func TestCreateBatch_WritesReferencedEntriesFirst(t *testing.T) {
-	s, m := batchStore(t)
+	s, m := newMemStore(t)
 	diskFull := errors.New("simulated disk full")
 	// The child comes first in the set. Were it also written first, the epic's
 	// failing write would find it on disk and have to remove it — and that
 	// removal is rigged to fail and show up in the error.
-	m.FailOn("WriteAtomic", s.filePath("x-epic01"), diskFull)
-	m.FailOn("Remove", s.filePath("x-child1"), errors.New("the child was on disk before its parent"))
+	m.FailOn("WriteAtomic", s.filePath("agt-epic01"), diskFull)
+	m.FailOn("Remove", s.filePath("agt-child1"), errors.New("the child was on disk before its parent"))
 
 	_, err := s.CreateBatch([]BatchEntry{
-		{CreateInput: CreateInput{ID: "x-child1", Title: "child", Parent: "e"}},
-		{Ref: "e", CreateInput: CreateInput{ID: "x-epic01", Title: "epic", Type: TypeEpic}},
+		{CreateInput: CreateInput{ID: "agt-child1", Title: "child", Parent: "e"}},
+		{Ref: "e", CreateInput: CreateInput{ID: "agt-epic01", Title: "epic", Type: TypeEpic}},
 	})
 	var be *BatchEntryError
 	if !errors.Is(err, diskFull) || !errors.As(err, &be) || be.Index != 1 {
@@ -400,7 +389,7 @@ func TestCreateBatch_Denied_CarriesTheHintsOfTheEntriesThatPassed(t *testing.T) 
 }
 
 func TestCreateBatch_InvalidField_WritesNothing(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	_, err := s.CreateBatch([]BatchEntry{
 		{CreateInput: CreateInput{Title: "ok"}},
 		{CreateInput: CreateInput{Title: ""}},
@@ -413,7 +402,7 @@ func TestCreateBatch_InvalidField_WritesNothing(t *testing.T) {
 }
 
 func TestCreateBatch_OneEntryOverTheBound_WritesNothing(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	entries := make([]BatchEntry, maxBatchEntries+1)
 	for i := range entries {
 		entries[i].Title = "t"
@@ -429,7 +418,7 @@ func TestCreateBatch_OneEntryOverTheBound_WritesNothing(t *testing.T) {
 }
 
 func TestCreateBatch_EmptySet_IsRefused(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	var ve *ValidationError
 	if _, err := s.CreateBatch(nil); !errors.As(err, &ve) {
 		t.Errorf("want a validation error for an empty set, got %v", err)
@@ -490,14 +479,14 @@ func TestCreateBatch_Allowed_RunsEveryPreHookBeforeTheFirstPostHook(t *testing.T
 }
 
 func TestCreateBatch_WriteFailsMidSet_RemovesWhatWasWritten(t *testing.T) {
-	s, m := batchStore(t)
+	s, m := newMemStore(t)
 	diskFull := errors.New("simulated disk full")
-	m.FailOn("WriteAtomic", s.filePath("x-bbbbbb"), diskFull)
+	m.FailOn("WriteAtomic", s.filePath("agt-bbbbbb"), diskFull)
 
 	_, err := s.CreateBatch([]BatchEntry{
-		{CreateInput: CreateInput{ID: "x-aaaaaa", Title: "lands, then is removed"}},
-		{CreateInput: CreateInput{ID: "x-bbbbbb", Title: "fails"}},
-		{CreateInput: CreateInput{ID: "x-cccccc", Title: "never reached"}},
+		{CreateInput: CreateInput{ID: "agt-aaaaaa", Title: "lands, then is removed"}},
+		{CreateInput: CreateInput{ID: "agt-bbbbbb", Title: "fails"}},
+		{CreateInput: CreateInput{ID: "agt-cccccc", Title: "never reached"}},
 	})
 	var be *BatchEntryError
 	if !errors.Is(err, diskFull) || !errors.As(err, &be) || be.Index != 1 {
@@ -507,10 +496,10 @@ func TestCreateBatch_WriteFailsMidSet_RemovesWhatWasWritten(t *testing.T) {
 }
 
 func TestCreateBatch_SuppliedIDRepeatedInTheSet_IsRefused(t *testing.T) {
-	s, _ := batchStore(t)
+	s, _ := newMemStore(t)
 	_, err := s.CreateBatch([]BatchEntry{
-		{CreateInput: CreateInput{ID: "x-aaaaaa", Title: "a"}},
-		{CreateInput: CreateInput{ID: "x-aaaaaa", Title: "b"}},
+		{CreateInput: CreateInput{ID: "agt-aaaaaa", Title: "a"}},
+		{CreateInput: CreateInput{ID: "agt-aaaaaa", Title: "b"}},
 	})
 	if !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("want ErrAlreadyExists, got %v", err)
@@ -519,8 +508,8 @@ func TestCreateBatch_SuppliedIDRepeatedInTheSet_IsRefused(t *testing.T) {
 }
 
 func TestCreateBatch_RefusedEntry_CarriesItsRefTrimmed(t *testing.T) {
-	s, _ := batchStore(t)
-	_, err := s.CreateBatch([]BatchEntry{{Ref: " a ", CreateInput: CreateInput{Title: "a", Parent: "x-gone00"}}})
+	s, _ := newMemStore(t)
+	_, err := s.CreateBatch([]BatchEntry{{Ref: " a ", CreateInput: CreateInput{Title: "a", Parent: "agt-gone00"}}})
 	var be *BatchEntryError
 	if !errors.As(err, &be) || be.Ref != "a" {
 		t.Fatalf("want a BatchEntryError with ref %q, got %v", "a", err)

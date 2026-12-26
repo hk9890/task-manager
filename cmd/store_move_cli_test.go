@@ -18,7 +18,7 @@
 
 // L4 CLI tests for `store move` (CLI-SPEC §2.1, CONFIG-SPEC §5): promoting a
 // local store to central, renaming a central store, and re-pointing an entry at
-// a moved project. Uses taskmgrCentral from central_cli_test.go, which isolates
+// a moved project. Uses taskmgrCentral from harness_cli_test.go, which isolates
 // TASKMGR_HOME in a temp dir.
 package cmd_test
 

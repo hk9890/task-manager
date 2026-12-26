@@ -24,7 +24,7 @@ package tasks
 // (original, edit revision, or tombstone). No prior document is ever rewritten.
 //
 // Rules (load-bearing):
-//   - appendCommentDoc uses vfs.Append (O_APPEND + fsync) — never rewrite.
+//   - appendCommentDocs uses vfs.Append (O_APPEND + fsync) — never rewrite.
 //   - All disk access goes through the vfs.FS seam; no os import here.
 //   - resolveComments and sanitizeCommentBody are PURE: no FS, no os import.
 //   - newCommentID is pure: random, no stream read.
@@ -133,16 +133,21 @@ func marshalCommentDoc(c Comment) []byte {
 	return append([]byte(docSeparator), indentTabBlocks(buf.Bytes())...)
 }
 
-// appendCommentDoc serializes c and appends it to the sidecar at path using
-// vfs.Append (O_APPEND + fsync). It ensures the comments directory exists.
-// Must be called while holding the store lock.
-func appendCommentDoc(fs vfs.FS, path string, c Comment) error {
+// appendCommentDocs serializes docs and appends them to the sidecar at path with
+// one vfs.Append (O_APPEND + fsync), so they land together or not at all. It
+// ensures the comments directory exists. Must be called while holding the store
+// lock.
+func appendCommentDocs(fs vfs.FS, path string, docs ...Comment) error {
 	// Ensure the comments/ directory exists (lazy creation).
 	dir := filepath.Dir(path)
 	if err := fs.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("comments dir: %w", err)
 	}
-	return fs.Append(path, marshalCommentDoc(c), 0o644)
+	var stream []byte
+	for _, doc := range docs {
+		stream = append(stream, marshalCommentDoc(doc)...)
+	}
+	return fs.Append(path, stream, 0o644)
 }
 
 // readCommentStream reads the sidecar at path and returns all comment
@@ -642,7 +647,7 @@ func (s *Store) moveInlineComments(id string, legacy []legacyComment, perm iofs.
 			Created: created,
 			Body:    sanitizeCommentBody(lc.Body),
 		}
-		if err := appendCommentDoc(s.fs, sidecarPath, c); err != nil {
+		if err := appendCommentDocs(s.fs, sidecarPath, c); err != nil {
 			return fmt.Errorf("migrate comment to sidecar: %w", err)
 		}
 		migrated[commentID] = struct{}{}
@@ -738,7 +743,7 @@ func (s *Store) AddComment(id string, by Actor, body string) (*Comment, error) {
 			return err
 		}
 
-		if err := appendCommentDoc(s.fs, sidecarPath, c); err != nil {
+		if err := appendCommentDocs(s.fs, sidecarPath, c); err != nil {
 			s.logIOError(opCommentAdd, iss.ID, err)
 			return err
 		}
@@ -780,7 +785,7 @@ func (s *Store) EditComment(id, commentID string, by Actor, body string) (*Comme
 			return err
 		}
 
-		if err := appendCommentDoc(s.fs, sidecarPath, c); err != nil {
+		if err := appendCommentDocs(s.fs, sidecarPath, c); err != nil {
 			s.logIOError(opCommentEdit, iss.ID, err)
 			return err
 		}
@@ -818,7 +823,7 @@ func (s *Store) DeleteComment(id, commentID string, by Actor) error {
 			return err
 		}
 
-		if err := appendCommentDoc(s.fs, sidecarPath, c); err != nil {
+		if err := appendCommentDocs(s.fs, sidecarPath, c); err != nil {
 			s.logIOError(opCommentDelete, iss.ID, err)
 			return err
 		}

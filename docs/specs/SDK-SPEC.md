@@ -1117,7 +1117,12 @@ func (s *Store) RemoveRelated(a, b string) error           // severs both sides
   works in dependency order and translates foreign IDs to taskmgr IDs. It writes the
   comment sidecar with the supplied provenance and timestamps. Because validation is
   up-front, a rejected record (e.g. a control character in a comment body) leaves
-  **nothing** behind. By default `Import` runs with hooks **omitted**
+  **nothing** behind. A write that fails, the comment log included, removes the files
+  the import created and reports any it could not remove: the same record can be
+  imported again, no post-hook runs, and a comment sidecar that was there before keeps
+  its content. As for `CreateBatch`, this covers a failure, not a crash: a process
+  killed before the comment log lands leaves the issue without its comments. By
+  default `Import` runs with hooks **omitted**
   ([decision 0010](../decisions/0010-a-gate-has-no-bypass.md)) — bulk loading should
   not fire a gate per issue; set `ImportInput.RunHooks` to gate/notify each imported
   transition like an ordinary write.
