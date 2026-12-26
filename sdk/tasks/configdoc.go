@@ -36,10 +36,6 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// yamlIndent matches the encoder settings used everywhere else in the store, so
-// a rewritten file does not reindent itself relative to the one init wrote.
-const yamlIndent = 4
-
 // applyConfigToDoc renders cfg into old, a store config.yaml (which may be empty
 // for a new store), preserving unknown keys, key order, and comments.
 func applyConfigToDoc(old []byte, cfg Config) ([]byte, error) {
@@ -243,7 +239,7 @@ func matchUseNode(oldNodes []*yaml.Node, used []bool, ref PackageRef) *yaml.Node
 func (d configDoc) encode() ([]byte, error) {
 	buf := bytes.NewBuffer(bytes.Clone(d.text))
 	enc := yaml.NewEncoder(buf)
-	enc.SetIndent(yamlIndent)
+	enc.SetIndent(2)
 	if err := enc.Encode(d.node); err != nil {
 		return nil, err
 	}

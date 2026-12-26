@@ -257,6 +257,39 @@ func TestStoredEdgeFault_RewordsOnlyAFaultInTheStoredList(t *testing.T) {
 	}
 }
 
+func TestReopenCycle_IsACycleThroughAnotherIssue(t *testing.T) {
+	const hint = "; this issue is closed, so remove another step of it with 'taskmgr dep rm'"
+	cases := []struct {
+		name      string
+		blockedBy []string
+		want      string // empty when the reopen closes no cycle
+	}{
+		{name: "no blocker"},
+		{name: "a blocker that does not lead back", blockedBy: []string{"agt-free"}},
+		{name: "a blocker that names no open issue", blockedBy: []string{"agt-gone"}},
+		{name: "only itself", blockedBy: []string{"agt-1"}},
+		{name: "a blocker that leads back", blockedBy: []string{"agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
+		{name: "itself and a blocker that leads back", blockedBy: []string{"agt-1", "agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			iss := openIssue("agt-1", func(i *Issue) { i.BlockedBy = c.blockedBy })
+			idx := indexOf(openIssue("agt-free", nil), openIssue("agt-waits", func(i *Issue) { i.BlockedBy = []string{"agt-1"} }))
+			got := reopenCycle(iss, idx)
+			if c.want == "" {
+				if got != nil {
+					t.Errorf("got %v, want no cycle", got)
+				}
+			} else {
+				wantRefusal(t, got, "blocked_by", c.want)
+			}
+			if idx["agt-1"] != iss {
+				t.Error("the index does not hold the issue as it will be written")
+			}
+		})
+	}
+}
+
 func TestDropEdge_RemovesEveryOccurrenceAndReportsAChange(t *testing.T) {
 	cases := []struct {
 		name     string

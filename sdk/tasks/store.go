@@ -1419,9 +1419,16 @@ func (s *Store) requestedTransition(iss *Issue, req transitionRequest) (transiti
 func (s *Store) checkTransition(iss *Issue, method transition) (map[string]*Issue, error) {
 	switch method {
 	case transReopen:
-		// Reopen accepts a dependency cycle that Update refuses (SDK-SPEC §4).
-		// Without this case it refuses the cycle too.
-		return nil, nil
+		// Not the other checks of Update: a closed issue takes no edit, so Reopen
+		// has to accept a stored fault for it to be repaired at all (SDK-SPEC §4).
+		if len(iss.BlockedBy) == 0 {
+			return nil, nil
+		}
+		idx, _, err := s.index()
+		if err != nil {
+			return nil, err
+		}
+		return idx, reopenCycle(iss, idx)
 	case transClose:
 		return nil, s.validateWrite(iss)
 	default:

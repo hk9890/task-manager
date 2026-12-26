@@ -598,8 +598,9 @@ There is no same-type constraint: any issue may parent or block any other.
   chain. Only a cycle through the issue being written counts: an issue may be blocked by
   one that lies on a stored cycle of others. Both walks cover the hot directory only: an
   edge into `closed/` ends the walk, so a cycle that runs through a closed issue is
-  accepted while that issue is closed. A file edited by hand can hold
-  a cycle too. A reader must end its walk on one.
+  accepted while that issue is closed, and the reopen that would make a `blocked_by`
+  cycle live is refused ([SDK-SPEC §4](SDK-SPEC.md#write-validated-under-the-lock)). A file
+  edited by hand can hold a cycle too. A reader must end its walk on one.
 
 Ready/blocked are **derived from the dependency graph, not from the `status`
 field**. The `blocked` *status value* is a manual label: the engine never sets or

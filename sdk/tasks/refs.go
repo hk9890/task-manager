@@ -110,6 +110,22 @@ func checkRefs(iss *Issue, idx map[string]*Issue, isInClosed closedStat, stored 
 	return firstIntroduced(iss, violations, edgesUnchanged, stored)
 }
 
+// reopenCycle refuses the reopen of iss when that makes a dependency cycle live,
+// and puts iss into idx, the index of the open issues. A self-edge is no such
+// cycle: only iss holds it, and iss takes no edit while it is closed, so a refusal
+// would keep it closed for good.
+func reopenCycle(iss *Issue, idx map[string]*Issue) error {
+	withoutSelfEdge := cloneIssue(iss)
+	dropEdge(&withoutSelfEdge.BlockedBy, iss.ID)
+	idx[iss.ID] = withoutSelfEdge
+	cycle := findCycle(idx, iss.ID)
+	idx[iss.ID] = iss
+	if cycle == "" {
+		return nil
+	}
+	return invalid("blocked_by", "dependency cycle: %s; this issue is closed, so remove another step of it with 'taskmgr dep rm'", cycle)
+}
+
 // refExists reports whether an ID is resolvable: either in the hot index idx or
 // in the closed/ partition.
 func refExists(idx map[string]*Issue, isInClosed closedStat, id string) (bool, error) {
