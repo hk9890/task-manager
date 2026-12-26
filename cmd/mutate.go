@@ -294,8 +294,29 @@ var relRmCmd = &cobra.Command{
 var commentCmd = &cobra.Command{
 	Use:     "comment",
 	Aliases: []string{"comments"},
-	Short:   "Add, edit or delete issue comments (to read them: show <id> --fields comments)",
+	Short:   "Add, list, edit or delete issue comments",
+	// requireSubcommand suggests a near miss only within this distance.
+	SuggestionsMinimumDistance: 2,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		// An issue id or an issue link holds a dash; no subcommand does.
+		if len(args) == 0 || !strings.Contains(args[0], "-") {
+			return requireSubcommand(cmd, args)
+		}
+		if len(args) > 1 {
+			return &usageError{cmd: commentAddCmd, msg: "to add a comment, run 'taskmgr comment add <id> \"<text>\"'"}
+		}
+		return listComments(args)
+	},
 }
+
+var commentListCmd = &cobra.Command{
+	Use:   "list <id> [more ids...]",
+	Short: "Print the comments of one or more issues (the same as show <id> --comments)",
+	Args:  cobra.MinimumNArgs(1),
+	RunE:  func(_ *cobra.Command, args []string) error { return listComments(args) },
+}
+
+func listComments(ids []string) error { return showIssues(ids, []string{"comments"}) }
 
 // Each comment subcommand gets its own flag struct. They shared one, which made
 // per-subcommand defaults impossible and coupled three commands through a
@@ -551,7 +572,7 @@ func init() {
 	commentRmCmd.Flags().StringVar(&commentRmFlags.author, "author", "", "comment author for tombstone (default: $USER)")
 	addActorFlags(commentRmCmd, &commentRmFlags.agent, &commentRmFlags.session)
 
-	commentCmd.AddCommand(commentAddCmd, commentEditCmd, commentRmCmd)
+	commentCmd.AddCommand(commentAddCmd, commentListCmd, commentEditCmd, commentRmCmd)
 
 	rootCmd.AddCommand(updateCmd, closeCmd, depCmd, relCmd, commentCmd)
 }

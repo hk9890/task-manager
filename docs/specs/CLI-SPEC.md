@@ -761,6 +761,7 @@ a partial result.
 | Flag | Meaning |
 |---|---|
 | `--fields <name,...>` | Print only the named fields. A name is a top-level key of `detailDTO` (§6); an unknown one is misuse, and the message lists the valid names. |
+| `--comments` | Short for `--fields comments`. Beside `--fields` it adds the comments to the named fields. |
 
 A name selects a **line of the human block**, and with it every key that line is
 rendered from: `type` and `priority`, `agent` and `session`, `closed` and
@@ -777,13 +778,12 @@ as "this issue has none". Names are trimmed and empty ones dropped (`status, cre
 works); a `--fields` value that names nothing is misuse and never falls back to the
 full output.
 
-A body larger than 4096 bytes is **truncated in human output**, followed by a
+**At a terminal**, a body larger than 4096 bytes is **truncated**, followed by a
 notice giving its full size and, when the body lives in the content sidecar
-(TASK-STORAGE-SPEC §4.6), its path. Truncation is a display choice only: `--json`
-always carries the complete body, because a script or an agent asked for all of
-it, and so does human output when `--fields` names `description`. Bodies are
-unbounded, so a doc holding a generated page would otherwise flood a terminal on
-every `show`.
+(TASK-STORAGE-SPEC §4.6), its path. Bodies are unbounded, so a doc holding a generated
+page would otherwise flood the terminal on every `show`. Every other output carries the
+complete body: a pipe or a file, `--json`, `--fields` with `description`, and a run by a
+coding agent (§1.1), also in a pseudo-terminal: an agent that reads an excerpt works from half an issue.
 
 - **Output (JSON):** an array of `detailDTO` (§6), one element per ID in argument
   order — an array of one for a single ID. Never truncated. A shape that followed the
@@ -1188,6 +1188,15 @@ argument or `--file`.
   CRLF normalized) so they store as readable block scalars.
 - **Output (JSON):** `commentDTO` for the new comment (including its `id`), so
   callers can use the id for a later `comment edit` or `comment rm`.
+
+### `taskmgr comment list <id> [more ids...]`
+
+Print the comments of each named issue: the same as `show <id> --comments`, in both
+output modes. `comment <id>` without a subcommand does the same, and `comments` is an
+alias of `comment`. `comment <id> <text>` writes nothing: it is misuse, and the message
+names `comment add`.
+
+- **Output (JSON):** as `show --fields comments`.
 
 ### `taskmgr comment edit <id> <comment-id> [body] [options]`
 

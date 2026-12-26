@@ -290,6 +290,7 @@ func TestShow_Fields_BodyExternal_DoesNotCarryTheBody(t *testing.T) {
 }
 
 func TestShow_TruncationNotice_NamesFieldsDescription(t *testing.T) {
+	atTerminal(t)
 	root := newStore(t)
 	a := createIssue(t, root, "--description", strings.Repeat("a", showBodyLimit+1))
 

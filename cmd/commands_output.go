@@ -48,8 +48,10 @@ type jsonOutput struct {
 var jsonOutputs = map[string]jsonOutput{
 	"blocked":             {prints: []blockedDTO{}},
 	"close":               {prints: mutationDTO{}},
+	"comment":             {prints: []detailDTO{}},
 	"comment add":         {prints: commentDTO{}},
 	"comment edit":        {prints: commentDTO{}},
+	"comment list":        {prints: []detailDTO{}},
 	"comment rm":          {prints: commentDeleteDTO{}},
 	"config get":          {prints: configValueDTO{}},
 	"config keys":         {prints: []configKeyDTO{}},

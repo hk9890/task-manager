@@ -44,12 +44,13 @@ EOF
 clear a body, pass `update --description ''`.
 
 A body of any size is accepted. A very large one is stored in a file beside the issue
-rather than inside it; `show` truncates it on screen and says so, while `--json` and
-`show <id> --fields description` always return the whole thing.
+rather than inside it. At a terminal, `show` truncates a long body and says so;
+`show <id> --fields description`, `--json`, a pipe and a coding agent get the whole thing.
 
 ## Comments
 
-`taskmgr comment add <id> "..."` appends to an issue's comment log. Comments are
+`taskmgr comment add <id> "..."` appends to an issue's comment log, and
+`taskmgr comment list <id>` prints it alone. Comments are
 append-only: an edit adds a revision that supersedes the earlier text, and a delete adds a
 tombstone. The original stays in the file as history while `show` renders only what is
 current — so nothing is ever silently rewritten.

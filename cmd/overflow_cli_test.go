@@ -17,8 +17,7 @@
 //go:build integration
 
 // L4 CLI tests for documents and body overflow, driven through the built binary:
-// creating a doc from a file, the truncated human `show` versus the complete
-// JSON one, and docs staying out of `ready` while remaining listable and
+// creating a doc from a file, the complete body in a piped `show`, and docs staying out of `ready` while remaining listable and
 // searchable.
 package cmd_test
 
@@ -91,9 +90,9 @@ func TestL4_Doc_CreateFromFileOverflows(t *testing.T) {
 	}
 }
 
-// TestL4_Show_TruncatesHumanKeepsJSON: the terminal gets a bounded excerpt and a
-// pointer; --json gets every byte, because a script asked for the whole thing.
-func TestL4_Show_TruncatesHumanKeepsJSON(t *testing.T) {
+// TestL4_Show_PipedOutputIsComplete: a pipe and --json get every byte, because a
+// script or an agent reads them. The excerpt at a terminal is in render_body_test.go.
+func TestL4_Show_PipedOutputIsComplete(t *testing.T) {
 	root := initStore(t, "l4s")
 	page := bigHTML("show-marker")
 	id := createDoc(t, root, "Auth redesign", writeTempFile(t, "page.html", page))
@@ -102,11 +101,8 @@ func TestL4_Show_TruncatesHumanKeepsJSON(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("show: exit %d, stderr: %s", code, stderr)
 	}
-	if len(human) >= len(page) {
-		t.Fatalf("human show must be truncated: got %d bytes for a %d-byte body", len(human), len(page))
-	}
-	if !strings.Contains(human, "body is") || !strings.Contains(human, "content/"+id) {
-		t.Fatalf("truncation notice must point at the content file, got:\n%s", human)
+	if !strings.Contains(human, strings.TrimSpace(page)) || strings.Contains(human, "body is") {
+		t.Fatalf("piped show must carry the complete body: got %d bytes for a %d-byte body", len(human), len(page))
 	}
 
 	jsonOut, stderr, code := taskmgr(t, root, "--json", "show", id)
