@@ -1120,6 +1120,10 @@ Move a closed issue back to the active set, clear its closed timestamp/reason, a
 set its status to `open`. No-op on an already-active issue. (To reopen directly into
 another status, use `update --status`.)
 
+Refused when the issue would close a dependency cycle with open issues, with
+`blocked_by: dependency cycle: <id> -> … -> <id>; this issue is closed, so remove another
+step of it with 'taskmgr dep rm'`.
+
 ### `taskmgr dep add <dependent> <blocker>`
 
 Record that `<dependent>` is blocked by `<blocker>`. Idempotent; rejects

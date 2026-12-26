@@ -146,6 +146,10 @@ Closing moves the file into the store's `closed/` directory, and `list` and `sea
 by default. Add `--all`, or ask for it: `taskmgr list -q 'status == "closed"'`.
 `taskmgr show <id>` finds it either way, and `taskmgr reopen <id>` brings it back.
 
+A reopen that fails with `dependency cycle: a -> b -> a` would leave both issues blocked
+for good. The first step belongs to the closed issue, which you cannot edit: remove a later
+one with `taskmgr dep rm b a`, then reopen.
+
 ## Two commands at once
 
 Writes serialize on a lock over the whole store, so a second writer waits rather than

@@ -115,8 +115,8 @@ use:
 	if !strings.Contains(string(got), "future_use_key: keep-me") {
 		t.Errorf("an unrelated entry's unknown key was dropped:\n%s", got)
 	}
-	if !strings.Contains(string(got), "name: second") {
-		t.Errorf("the added package is missing:\n%s", got)
+	if want := "use:\n  - name: doc-policy\n    future_use_key: keep-me\n  - name: second\n"; !strings.Contains(string(got), want) {
+		t.Errorf("got\n%s\nwant the list with both packages, at the indent of TASK-STORAGE-SPEC §6:\n%s", got, want)
 	}
 }
 

@@ -163,7 +163,10 @@ var reopenCmd = &cobra.Command{
 	Short: "Move a closed issue back to the active set",
 	Long: `Move a closed issue back to the active set: clear its closed timestamp and
 close_reason, set status to open, and move the file from closed/ back to the
-hot directory.`,
+hot directory.
+
+Refused when the issue would close a dependency cycle with open issues. Remove
+the dependency of an open issue on it with 'taskmgr dep rm', then reopen.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var refs issueRefs

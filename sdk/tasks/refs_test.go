@@ -257,6 +257,60 @@ func TestStoredEdgeFault_RewordsOnlyAFaultInTheStoredList(t *testing.T) {
 	}
 }
 
+func TestReopenCycle_IsALiveCycleThroughAnotherIssue(t *testing.T) {
+	const hint = "; this issue is closed, so remove another step of it with 'taskmgr dep rm'"
+	blockedBy := func(ids ...string) func(*Issue) { return func(i *Issue) { i.BlockedBy = ids } }
+	hot := indexOf(
+		openIssue("agt-free", nil),
+		openIssue("agt-waits", blockedBy("agt-1")),
+		openIssue("agt-far", blockedBy("agt-free", "agt-waits")),
+		openIssue("agt-loop1", blockedBy("agt-loop2")),
+		openIssue("agt-loop2", blockedBy("agt-loop1")),
+		openIssue("agt-done", func(i *Issue) {
+			i.Status = StatusClosed
+			i.BlockedBy = []string{"agt-1"}
+		}),
+	)
+	unreadable := errors.New("closed: permission denied")
+	open := func(id string) (*Issue, error) {
+		if id == "agt-unreadable" {
+			return nil, unreadable
+		}
+		if iss := hot[id]; iss != nil {
+			return iss, nil
+		}
+		return nil, errNotFound(id)
+	}
+	cases := []struct {
+		name      string
+		blockedBy []string
+		want      string // empty when the reopen closes no cycle
+	}{
+		{name: "no blocker"},
+		{name: "a blocker that does not lead back", blockedBy: []string{"agt-free"}},
+		{name: "a blocker outside the hot directory", blockedBy: []string{"agt-gone"}},
+		{name: "a blocker on a cycle of others", blockedBy: []string{"agt-loop1"}},
+		{name: "a blocker with a closed status leads back", blockedBy: []string{"agt-done"}},
+		{name: "only itself", blockedBy: []string{"agt-1"}},
+		{name: "a blocker leads back", blockedBy: []string{"agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
+		{name: "a chain leads back", blockedBy: []string{"agt-far"}, want: "dependency cycle: agt-1 -> agt-far -> agt-waits -> agt-1" + hint},
+		{name: "itself and a blocker that leads back", blockedBy: []string{"agt-1", "agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := reopenCycle(openIssue("agt-1", blockedBy(c.blockedBy...)), open)
+			if c.want != "" {
+				wantRefusal(t, err, "blocked_by", c.want)
+			} else if err != nil {
+				t.Errorf("got %v, want no cycle", err)
+			}
+		})
+	}
+	if err := reopenCycle(openIssue("agt-1", blockedBy("agt-unreadable")), open); !errors.Is(err, unreadable) {
+		t.Errorf("got %v, want the lookup error", err)
+	}
+}
+
 func TestDropEdge_RemovesEveryOccurrenceAndReportsAChange(t *testing.T) {
 	cases := []struct {
 		name     string

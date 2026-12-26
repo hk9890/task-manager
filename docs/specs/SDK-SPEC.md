@@ -1152,9 +1152,13 @@ func (s *Store) RemoveRelated(a, b string) error           // severs both sides
   `closed/`. `Reopen` always lands on
   `open`; to reopen directly into another active status use `Update` with that
   `Status`. On an already-active issue `Reopen` is a no-op, returning it unchanged.
-  `Reopen` runs no reference check, so it can make live a cycle that runs through the
-  closed issue (storage §9); `Update` with a non-closed `Status` runs the check and
-  refuses it.
+  `Reopen` refuses to make live a `blocked_by` cycle that runs through the closed issue
+  and another one (storage §9): a `*ValidationError` on `blocked_by` that names the
+  cycle. It accepts every other stored fault, such as a dangling reference, a parent
+  cycle or a self-edge, which `Update` with a non-closed `Status` refuses: a closed
+  issue takes no edit, so only a reopen lets a caller repair it. To find the cycle,
+  `Reopen` reads the open issues that the issue's blockers lead to, and fails when it
+  cannot read one of them.
 - **`AddRelated` / `RemoveRelated`** manage the non-blocking `related` link, the
   peer to `AddDep`/`RemoveDep` for `blocked_by`. The relationship is **symmetric**:
   `AddRelated(a, b)` stores the edge on `a` (idempotent; rejects a self-link and a
@@ -1399,7 +1403,8 @@ the offending field is refused as usual; a write that only removes entries from 
 holds a duplicate or a non-ID value. Without the rule, an invalid field that no input
 struct exposes would freeze its issue: it could never be closed or re-linked.
 
-The rule covers dangling references and cycles too. An `Update` that leaves `Parent`
+The rule covers dangling references and cycles too, except that a reopen counts as the
+write that introduces a cycle ([§4](#write-validated-under-the-lock)). An `Update` that leaves `Parent`
 alone passes on a stored parent cycle or a dangling parent, and an `Update` that sets
 `Parent` to another value or to `""` repairs it. `RemoveDep` and `RemoveRelated` repair
 a stored `blocked_by` or `related` edge the same way; `AddDep` and `AddRelated` are

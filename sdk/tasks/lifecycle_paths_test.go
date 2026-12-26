@@ -378,8 +378,8 @@ func TestLifecyclePaths_HooksAnswer_HintsAndWarningsReachTheResult(t *testing.T)
 	}
 }
 
-// Update checks the whole issue and its references. Close checks the fields and
-// Reopen nothing, and neither reads the other issues of the store.
+// Update checks the whole issue and its references, Close checks the fields, and
+// Reopen checks only for a dependency cycle.
 func TestLifecyclePaths_ChecksBeforeTheHooks(t *testing.T) {
 	const gone = "agt-gone00"
 	cases := map[string]struct {
@@ -399,6 +399,7 @@ func TestLifecyclePaths_ChecksBeforeTheHooks(t *testing.T) {
 		"Update open on closed: a stored dangling reference": {true, func(iss *Issue) { iss.BlockedBy = []string{gone} }, pathOps["Update open"], "blocked_by", "does not exist"},
 		"Close: a stored dangling reference":                 {false, func(iss *Issue) { iss.BlockedBy = []string{gone} }, pathOps["Close"], "", ""},
 		"Reopen: a stored dangling reference":                {true, func(iss *Issue) { iss.BlockedBy = []string{gone} }, pathOps["Reopen"], "", ""},
+		"Reopen: a stored self-edge":                         {true, func(iss *Issue) { iss.BlockedBy = []string{iss.ID} }, pathOps["Reopen"], "", ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -459,10 +460,9 @@ func TestLifecyclePaths_MalformedHooks_AreReportedBeforeAnUnknownID(t *testing.T
 	}
 }
 
-// Whether Reopen has to refuse the cycle as Update does is specified in
-// SDK-SPEC §4; TestUpdate_ReopenIntoADependencyCycle_IsRefused is the other half.
-func TestReopen_IntoADependencyCycle_IsAccepted(t *testing.T) {
-	s, _ := newMemStore(t)
+// TestUpdate_ReopenIntoADependencyCycle_IsRefused is the same rule for Update.
+func TestReopen_IntoADependencyCycle_IsRefusedUntilAnOpenIssueDropsItsEdge(t *testing.T) {
+	s, m := newMemStore(t)
 	b := mustCreate(t, s, CreateInput{Title: "b"})
 	a := mustCreate(t, s, CreateInput{Title: "a", BlockedBy: []string{b.ID}})
 	if _, err := s.Close(a.ID, "done"); err != nil {
@@ -471,7 +471,59 @@ func TestReopen_IntoADependencyCycle_IsAccepted(t *testing.T) {
 	if err := s.AddDep(b.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
+	before := filesUnder(t, m, s.dir)
+
+	_, err := s.Reopen(a.ID)
+	wantRefusal(t, err, "blocked_by", "dependency cycle: "+a.ID+" -> "+b.ID+" -> "+a.ID+
+		"; this issue is closed, so remove another step of it with 'taskmgr dep rm'")
+	assertFiles(t, s, before)
+
+	if err := s.RemoveDep(b.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Reopen(a.ID); err != nil {
-		t.Errorf("Reopen = %v, want it accepted", err)
+		t.Errorf("Reopen without the cycle = %v, want it accepted", err)
+	}
+}
+
+func TestReopen_UnreadableIssue_StopsItOnlyAsABlocker(t *testing.T) {
+	const broken = "agt-broken"
+	for name, c := range map[string]struct {
+		blockedBy func(id string) string
+		refused   bool
+	}{
+		"the blocker":                {func(string) string { return broken }, true},
+		"unrelated, blocker is gone": {func(string) string { return "agt-gone00" }, false},
+		"unrelated, self-edge":       {func(id string) string { return id }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPathStore(t, true, func(iss *Issue) {
+				seedClosed(true)(iss)
+				iss.BlockedBy = []string{c.blockedBy(iss.ID)}
+			})
+			if err := p.mem.WriteAtomic(p.filePath(broken), []byte("no frontmatter"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := p.Reopen(p.id)
+			if (err != nil) != c.refused {
+				t.Errorf("Reopen = %v, want refused %v", err, c.refused)
+			}
+			if got := p.events(); c.refused && len(got) != 0 {
+				t.Errorf("events = %v, want none for a change the engine refuses", got)
+			}
+		})
+	}
+}
+
+func TestReopen_UnreadableClosedBlocker_IsNotRead(t *testing.T) {
+	p := newPathStore(t, true, func(iss *Issue) {
+		seedClosed(true)(iss)
+		iss.BlockedBy = []string{"agt-broken"}
+	})
+	if err := p.mem.WriteAtomic(p.closedFilePath("agt-broken"), []byte("no frontmatter"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Reopen(p.id); err != nil {
+		t.Errorf("Reopen = %v, want it accepted: a closed blocker ends the walk", err)
 	}
 }
