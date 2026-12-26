@@ -25,13 +25,6 @@ import (
 	"testing"
 )
 
-// isolatedHome points TASKMGR_HOME at an empty temp dir for one test, so a
-// --global write lands there instead of in the binary-wide home TestMain set.
-func isolatedHome(t *testing.T) {
-	t.Helper()
-	t.Setenv("TASKMGR_HOME", t.TempDir())
-}
-
 // ── the key catalog ──────────────────────────────────────────────────────────
 
 func TestConfigKeys_ListsBothScopesAndNeedsNoStore(t *testing.T) {

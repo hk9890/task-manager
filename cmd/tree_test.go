@@ -27,35 +27,6 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
-// treeStore builds the store every tree test reads:
-//
-//	tst-0001  epic   P0  Export "v2"
-//	  tst-0002  task  P1  Define schema
-//	  tst-0003  task  P2  Wire up export     blocked by tst-0002 and tst-0004
-//	tst-0004  task   P3  Outside blocker
-//
-// Priorities are distinct so the work order, and with it the output, is fixed.
-func treeStore(t *testing.T) (string, *tasks.Store) {
-	t.Helper()
-	root := t.TempDir()
-	s, err := tasks.Init(root, "tst")
-	if err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-	prio := func(p int) *int { return &p }
-	for _, in := range []tasks.CreateInput{
-		{ID: "tst-0001", Title: `Export "v2"`, Type: tasks.TypeEpic, Priority: prio(0)},
-		{ID: "tst-0002", Title: "Define schema", Priority: prio(1), Parent: "tst-0001"},
-		{ID: "tst-0004", Title: "Outside blocker", Priority: prio(3)},
-		{ID: "tst-0003", Title: "Wire up export", Priority: prio(2), Parent: "tst-0001", BlockedBy: []string{"tst-0002", "tst-0004"}},
-	} {
-		if _, err := s.Create(in); err != nil {
-			t.Fatalf("Create %s: %v", in.ID, err)
-		}
-	}
-	return root, s
-}
-
 func tree(t *testing.T, root string, args ...string) string {
 	t.Helper()
 	out, stderr, code := run(t, append([]string{"--dir", root, "tree"}, args...)...)

@@ -229,7 +229,7 @@ func TestTerminalLinks_WritesLinkTheIssueIDs(t *testing.T) {
 	if !regexp.MustCompile("^Created \x1b\\]8;;taskmgr://links/issue/(tst-[0-9a-z]+)\x1b\\\\tst-[0-9a-z]+\x1b\\]8;;\x1b\\\\\n$").MatchString(out) {
 		t.Errorf("create: %q", out)
 	}
-	out, _, _ = run(t, "--dir", root, "create", "--from", writeSetFile(t, "- ref: r1\n  title: from a file\n"))
+	out, _, _ = run(t, "--dir", root, "create", "--from", tempFile(t, "- ref: r1\n  title: from a file\n"))
 	if !strings.HasPrefix(out, "Created \x1b]8;;taskmgr://links/issue/") || !strings.HasSuffix(out, "\x1b]8;;\x1b\\  (r1)\n") {
 		t.Errorf("create --from: %q", out)
 	}

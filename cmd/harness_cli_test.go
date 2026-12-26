@@ -27,9 +27,11 @@ package cmd_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -99,6 +101,63 @@ func taskmgrBin(t *testing.T) string {
 	return _taskmgrBinPath
 }
 
+// taskmgrCentral runs the binary from working dir with TASKMGR_HOME set, so the
+// per-user central root is an isolated temp dir (no real ~/.taskmgr touched).
+func taskmgrCentral(t *testing.T, workDir, home string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	return taskmgrCentralEnv(t, workDir, home, nil, args...)
+}
+
+// taskmgrCentralEnv is taskmgrCentral with extra environment entries appended
+// after TASKMGR_HOME, for tests that need to set a variable themselves.
+func taskmgrCentralEnv(t *testing.T, workDir, home string, extraEnv []string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	return taskmgrCentralIn(t, "", workDir, home, extraEnv, args...)
+}
+
+// taskmgrCentralCwd runs the binary with its process working directory set to
+// cwd and --dir passed verbatim, so a test can exercise a *relative* --dir.
+func taskmgrCentralCwd(t *testing.T, cwd, home, dirFlag string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	return taskmgrCentralIn(t, cwd, dirFlag, home, nil, args...)
+}
+
+// taskmgrCentralIn is the shared core: cwd (empty → inherit), the --dir value,
+// an isolated TASKMGR_HOME, and any extra environment.
+func taskmgrCentralIn(t *testing.T, cwd, dirFlag, home string, extraEnv []string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	bin := taskmgrBin(t)
+	cmd := exec.Command(bin, append([]string{"--dir", dirFlag}, args...)...)
+	cmd.Dir = cwd
+	cmd.Env = append(append(os.Environ(), "TASKMGR_HOME="+home), extraEnv...)
+	var o, e strings.Builder
+	cmd.Stdout = &o
+	cmd.Stderr = &e
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			code = 1
+		}
+	}
+	return o.String(), e.String(), code
+}
+
+type whereJSON struct {
+	Kind        string `json:"kind"`
+	Store       string `json:"store"`
+	StorePath   string `json:"store_path"`
+	ProjectPath string `json:"project_path"`
+}
+
+type storeListJSON struct {
+	Path      string `json:"path"`
+	Store     string `json:"store"`
+	StorePath string `json:"store_path"`
+	Health    string `json:"health"`
+	Detail    string `json:"detail"`
+}
+
 // ── store fixtures ───────────────────────────────────────────────────────────
 
 // initStore creates a temp directory with an empty store using prefix, and
@@ -126,18 +185,16 @@ func newTestStoreDir(t *testing.T) (string, string) {
 }
 
 // newStoreWithOpenAndClosed creates a temp store holding one open and one closed
-// issue, and returns (root, openID, closedID). The two carry area:hot and
-// area:cold labels so label-scoped queries have something to select, and share
-// the word "task" in their titles so a text search can match both.
+// issue, and returns (root, openID, closedID).
 func newStoreWithOpenAndClosed(t *testing.T, prefix string) (root, openID, closedID string) {
 	t.Helper()
 	root = t.TempDir()
 	s := initStoreAt(t, root, prefix)
-	open, err := unwrap(s.Create(tasks.CreateInput{Title: "active task", Labels: []string{"area:hot"}}))
+	open, err := unwrap(s.Create(tasks.CreateInput{Title: "active task"}))
 	if err != nil {
 		t.Fatalf("Create open: %v", err)
 	}
-	closed, err := unwrap(s.Create(tasks.CreateInput{Title: "done task", Labels: []string{"area:cold"}}))
+	closed, err := unwrap(s.Create(tasks.CreateInput{Title: "done task"}))
 	if err != nil {
 		t.Fatalf("Create to-close: %v", err)
 	}
@@ -163,42 +220,47 @@ func initStoreAt(t *testing.T, root, prefix string) *tasks.Store {
 var defaultFixtureStart = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 // testClock is the deterministic clock a fixture store is built with. Now
-// advances one second per call so ordering is visible; Set pins it to an
-// instant, which is how a test reaches a timestamp it cannot get by advancing —
-// closing an issue "before" the fixture started, for instance.
-//
-// It replaces the former Store.SetNow. A clock is injected once, at
-// construction (tasks.WithClock), so anything a test wants to change later has
-// to be state the test still owns — this value. That is the point: SetNow wrote
-// an unsynchronised field on a store documented as safe for concurrent use,
-// and the mutex here is on the test's own object instead.
+// advances one second per call so ordering is visible. A store may be used
+// concurrently, so the clock is too.
 type testClock struct {
-	mu     sync.Mutex
-	at     time.Time
-	frozen bool
+	mu sync.Mutex
+	at time.Time
 }
 
 func newTestClock(start time.Time) *testClock {
 	return &testClock{at: start}
 }
 
-// Now returns the next instant: one second on from the last, or the pinned
-// instant while the clock is frozen.
 func (c *testClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.frozen {
-		c.at = c.at.Add(time.Second)
-	}
+	c.at = c.at.Add(time.Second)
 	return c.at
 }
 
-// Set pins the clock to at. Every later read returns it until the next Set.
-func (c *testClock) Set(at time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.at = at
-	c.frozen = true
+// initStoreWithPackage creates a store, writes a package holding the given
+// manifest hooks inside it, and points the store's `use:` list at that package —
+// the shape a repository ships (HOOK-SPEC §3.6).
+func initStoreWithPackage(t *testing.T, prefix, hooksYAML string) string {
+	t.Helper()
+	root := t.TempDir()
+	if _, err := tasks.Init(root, prefix); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	pkg := filepath.Join(root, ".tasks", "packages", "test")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		t.Fatalf("mkdir package: %v", err)
+	}
+	manifest := "version: 1\n" + hooksYAML
+	if err := os.WriteFile(filepath.Join(pkg, tasks.PackageManifestName), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	cfg := filepath.Join(root, ".tasks", "config.yaml")
+	body := fmt.Sprintf("prefix: %s\nuse:\n    - path: packages/test\n", prefix)
+	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return root
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -228,4 +290,19 @@ func writeTempFile(t *testing.T, name, content string) string {
 		t.Fatalf("WriteFile: %v", err)
 	}
 	return p
+}
+
+// unwrap adapts the (*MutationResult, error) returned by the SDK's gated
+// mutation methods back to (*Issue, error) for L4 CLI tests that seed fixtures
+// via the SDK and only need the resulting issue.
+func unwrap(r *tasks.MutationResult, err error) (*tasks.Issue, error) {
+	if err != nil {
+		return nil, err
+	}
+	return r.Issue, nil
+}
+
+// mapKeys returns the keys of a map for error messages.
+func mapKeys[V any](m map[string]V) []string {
+	return slices.Collect(maps.Keys(m))
 }

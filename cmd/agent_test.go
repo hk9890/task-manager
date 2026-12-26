@@ -107,37 +107,6 @@ func TestDetectAgent_EveryMarkerResolves(t *testing.T) {
 
 // ── what a command records ───────────────────────────────────────────────────
 
-// showJSON runs `show --json` and returns the decoded detail object.
-func showJSON(t *testing.T, root, id string) map[string]any {
-	t.Helper()
-	out, errOut, code := run(t, "--dir", root, "--json", "show", id)
-	out = firstShown(out)
-	if code != 0 {
-		t.Fatalf("show %s: exit %d, stderr %q", id, code, errOut)
-	}
-	var dto map[string]any
-	if err := json.Unmarshal([]byte(out), &dto); err != nil {
-		t.Fatalf("parse show output: %v\n%s", err, out)
-	}
-	return dto
-}
-
-// createIssue runs `create` and returns the new ID.
-func createIssue(t *testing.T, root string, args ...string) string {
-	t.Helper()
-	out, errOut, code := run(t, append([]string{"--dir", root, "--json", "create", "--title", "provenance"}, args...)...)
-	if code != 0 {
-		t.Fatalf("create: exit %d, stderr %q", code, errOut)
-	}
-	var dto struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal([]byte(out), &dto); err != nil {
-		t.Fatalf("parse create output: %v\n%s", err, out)
-	}
-	return dto.ID
-}
-
 // setMarkers clears every marker in the table, then applies the given ones, so
 // a test's environment is exactly what it declares.
 func setMarkers(t *testing.T, env map[string]string) {

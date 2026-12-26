@@ -446,19 +446,11 @@ func TestL4_Guide_JSON(t *testing.T) {
 		t.Fatalf("guide --json is not valid JSON: %v\n---\n%s", err, stdout)
 	}
 	if strings.TrimSpace(obj["guide"]) == "" {
-		t.Errorf("guide --json: 'guide' field is empty; got keys %v", keysOf(obj))
+		t.Errorf("guide --json: 'guide' field is empty; got keys %v", mapKeys(obj))
 	}
 	if !strings.Contains(obj["guide"], "taskmgr guide filing") {
 		t.Errorf("guide --json: 'guide' text is not the overview")
 	}
-}
-
-func keysOf(m map[string]string) []string {
-	ks := make([]string, 0, len(m))
-	for k := range m {
-		ks = append(ks, k)
-	}
-	return ks
 }
 
 // Whether a package is installed is a property of the machine, so naming one

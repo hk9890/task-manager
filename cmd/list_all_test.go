@@ -14,45 +14,38 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build integration
-
-// L4 CLI tests for:
+// In-process CLI tests for:
 //
 //	taskmgr list --all       → includes closed issues
 //	taskmgr search --all     → includes closed issues
 //	taskmgr list (default)   → hot-only (no closed issues)
 //	taskmgr search (default) → hot-only
 //	taskmgr list -q <expr>   → filtered subset, closed scope auto-detected
-package cmd_test
+package cmd
 
 import (
-	"encoding/json"
 	"testing"
 )
 
-// issueIDsFromJSON parses a JSON array of issueDTO and returns the ids.
-func issueIDsFromJSON(t *testing.T, output string) []string {
+// newStoreWithOpenAndClosed creates a store holding one open and one closed
+// issue. Both titles hold the word "task", so a text search can match both.
+func newStoreWithOpenAndClosed(t *testing.T) (root, openID, closedID string) {
 	t.Helper()
-	var dtos []map[string]interface{}
-	if err := json.Unmarshal([]byte(output), &dtos); err != nil {
-		t.Fatalf("parse JSON array: %v\noutput: %s", err, output)
-	}
-	ids := make([]string, len(dtos))
-	for i, d := range dtos {
-		id, _ := d["id"].(string)
-		ids[i] = id
-	}
-	return ids
+	root = newStore(t)
+	openID = createIssue(t, root, "--title", "active task")
+	closedID = createIssue(t, root, "--title", "done task")
+	mustRun(t, "--dir", root, "close", closedID)
+	return root, openID, closedID
 }
 
 // ── taskmgr list ────────────────────────────────────────────────────────────────
 
-// TestL4_ListDefault_HotOnly verifies that `taskmgr list` without --all excludes
+// TestListDefault_HotOnly verifies that `taskmgr list` without --all excludes
 // closed issues (hot-only).
-func TestL4_ListDefault_HotOnly(t *testing.T) {
-	root, openID, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestListDefault_HotOnly(t *testing.T) {
+	root, openID, closedID := newStoreWithOpenAndClosed(t)
 
-	out, _, code := taskmgr(t, root, "--json", "list")
+	out, _, code := run(t, "--dir", root, "--json", "list")
 	if code != 0 {
 		t.Fatalf("list failed (exit %d): %s", code, out)
 	}
@@ -73,12 +66,12 @@ func TestL4_ListDefault_HotOnly(t *testing.T) {
 	}
 }
 
-// TestL4_ListAll_IncludesClosed verifies that `taskmgr list --all` returns both
+// TestListAll_IncludesClosed verifies that `taskmgr list --all` returns both
 // hot and cold issues.
-func TestL4_ListAll_IncludesClosed(t *testing.T) {
-	root, openID, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestListAll_IncludesClosed(t *testing.T) {
+	root, openID, closedID := newStoreWithOpenAndClosed(t)
 
-	out, _, code := taskmgr(t, root, "--json", "list", "--all")
+	out, _, code := run(t, "--dir", root, "--json", "list", "--all")
 	if code != 0 {
 		t.Fatalf("list --all failed (exit %d): %s", code, out)
 	}
@@ -95,12 +88,12 @@ func TestL4_ListAll_IncludesClosed(t *testing.T) {
 	}
 }
 
-// TestL4_ListQuery_ClosedStatus verifies that `taskmgr list -q 'status == "closed"'`
+// TestListQuery_ClosedStatus verifies that `taskmgr list -q 'status == "closed"'`
 // auto-includes the closed partition so closed issues are returned.
-func TestL4_ListQuery_ClosedStatus(t *testing.T) {
-	root, _, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestListQuery_ClosedStatus(t *testing.T) {
+	root, _, closedID := newStoreWithOpenAndClosed(t)
 
-	out, _, code := taskmgr(t, root, "--json", "list", "-q", `status == "closed"`)
+	out, _, code := run(t, "--dir", root, "--json", "list", "-q", `status == "closed"`)
 	if code != 0 {
 		t.Fatalf("list -q closed failed (exit %d): %s", code, out)
 	}
@@ -116,12 +109,12 @@ func TestL4_ListQuery_ClosedStatus(t *testing.T) {
 	}
 }
 
-// TestL4_ListQuery_OpenStatus verifies that `taskmgr list -q 'status == "open"'`
+// TestListQuery_OpenStatus verifies that `taskmgr list -q 'status == "open"'`
 // stays hot-only (no closed-referencing expression).
-func TestL4_ListQuery_OpenStatus(t *testing.T) {
-	root, _, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestListQuery_OpenStatus(t *testing.T) {
+	root, _, closedID := newStoreWithOpenAndClosed(t)
 
-	out, _, code := taskmgr(t, root, "--json", "list", "-q", `status == "open"`)
+	out, _, code := run(t, "--dir", root, "--json", "list", "-q", `status == "open"`)
 	if code != 0 {
 		t.Fatalf("list -q open failed (exit %d): %s", code, out)
 	}
@@ -135,13 +128,13 @@ func TestL4_ListQuery_OpenStatus(t *testing.T) {
 
 // ── taskmgr search ──────────────────────────────────────────────────────────────
 
-// TestL4_SearchDefault_HotOnly verifies that `taskmgr search <text>` without
+// TestSearchDefault_HotOnly verifies that `taskmgr search <text>` without
 // --all excludes closed issues.
-func TestL4_SearchDefault_HotOnly(t *testing.T) {
-	root, _, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestSearchDefault_HotOnly(t *testing.T) {
+	root, _, closedID := newStoreWithOpenAndClosed(t)
 
 	// "done" is in the closed issue's title; without --all it must not appear.
-	out, _, code := taskmgr(t, root, "--json", "search", "done")
+	out, _, code := run(t, "--dir", root, "--json", "search", "done")
 	if code != 0 {
 		t.Fatalf("search failed (exit %d): %s", code, out)
 	}
@@ -153,13 +146,13 @@ func TestL4_SearchDefault_HotOnly(t *testing.T) {
 	}
 }
 
-// TestL4_SearchAll_IncludesClosed verifies that `taskmgr search <text> --all`
+// TestSearchAll_IncludesClosed verifies that `taskmgr search <text> --all`
 // searches the cold partition too.
-func TestL4_SearchAll_IncludesClosed(t *testing.T) {
-	root, _, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestSearchAll_IncludesClosed(t *testing.T) {
+	root, _, closedID := newStoreWithOpenAndClosed(t)
 
 	// "done" is in the closed issue's title; with --all it must appear.
-	out, _, code := taskmgr(t, root, "--json", "search", "done", "--all")
+	out, _, code := run(t, "--dir", root, "--json", "search", "done", "--all")
 	if code != 0 {
 		t.Fatalf("search --all failed (exit %d): %s", code, out)
 	}
@@ -175,14 +168,14 @@ func TestL4_SearchAll_IncludesClosed(t *testing.T) {
 	}
 }
 
-// TestL4_SearchAll_OpenIssueAlsoReturned verifies that search --all returns both
+// TestSearchAll_OpenIssueAlsoReturned verifies that search --all returns both
 // hot and cold issues that match.
-func TestL4_SearchAll_OpenIssueAlsoReturned(t *testing.T) {
-	root, openID, closedID := newStoreWithOpenAndClosed(t, "lst")
+func TestSearchAll_OpenIssueAlsoReturned(t *testing.T) {
+	root, openID, closedID := newStoreWithOpenAndClosed(t)
 
 	// "task" is in both the open issue's title ("active task") and not in the closed
 	// one; use "a" to match both. Or use "task" which matches "active task".
-	out, _, code := taskmgr(t, root, "--json", "search", "task", "--all")
+	out, _, code := run(t, "--dir", root, "--json", "search", "task", "--all")
 	if code != 0 {
 		t.Fatalf("search --all failed (exit %d): %s", code, out)
 	}

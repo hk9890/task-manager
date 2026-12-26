@@ -14,19 +14,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build integration
-
-// L4 CLI tests for `taskmgr list -q <expr>` and `taskmgr search`.
+// In-process CLI tests for `taskmgr list -q <expr>` and `taskmgr search`.
 //
 // Coverage:
 //   - All §6 example expressions from QUERY-SPEC.md
 //   - taskmgr search <text> equivalence with list -q 'text ~ "<text>"'
 //   - Malformed -q: exit code 1, message on stderr prefixed "taskmgr: "
 //   - JSON output: array of issueDTO
-package cmd_test
+package cmd
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,22 +54,24 @@ import (
 func queryFixture(t *testing.T) (root string, ids map[string]string) {
 	t.Helper()
 	root = t.TempDir()
-	// Deterministic clock; each Create advances by 1s. The fixture pins it
-	// later to reach close timestamps either side of 2026-01-01, so the test
-	// keeps the clock rather than handing it away.
-	clock := newTestClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
-	s, err := tasks.Init(root, "qfx", tasks.WithClock(clock.Now))
+	// Each reading advances the clock by 1s. The fixture sets it later to reach
+	// close timestamps either side of 2026-01-01.
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	s, err := tasks.Init(root, "qfx", tasks.WithClock(func() time.Time {
+		now = now.Add(time.Second)
+		return now
+	}))
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
 	create := func(in tasks.CreateInput) *tasks.Issue {
 		t.Helper()
-		iss, err := unwrap(s.Create(in))
+		res, err := s.Create(in)
 		if err != nil {
 			t.Fatalf("Create(%q): %v", in.Title, err)
 		}
-		return iss
+		return res.Issue
 	}
 
 	p := func(n int) *int { return &n }
@@ -124,15 +125,13 @@ func queryFixture(t *testing.T) (root string, ids map[string]string) {
 	// Create closed issues with controlled close times.
 	closedOld := create(tasks.CreateInput{Title: "closed old"})
 	// Rewind clock to before 2026-01-01 for the close timestamp.
-	beforeDate := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)
-	clock.Set(beforeDate)
+	now = time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)
 	if _, err := s.Close(closedOld.ID, "old"); err != nil {
 		t.Fatalf("Close old: %v", err)
 	}
 
 	closedNew := create(tasks.CreateInput{Title: "closed new"})
-	afterDate := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	clock.Set(afterDate)
+	now = time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := s.Close(closedNew.ID, "new"); err != nil {
 		t.Fatalf("Close new: %v", err)
 	}
@@ -152,168 +151,148 @@ func queryFixture(t *testing.T) (root string, ids map[string]string) {
 	return root, ids
 }
 
-// listQuery runs `taskmgr --json list -q <expr>` and returns the issue IDs in
+// idsMatching runs `taskmgr --json list -q <expr>` and returns the issue IDs in
 // the result.
-func listQuery(t *testing.T, root, expr string) []string {
+func idsMatching(t *testing.T, root, expr string) []string {
 	t.Helper()
-	out, _, code := taskmgr(t, root, "--json", "list", "-q", expr)
+	out, _, code := run(t, "--dir", root, "--json", "list", "-q", expr)
 	if code != 0 {
 		t.Fatalf("list -q %q failed (exit %d): %s", expr, code, out)
 	}
 	return issueIDsFromJSON(t, out)
 }
 
-// listQueryAllFlags runs `taskmgr --json list -q <expr> --all` and returns ids.
-func listQueryAllFlags(t *testing.T, root, expr string, extraArgs ...string) []string {
-	t.Helper()
-	args := append([]string{"--json", "list", "-q", expr}, extraArgs...)
-	out, _, code := taskmgr(t, root, args...)
-	if code != 0 {
-		t.Fatalf("list -q %q (%v) failed (exit %d): %s", expr, extraArgs, code, out)
-	}
-	return issueIDsFromJSON(t, out)
-}
-
-func hasID(ids []string, id string) bool {
-	for _, v := range ids {
-		if v == id {
-			return true
-		}
-	}
-	return false
-}
-
 // ── §6 example expressions ────────────────────────────────────────────────────
 
-// TestL4_Query_StatusOpen — `status == "open"` selects hot issues.
-func TestL4_Query_StatusOpen(t *testing.T) {
+// TestQuery_StatusOpen — `status == "open"` selects hot issues.
+func TestQuery_StatusOpen(t *testing.T) {
 	root, ids := queryFixture(t)
-	got := listQuery(t, root, `status == "open"`)
+	got := idsMatching(t, root, `status == "open"`)
 
 	// All active issues should be returned.
 	for name, id := range ids {
 		if strings.HasPrefix(name, "closed") {
-			if hasID(got, id) {
+			if slices.Contains(got, id) {
 				t.Errorf("status==\"open\" returned closed issue %s (%s)", name, id)
 			}
 		} else {
-			if !hasID(got, id) {
+			if !slices.Contains(got, id) {
 				t.Errorf("status==\"open\" missing hot issue %s (%s); got: %v", name, id, got)
 			}
 		}
 	}
 }
 
-// TestL4_Query_StatusOpenAndPriorityLTE1 — `status == "open" && priority <= 1`.
-func TestL4_Query_StatusOpenAndPriorityLTE1(t *testing.T) {
+// TestQuery_StatusOpenAndPriorityLTE1 — `status == "open" && priority <= 1`.
+func TestQuery_StatusOpenAndPriorityLTE1(t *testing.T) {
 	root, ids := queryFixture(t)
-	got := listQuery(t, root, `status == "open" && priority <= 1`)
+	got := idsMatching(t, root, `status == "open" && priority <= 1`)
 
 	// open-p0 (P0) and open-p1 (P1) and blocker (P1) match.
 	// open-p2, open-task, child, blocked-iss, drill-iss (P2/P3) do not.
 	for _, wantID := range []string{ids["open-p0"], ids["open-p1"], ids["blocker"]} {
-		if !hasID(got, wantID) {
+		if !slices.Contains(got, wantID) {
 			t.Errorf("status==\"open\" && priority<=1: missing %q; got: %v", wantID, got)
 		}
 	}
 	for _, noID := range []string{ids["open-p2"], ids["open-task"], ids["child"], ids["blocked-iss"], ids["drill-iss"]} {
-		if hasID(got, noID) {
+		if slices.Contains(got, noID) {
 			t.Errorf("status==\"open\" && priority<=1: unexpected %q in result", noID)
 		}
 	}
 }
 
-// TestL4_Query_TypeBugLabelAreaDB — `type == bug && label ~ "area:db"`.
-func TestL4_Query_TypeBugLabelAreaDB(t *testing.T) {
+// TestQuery_TypeBugLabelAreaDB — `type == bug && label ~ "area:db"`.
+func TestQuery_TypeBugLabelAreaDB(t *testing.T) {
 	root, ids := queryFixture(t)
-	got := listQuery(t, root, `type == bug && label ~ "area:db"`)
+	got := idsMatching(t, root, `type == bug && label ~ "area:db"`)
 
-	if !hasID(got, ids["open-p0"]) {
+	if !slices.Contains(got, ids["open-p0"]) {
 		t.Errorf(`type==bug && label~"area:db": missing open-p0 (%s); got: %v`, ids["open-p0"], got)
 	}
 	// open-p1 has label "area:ui" (no match) and is a bug but wrong label.
-	if hasID(got, ids["open-p1"]) {
+	if slices.Contains(got, ids["open-p1"]) {
 		t.Errorf(`type==bug && label~"area:db": open-p1 should not match (label "area:ui")`)
 	}
 }
 
-// TestL4_Query_ReadyAndPriorityLTE2 — `ready && priority <= 2`.
-func TestL4_Query_ReadyAndPriorityLTE2(t *testing.T) {
+// TestQuery_ReadyAndPriorityLTE2 — `ready && priority <= 2`.
+func TestQuery_ReadyAndPriorityLTE2(t *testing.T) {
 	root, ids := queryFixture(t)
-	got := listQuery(t, root, `ready && priority <= 2`)
+	got := idsMatching(t, root, `ready && priority <= 2`)
 
 	// "blocked-iss" has an open blocker → not ready.
-	if hasID(got, ids["blocked-iss"]) {
+	if slices.Contains(got, ids["blocked-iss"]) {
 		t.Errorf("ready && priority<=2: blocked-iss should not appear (has open blocker)")
 	}
 	// "blocker" is open, no blockers, P1 → ready.
-	if !hasID(got, ids["blocker"]) {
+	if !slices.Contains(got, ids["blocker"]) {
 		t.Errorf("ready && priority<=2: blocker issue (%s) should appear; got: %v", ids["blocker"], got)
 	}
 }
 
-// TestL4_Query_TextDrillAndNotBlocked — `text ~ "drill" && !blocked`.
-func TestL4_Query_TextDrillAndNotBlocked(t *testing.T) {
+// TestQuery_TextDrillAndNotBlocked — `text ~ "drill" && !blocked`.
+func TestQuery_TextDrillAndNotBlocked(t *testing.T) {
 	root, ids := queryFixture(t)
-	got := listQuery(t, root, `text ~ "drill" && !blocked`)
+	got := idsMatching(t, root, `text ~ "drill" && !blocked`)
 
 	// "drill-iss" title = "drill nav issue", not blocked → should match.
-	if !hasID(got, ids["drill-iss"]) {
+	if !slices.Contains(got, ids["drill-iss"]) {
 		t.Errorf(`text~"drill" && !blocked: drill-iss missing; got: %v`, got)
 	}
 	// "blocked-iss" title = "blocked issue drill navigation", is blocked → must not appear.
-	if hasID(got, ids["blocked-iss"]) {
+	if slices.Contains(got, ids["blocked-iss"]) {
 		t.Errorf(`text~"drill" && !blocked: blocked-iss should not appear (blocked); got: %v`, got)
 	}
 }
 
-// TestL4_Query_AssigneeHansAndBugOrChore — `assignee == "hans" && (type == bug || type == chore)`.
-func TestL4_Query_AssigneeHansAndBugOrChore(t *testing.T) {
+// TestQuery_AssigneeHansAndBugOrChore — `assignee == "hans" && (type == bug || type == chore)`.
+func TestQuery_AssigneeHansAndBugOrChore(t *testing.T) {
 	root, ids := queryFixture(t)
-	got := listQuery(t, root, `assignee == "hans" && (type == bug || type == chore)`)
+	got := idsMatching(t, root, `assignee == "hans" && (type == bug || type == chore)`)
 
 	// open-p0: hans + bug ✓
-	if !hasID(got, ids["open-p0"]) {
+	if !slices.Contains(got, ids["open-p0"]) {
 		t.Errorf("assignee=hans && (bug||chore): open-p0 missing; got: %v", got)
 	}
 	// open-p1: hans + bug ✓
-	if !hasID(got, ids["open-p1"]) {
+	if !slices.Contains(got, ids["open-p1"]) {
 		t.Errorf("assignee=hans && (bug||chore): open-p1 missing; got: %v", got)
 	}
 	// open-p2: hans + chore ✓
-	if !hasID(got, ids["open-p2"]) {
+	if !slices.Contains(got, ids["open-p2"]) {
 		t.Errorf("assignee=hans && (bug||chore): open-p2 missing; got: %v", got)
 	}
 	// open-task: no assignee, type=feature ✗
-	if hasID(got, ids["open-task"]) {
+	if slices.Contains(got, ids["open-task"]) {
 		t.Errorf("assignee=hans && (bug||chore): open-task should not appear")
 	}
 }
 
-// TestL4_Query_ClosedAfterDate — `closed > "2026-01-01"`.
-func TestL4_Query_ClosedAfterDate(t *testing.T) {
+// TestQuery_ClosedAfterDate — `closed > "2026-01-01"`.
+func TestQuery_ClosedAfterDate(t *testing.T) {
 	root, ids := queryFixture(t)
 	// closed > "2026-01-01" auto-includes the cold partition (QUERY-SPEC §5).
-	got := listQueryAllFlags(t, root, `closed > "2026-01-01"`)
+	got := idsMatching(t, root, `closed > "2026-01-01"`)
 
 	// closed-new was closed 2026-06-01 → after 2026-01-01 ✓
-	if !hasID(got, ids["closed-new"]) {
+	if !slices.Contains(got, ids["closed-new"]) {
 		t.Errorf(`closed>"2026-01-01": closed-new missing; got: %v`, got)
 	}
 	// closed-old was closed 2025-12-31 → before 2026-01-01 ✗
-	if hasID(got, ids["closed-old"]) {
+	if slices.Contains(got, ids["closed-old"]) {
 		t.Errorf(`closed>"2026-01-01": closed-old should not appear (closed before threshold)`)
 	}
 }
 
-// TestL4_Query_ParentID — `parent == "<id>"`.
-func TestL4_Query_ParentID(t *testing.T) {
+// TestQuery_ParentID — `parent == "<id>"`.
+func TestQuery_ParentID(t *testing.T) {
 	root, ids := queryFixture(t)
 	parentID := ids["open-p0"]
 	expr := `parent == "` + parentID + `"`
-	got := listQuery(t, root, expr)
+	got := idsMatching(t, root, expr)
 
-	if !hasID(got, ids["child"]) {
+	if !slices.Contains(got, ids["child"]) {
 		t.Errorf("parent==%q: child issue missing; got: %v", parentID, got)
 	}
 	// Other issues have no parent (or a different one).
@@ -321,7 +300,7 @@ func TestL4_Query_ParentID(t *testing.T) {
 		if name == "child" {
 			continue
 		}
-		if hasID(got, id) {
+		if slices.Contains(got, id) {
 			t.Errorf("parent==%q: unexpected issue %s (%s) in result", parentID, name, id)
 		}
 	}
@@ -329,11 +308,11 @@ func TestL4_Query_ParentID(t *testing.T) {
 
 // ── JSON output shape ──────────────────────────────────────────────────────────
 
-// TestL4_Query_JSONIsArray verifies that `list -q <expr> --json` returns a JSON
+// TestQuery_JSONIsArray verifies that `list -q <expr> --json` returns a JSON
 // array of issueDTOs with required fields.
-func TestL4_Query_JSONIsArray(t *testing.T) {
+func TestQuery_JSONIsArray(t *testing.T) {
 	root, _ := queryFixture(t)
-	out, _, code := taskmgr(t, root, "--json", "list", "-q", `status == "open"`)
+	out, _, code := run(t, "--dir", root, "--json", "list", "-q", `status == "open"`)
 	if code != 0 {
 		t.Fatalf("list -q failed (exit %d): %s", code, out)
 	}
@@ -349,7 +328,7 @@ func TestL4_Query_JSONIsArray(t *testing.T) {
 	for i, dto := range arr {
 		for _, field := range []string{"id", "title", "status", "type", "priority"} {
 			if _, ok := dto[field]; !ok {
-				t.Errorf("issueDTO[%d] missing field %q; keys: %v", i, field, mapKeys(dto))
+				t.Errorf("issueDTO[%d] missing field %q; keys: %v", i, field, keysOf(dto))
 			}
 		}
 	}
@@ -357,16 +336,16 @@ func TestL4_Query_JSONIsArray(t *testing.T) {
 
 // ── search equivalence ────────────────────────────────────────────────────────
 
-// TestL4_Search_EquivalentToTextTilde verifies that `search <text>` returns the
+// TestSearch_EquivalentToTextTilde verifies that `search <text>` returns the
 // same issues as `list -q 'text ~ "<text>"'`.
-func TestL4_Search_EquivalentToTextTilde(t *testing.T) {
+func TestSearch_EquivalentToTextTilde(t *testing.T) {
 	root, ids := queryFixture(t)
 
-	searchOut, _, code := taskmgr(t, root, "--json", "search", "drill")
+	searchOut, _, code := run(t, "--dir", root, "--json", "search", "drill")
 	if code != 0 {
 		t.Fatalf("search drill failed (exit %d): %s", code, searchOut)
 	}
-	listOut, _, code := taskmgr(t, root, "--json", "list", "-q", `text ~ "drill"`)
+	listOut, _, code := run(t, "--dir", root, "--json", "list", "-q", `text ~ "drill"`)
 	if code != 0 {
 		t.Fatalf(`list -q 'text~"drill"' failed (exit %d): %s`, code, listOut)
 	}
@@ -378,38 +357,38 @@ func TestL4_Search_EquivalentToTextTilde(t *testing.T) {
 		t.Errorf("search vs list-q: different lengths; search=%v list=%v", searchIDs, listIDs)
 	}
 	// Both should contain drill-iss.
-	if !hasID(searchIDs, ids["drill-iss"]) {
+	if !slices.Contains(searchIDs, ids["drill-iss"]) {
 		t.Errorf("search drill: drill-iss missing from search; got: %v", searchIDs)
 	}
-	if !hasID(listIDs, ids["drill-iss"]) {
+	if !slices.Contains(listIDs, ids["drill-iss"]) {
 		t.Errorf(`list -q 'text~"drill"': drill-iss missing; got: %v`, listIDs)
 	}
 }
 
-// TestL4_Search_AllIncludesClosed verifies `search <text> --all` includes the
+// TestSearch_AllIncludesClosed verifies `search <text> --all` includes the
 // cold partition.
-func TestL4_Search_AllIncludesClosed(t *testing.T) {
+func TestSearch_AllIncludesClosed(t *testing.T) {
 	root, ids := queryFixture(t)
 
 	// "closed" is in the title of both closed issues.
-	out, _, code := taskmgr(t, root, "--json", "search", "closed", "--all")
+	out, _, code := run(t, "--dir", root, "--json", "search", "closed", "--all")
 	if code != 0 {
 		t.Fatalf("search --all failed (exit %d): %s", code, out)
 	}
 	got := issueIDsFromJSON(t, out)
-	if !hasID(got, ids["closed-old"]) {
+	if !slices.Contains(got, ids["closed-old"]) {
 		t.Errorf("search --all: closed-old missing; got: %v", got)
 	}
-	if !hasID(got, ids["closed-new"]) {
+	if !slices.Contains(got, ids["closed-new"]) {
 		t.Errorf("search --all: closed-new missing; got: %v", got)
 	}
 }
 
 // ── malformed expr ────────────────────────────────────────────────────────────
 
-// TestL4_MalformedExpr_ExitOne verifies that a malformed -q expression causes
+// TestMalformedExpr_ExitOne verifies that a malformed -q expression causes
 // taskmgr to exit with code 1 and print a message on stderr prefixed "taskmgr: ".
-func TestL4_MalformedExpr_ExitOne(t *testing.T) {
+func TestMalformedExpr_ExitOne(t *testing.T) {
 	root, _ := queryFixture(t)
 
 	malformed := []string{
@@ -421,7 +400,7 @@ func TestL4_MalformedExpr_ExitOne(t *testing.T) {
 
 	for _, expr := range malformed {
 		t.Run(expr, func(t *testing.T) {
-			_, stderr, code := taskmgr(t, root, "list", "-q", expr)
+			_, stderr, code := run(t, "--dir", root, "list", "-q", expr)
 			if code != 1 {
 				t.Errorf("list -q %q: expected exit 1, got %d", expr, code)
 			}
@@ -432,14 +411,14 @@ func TestL4_MalformedExpr_ExitOne(t *testing.T) {
 	}
 }
 
-// TestL4_SearchMalformedInternalExpr_ExitOne verifies that a malformed extra
+// TestSearchMalformedInternalExpr_ExitOne verifies that a malformed extra
 // -q expression passed alongside search also yields exit 1.
 // (search <text> builds text~"<text>"; a separate -q would be combined with &&.)
-func TestL4_SearchMalformedInternalExpr_ExitOne(t *testing.T) {
+func TestSearchMalformedInternalExpr_ExitOne(t *testing.T) {
 	root, _ := queryFixture(t)
 
 	// search with a malformed -q combined: `(foobar == "x") && text ~ "drill"`
-	_, stderr, code := taskmgr(t, root, "search", "drill", "-q", `foobar == "x"`)
+	_, stderr, code := run(t, "--dir", root, "search", "drill", "-q", `foobar == "x"`)
 	if code != 1 {
 		t.Errorf("search with malformed -q: expected exit 1, got %d", code)
 	}
@@ -450,95 +429,95 @@ func TestL4_SearchMalformedInternalExpr_ExitOne(t *testing.T) {
 
 // ── search multi-word (AND-of-words) ────────────────────────────────────────────
 
-// TestL4_Search_MultiWordAllWords verifies that `search foo bar` requires every
+// TestSearch_MultiWordAllWords verifies that `search foo bar` requires every
 // word to appear (order-independent AND), not a contiguous phrase. This is the
 // shared tasks.SearchExpr semantic that the CLI and any UI both use.
-func TestL4_Search_MultiWordAllWords(t *testing.T) {
+func TestSearch_MultiWordAllWords(t *testing.T) {
 	root, ids := queryFixture(t)
 
 	// Both words present (drill-iss title: "drill nav issue") → matches.
-	out, _, code := taskmgr(t, root, "--json", "search", "drill", "nav")
+	out, _, code := run(t, "--dir", root, "--json", "search", "drill", "nav")
 	if code != 0 {
 		t.Fatalf("search 'drill nav' failed (exit %d): %s", code, out)
 	}
-	if got := issueIDsFromJSON(t, out); !hasID(got, ids["drill-iss"]) {
+	if got := issueIDsFromJSON(t, out); !slices.Contains(got, ids["drill-iss"]) {
 		t.Errorf("search 'drill nav': drill-iss missing; got: %v", got)
 	}
 
 	// Order-independent: reversed words still match. This is the discriminator
 	// from the old phrase behavior — `text ~ "nav drill"` would NOT match
 	// "drill nav issue", but AND-of-words does.
-	outR, _, codeR := taskmgr(t, root, "--json", "search", "nav", "drill")
+	outR, _, codeR := run(t, "--dir", root, "--json", "search", "nav", "drill")
 	if codeR != 0 {
 		t.Fatalf("search 'nav drill' failed (exit %d): %s", codeR, outR)
 	}
-	if got := issueIDsFromJSON(t, outR); !hasID(got, ids["drill-iss"]) {
+	if got := issueIDsFromJSON(t, outR); !slices.Contains(got, ids["drill-iss"]) {
 		t.Errorf("search 'nav drill' (reversed): drill-iss missing; got: %v", got)
 	}
 
 	// AND semantics: a missing word excludes the issue. No issue has "xyzzy".
-	out2, _, code2 := taskmgr(t, root, "--json", "search", "drill", "xyzzy")
+	out2, _, code2 := run(t, "--dir", root, "--json", "search", "drill", "xyzzy")
 	if code2 != 0 {
 		t.Fatalf("search 'drill xyzzy' failed (exit %d): %s", code2, out2)
 	}
-	if got2 := issueIDsFromJSON(t, out2); hasID(got2, ids["drill-iss"]) {
+	if got2 := issueIDsFromJSON(t, out2); slices.Contains(got2, ids["drill-iss"]) {
 		t.Errorf("search 'drill xyzzy': drill-iss should not match; got: %v", got2)
 	}
 }
 
-// TestL4_Search_CombinedWithQuery_Parenthesized locks the one hand-assembled
+// TestSearch_CombinedWithQuery_Parenthesized locks the one hand-assembled
 // string in the CLI: when search is combined with -q, the user expression must be
 // parenthesized so its internal `||` is protected under the `&&` with the text
 // match — `(status == "open" || priority == 0) && text ~ "drill"`, NOT the
 // unparenthesized `status == "open" || (priority == 0 && text ~ "drill")`, which
 // would wrongly return every open issue regardless of text.
-func TestL4_Search_CombinedWithQuery_Parenthesized(t *testing.T) {
+func TestSearch_CombinedWithQuery_Parenthesized(t *testing.T) {
 	root, ids := queryFixture(t)
 
-	out, _, code := taskmgr(t, root, "--json", "search", "drill", "-q", `status == "open" || priority == 0`)
+	out, _, code := run(t, "--dir", root, "--json", "search", "drill", "-q", `status == "open" || priority == 0`)
 	if code != 0 {
 		t.Fatalf("search drill -q '...' failed (exit %d): %s", code, out)
 	}
 	got := issueIDsFromJSON(t, out)
 	// drill-iss is open and contains "drill" → must be present under correct parens.
-	if !hasID(got, ids["drill-iss"]) {
+	if !slices.Contains(got, ids["drill-iss"]) {
 		t.Errorf("combined search: drill-iss missing; got: %v", got)
 	}
 	// open-p1 is open but has no "drill"; it leaks in only if the -q is NOT
 	// parenthesized (the `status == "open"` disjunct would then match everything).
-	if hasID(got, ids["open-p1"]) {
+	if slices.Contains(got, ids["open-p1"]) {
 		t.Errorf("combined search: open-p1 (open, no \"drill\") leaked in — -q not parenthesized; got: %v", got)
 	}
 }
 
-// TestL4_Search_WhitespaceOnly_NoTextConstraint documents the always-true contract:
+// TestSearch_WhitespaceOnly_NoTextConstraint documents the always-true contract:
 // a whitespace-only query yields no text constraint (not an error), so search
 // behaves like an unfiltered list rather than rejecting input.
-func TestL4_Search_WhitespaceOnly_NoTextConstraint(t *testing.T) {
+func TestSearch_WhitespaceOnly_NoTextConstraint(t *testing.T) {
 	root, ids := queryFixture(t)
 
-	out, _, code := taskmgr(t, root, "--json", "search", "   ")
+	out, _, code := run(t, "--dir", root, "--json", "search", "   ")
 	if code != 0 {
 		t.Fatalf("search '   ' failed (exit %d): %s", code, out)
 	}
 	// No text filter applied → the open set is returned, including non-matching ones.
-	if got := issueIDsFromJSON(t, out); !hasID(got, ids["open-p1"]) {
+	if got := issueIDsFromJSON(t, out); !slices.Contains(got, ids["open-p1"]) {
 		t.Errorf("whitespace-only search should impose no text constraint; got: %v", got)
 	}
 }
 
 // ── --sort validation ─────────────────────────────────────────────────────────
 
-// TestL4_InvalidSort_ExitOne verifies that an invalid --sort value causes
+// TestInvalidSort_ExitOne verifies that an invalid --sort value causes
 // taskmgr list to exit with code 1 and print an error on stderr. Valid values
 // are: work, id, priority, created, updated, closed (empty defaults to work).
-func TestL4_InvalidSort_ExitOne(t *testing.T) {
+func TestInvalidSort_ExitOne(t *testing.T) {
 	root, _ := queryFixture(t)
 
 	invalidSorts := []string{"bogus", "title", "date", "PRIORITY", "work_order"}
 	for _, s := range invalidSorts {
 		t.Run(s, func(t *testing.T) {
-			_, stderr, code := taskmgr(t, root, "list", "--sort", s)
+			_, stderr, code := run(t, "--dir", root, "list", "--sort", s)
 			if code != 1 {
 				t.Errorf("list --sort %q: expected exit 1, got %d", s, code)
 			}
@@ -553,8 +532,8 @@ func TestL4_InvalidSort_ExitOne(t *testing.T) {
 	}
 }
 
-// TestL4_ValidSort_Succeeds verifies that all documented --sort values are accepted.
-func TestL4_ValidSort_Succeeds(t *testing.T) {
+// TestValidSort_Succeeds verifies that all documented --sort values are accepted.
+func TestValidSort_Succeeds(t *testing.T) {
 	root, _ := queryFixture(t)
 
 	validSorts := []string{"", "work", "id", "priority", "created", "updated"}
@@ -564,7 +543,7 @@ func TestL4_ValidSort_Succeeds(t *testing.T) {
 			if s != "" {
 				args = append(args, "--sort", s)
 			}
-			_, _, code := taskmgr(t, root, args...)
+			_, _, code := run(t, append([]string{"--dir", root}, args...)...)
 			if code != 0 {
 				t.Errorf("list --sort %q: expected exit 0, got %d", s, code)
 			}
@@ -574,15 +553,15 @@ func TestL4_ValidSort_Succeeds(t *testing.T) {
 
 // ── blocked output format ──────────────────────────────────────────────────────
 
-// TestL4_Blocked_HumanFormat verifies that `taskmgr blocked` (human output)
+// TestBlocked_HumanFormat verifies that `taskmgr blocked` (human output)
 // renders blocked issues per CLI-SPEC §"blocked":
 //
 //	<id>  <status>  P<n>  <title>
 //	  ↳ <id>  <status>  <title>
-func TestL4_Blocked_HumanFormat(t *testing.T) {
+func TestBlocked_HumanFormat(t *testing.T) {
 	root, ids := queryFixture(t)
 
-	out, _, code := taskmgr(t, root, "blocked")
+	out, _, code := run(t, "--dir", root, "blocked")
 	if code != 0 {
 		t.Fatalf("blocked failed (exit %d): %s", code, out)
 	}

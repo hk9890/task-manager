@@ -33,31 +33,6 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
-// initStoreWithPackage creates a store, writes a package holding the given
-// manifest hooks inside it, and points the store's `use:` list at that package —
-// the shape a repository ships (HOOK-SPEC §3.6).
-func initStoreWithPackage(t *testing.T, prefix, hooksYAML string) string {
-	t.Helper()
-	root := t.TempDir()
-	if _, err := tasks.Init(root, prefix); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-	pkg := filepath.Join(root, ".tasks", "packages", "test")
-	if err := os.MkdirAll(pkg, 0o755); err != nil {
-		t.Fatalf("mkdir package: %v", err)
-	}
-	manifest := "version: 1\n" + hooksYAML
-	if err := os.WriteFile(filepath.Join(pkg, tasks.PackageManifestName), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("write manifest: %v", err)
-	}
-	cfg := filepath.Join(root, ".tasks", "config.yaml")
-	body := fmt.Sprintf("prefix: %s\nuse:\n    - path: packages/test\n", prefix)
-	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-	return root
-}
-
 func TestL4_PreCloseGate_DeniedJSON(t *testing.T) {
 	root := initStoreWithPackage(t, "hk", `hooks:
   - id: tests

@@ -87,12 +87,3 @@ func TestMachineID_GrammarIsEnforced(t *testing.T) {
 		t.Errorf("a refused init created %s: %v", filepath.Join(home, "stores"), err)
 	}
 }
-
-func mustRun(t *testing.T, args ...string) string {
-	t.Helper()
-	out, errOut, code := run(t, args...)
-	if code != 0 {
-		t.Fatalf("%v: exit %d, stderr %q", args, code, errOut)
-	}
-	return out
-}

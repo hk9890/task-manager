@@ -67,7 +67,8 @@ asserts again. What `vfs.Mem` cannot model is in its doc comment
   store orchestration and error paths.
 - Write a `sdk/tasks` test as black-box (`package tasks_test`). Use `package tasks`
   only when the test must reach an unexported identifier, and then take its store and
-  `vfs.Mem` from `newMemStore(t)` in `sdk/tasks/memstore_test.go`.
+  `vfs.Mem` from `newMemStore(t)` in `sdk/tasks/memstore_test.go`. A test that cannot
+  is listed with its reason in `mayBuildAStore` (`sdk/tasks/test_layout_test.go`).
 - Fixtures: `sdk/tasks/internal/storetest` — `.Mem()` for L2 (`.MemFS()` also
   returns the `vfs.Mem` that `AssertStoreInvariants` takes), `.TempDir(t)` for L3,
   `.NewRawFixture(t, root)` to write raw bytes into a `.tasks/` tree (malformed
@@ -100,11 +101,12 @@ asserts again. What `vfs.Mem` cannot model is in its doc comment
     instead of `_l3_test.go`. Only the file name is exempt: the tag is still required.
 - A test in `cmd/` follows the two speeds of L4. An in-process
   `cmd.Run(args, stdout, stderr) int` test is the default for anything whose
-  subject is what a command printed; it is untagged and may build its store in
-  `t.TempDir()`. Fork the binary only when the process itself is the subject:
-  exit codes as the shell sees them, stdin, signals, or two processes contending
-  the store lock. A forked test sits in a `*_cli_test.go` file behind
-  `//go:build integration` and uses the harness in `cmd/harness_cli_test.go`.
+  subject is what a command printed; it is untagged, may build its store in
+  `t.TempDir()`, and takes its fixtures from `cmd/harness_test.go`. Fork the
+  binary only when the process itself is the subject: exit codes as the shell sees
+  them, stdin, signals, or two processes contending the store lock. A forked test
+  sits in a `*_cli_test.go` file behind `//go:build integration`, uses the harness in `cmd/harness_cli_test.go`, and is
+  listed with its reason to fork in `mayFork` (`cmd/test_layout_test.go`).
   The CLI spec conformance suite (`cmd/spec_cli_conformance_test.go`) forks the
   binary under its own name. `cmd.Run` drives package-level state, so a test that
   calls it never uses `t.Parallel`. The guard is

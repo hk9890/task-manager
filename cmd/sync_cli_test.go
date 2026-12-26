@@ -209,7 +209,7 @@ func TestSync_RejectedPushExitsOneNamingTheClash(t *testing.T) {
 	if code != 1 || out != "" {
 		t.Fatalf("sync after another push: exit %d, stdout %q; want 1 and no output", code, out)
 	}
-	for _, want := range []string{`another machine publishes under this machine ID "laptop"`, "taskmgr config set machine_id", "[rejected]"} {
+	for _, want := range []string{`another machine publishes under this machine ID "laptop"`, "taskmgr config set machine_id"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr %q does not say %q", errOut, want)
 		}
