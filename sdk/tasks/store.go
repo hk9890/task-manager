@@ -75,7 +75,9 @@ var (
 	ErrStoreBusy = errors.New("store busy")
 	// ErrStoreMoved is returned by a read or a write when the store directory is
 	// no longer at the path the Store was opened at: it was moved, renamed or
-	// deleted. The store has to be resolved again.
+	// deleted. The store has to be resolved again. A write that was already
+	// running when the directory went can have landed in part, so read the store
+	// before you repeat that write.
 	ErrStoreMoved = errors.New("store was moved or deleted")
 )
 
@@ -485,6 +487,10 @@ func (s *Store) SetConfig(cfg Config) error {
 // as its status, because the whole point of the listing is to show the entries a
 // mutation would refuse.
 func (s *Store) Packages() ([]PackageInfo, error) {
+	return scan(s, s.packages)
+}
+
+func (s *Store) packages() ([]PackageInfo, error) {
 	global, err := s.globalConfig()
 	if err != nil {
 		return nil, err
@@ -505,6 +511,10 @@ func (s *Store) Packages() ([]PackageInfo, error) {
 // What is wrong with an entry is Packages' to report, and it reports all of them
 // rather than the first.
 func (s *Store) HookChain() ([]HookInfo, error) {
+	return scan(s, s.hookChain)
+}
+
+func (s *Store) hookChain() ([]HookInfo, error) {
 	global, err := s.globalConfig()
 	if err != nil {
 		return nil, err
@@ -522,6 +532,10 @@ func (s *Store) HookChain() ([]HookInfo, error) {
 // answering "nothing, because one entry is broken" teaches it less than the
 // fragments that did load. A package's trouble is `package list`'s to report.
 func (s *Store) GuideTopics() ([]GuideTopic, error) {
+	return scan(s, s.guideTopics)
+}
+
+func (s *Store) guideTopics() ([]GuideTopic, error) {
 	global, err := s.globalConfig()
 	if err != nil {
 		return nil, err
@@ -630,7 +644,7 @@ func (s *Store) closedStatFn() closedStat {
 // Returns ErrImmutable (wrapped with the id) when the issue lives in closed/
 // (TASK-STORAGE-SPEC §5). Caller holds the lock.
 func (s *Store) getMutable(id string) (*Issue, error) {
-	iss, err := s.Get(id)
+	iss, err := s.get(id)
 	if err != nil {
 		return nil, err
 	}
@@ -653,12 +667,22 @@ func (s *Store) getMutable(id string) (*Issue, error) {
 // issue path; the bulk read paths deliberately do not resolve (SDK-SPEC §4) —
 // use ResolveBody on an issue that came from one of those.
 func (s *Store) Get(id string) (*Issue, error) {
-	iss, err := s.getUnresolved(id)
+	iss, err := s.get(id)
 	if err != nil {
 		return nil, s.orMoved(err)
 	}
+	return iss, nil
+}
+
+// get is Get for a caller that holds the store lock: withLock checks for a
+// moved store once the lock is released.
+func (s *Store) get(id string) (*Issue, error) {
+	iss, err := s.getUnresolved(id)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.resolveBody(iss); err != nil {
-		return nil, s.orMoved(err)
+		return nil, err
 	}
 	return iss, nil
 }
@@ -670,7 +694,8 @@ func (s *Store) orMoved(err error) error {
 	if errors.Is(err, ErrStoreMoved) {
 		return err
 	}
-	if _, statErr := s.fs.Stat(s.dir); vfs.IsNotExist(statErr) {
+	fi, statErr := s.fs.Stat(s.dir)
+	if vfs.IsNotExist(statErr) || vfs.IsNotDir(statErr) || (statErr == nil && !fi.IsDir()) {
 		return fmt.Errorf("%w: %s", ErrStoreMoved, s.dir)
 	}
 	return err
@@ -1033,16 +1058,25 @@ func (s *Store) writeIssue(iss *Issue) error {
 // migrateInlineComments) run inside the fn closure — they must NOT call
 // withLock themselves, or the non-reentrant Mutex will deadlock.
 // Reads (Get, All, Comments, …) are intentionally lock-free.
+//
+// A failure is checked for a moved store after the lock is released. A denial
+// keeps its own error: the gate decided, and nothing was written.
 func (s *Store) withLock(fn func() error) error {
+	err := s.runLocked(fn)
+	var denied *HookDeniedError
+	if err == nil || errors.As(err, &denied) {
+		return err
+	}
+	return s.orMoved(err)
+}
+
+func (s *Store) runLocked(fn func() error) error {
 	release, err := s.lock()
 	if err != nil {
-		return s.orMoved(err)
+		return err
 	}
 	defer release()
-	if err := fn(); err != nil {
-		return s.orMoved(err)
-	}
-	return nil
+	return fn()
 }
 
 // lock takes mu and then the flock, and returns the func that releases both.
@@ -1188,7 +1222,8 @@ func (s *Store) CreateBatch(entries []BatchEntry) ([]*MutationResult, error) {
 	if err == nil {
 		results, failed, err = s.createSet(entries)
 	}
-	if failed >= 0 {
+	// A store that is gone is no fault of the entry that met it.
+	if failed >= 0 && !errors.Is(err, ErrStoreMoved) {
 		refs, _ := batchRefs(entries)
 		return nil, &BatchEntryError{Index: failed, Ref: refs[failed], Err: err}
 	}
@@ -1374,7 +1409,7 @@ func (s *Store) runTransition(id string, req transitionRequest) (*MutationResult
 	var preHints []string
 	var fired bool
 	err = s.withLock(func() error {
-		iss, err := s.Get(id)
+		iss, err := s.get(id)
 		if err != nil {
 			return err
 		}
@@ -1777,7 +1812,7 @@ func (s *Store) RemoveRelated(issueID, otherID string) error {
 		// is immutable, and the active view never derives inverses from closed/).
 		// A value outside the ID grammar names no issue, so Get answers not-found
 		// for it and it has no inverse side.
-		other, err := s.Get(otherID)
+		other, err := s.get(otherID)
 		if err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return nil

@@ -24,6 +24,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"syscall"
 )
 
 // FS is the single gateway to all filesystem operations used by the store.
@@ -144,4 +145,10 @@ var ErrDirMoved = errors.New("directory was moved")
 // the os import stays inside this package.
 func IsNotExist(err error) bool {
 	return errors.Is(err, os.ErrNotExist)
+}
+
+// IsNotDir reports whether err is a path that leads through a file, which
+// IsNotExist does not cover.
+func IsNotDir(err error) bool {
+	return errors.Is(err, syscall.ENOTDIR)
 }

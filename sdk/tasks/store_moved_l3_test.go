@@ -30,19 +30,40 @@ import (
 )
 
 func TestStoreMovedOnRealFS_ReadsAndWrites_ErrStoreMoved(t *testing.T) {
-	for name, vanish := range map[string]func(project string) error{
-		"deleted": func(p string) error { return os.RemoveAll(filepath.Join(p, tasks.DataDirName)) },
-		"renamed": func(p string) error {
-			return os.Rename(filepath.Join(p, tasks.DataDirName), filepath.Join(p, "elsewhere"))
+	const id = "tst-0001"
+	// Each entry takes the store away from project and returns the project
+	// directory that holds it now, or "" when it is deleted.
+	for name, vanish := range map[string]func(t *testing.T, project string) string{
+		"deleted": func(t *testing.T, project string) string {
+			mustDo(t, os.RemoveAll(filepath.Join(project, tasks.DataDirName)))
+			return ""
 		},
-		"parent renamed": func(p string) error { return os.Rename(p, p+"-new") },
+		"renamed": func(t *testing.T, project string) string {
+			moved := t.TempDir()
+			mustDo(t, os.Rename(filepath.Join(project, tasks.DataDirName), filepath.Join(moved, tasks.DataDirName)))
+			return moved
+		},
+		"parent renamed": func(t *testing.T, project string) string {
+			moved := filepath.Join(t.TempDir(), "project")
+			mustDo(t, os.Rename(project, moved))
+			return moved
+		},
+		"parent replaced by a file": func(t *testing.T, project string) string {
+			moved := filepath.Join(t.TempDir(), "project")
+			mustDo(t, os.Rename(project, moved))
+			mustDo(t, os.WriteFile(project, nil, 0o644))
+			return moved
+		},
+		"replaced by a file": func(t *testing.T, project string) string {
+			dir := filepath.Join(project, tasks.DataDirName)
+			mustDo(t, os.RemoveAll(dir))
+			mustDo(t, os.WriteFile(dir, nil, 0o644))
+			return ""
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			const id = "tst-0001"
 			s := storetest.New(t).Issue(id).TempDir(t)
-			if err := vanish(s.Root()); err != nil {
-				t.Fatal(err)
-			}
+			moved := vanish(t, s.Root())
 
 			_, getErr := s.Get(id)
 			_, allErr := s.All()
@@ -53,6 +74,27 @@ func TestStoreMovedOnRealFS_ReadsAndWrites_ErrStoreMoved(t *testing.T) {
 					t.Errorf("%s = %v, want ErrStoreMoved and not ErrNotFound", call, err)
 				}
 			}
+
+			if fi, err := os.Stat(s.Dir()); err == nil && fi.IsDir() {
+				t.Error("the refused calls created the store directory again")
+			}
+			if moved == "" {
+				return
+			}
+			reopened, err := tasks.Open(moved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if all, err := reopened.List(tasks.Filter{IncludeClosed: true}); err != nil || len(all) != 1 || all[0].ID != id {
+				t.Errorf("the moved store holds %v (%v), want %s alone", all, err, id)
+			}
 		})
+	}
+}
+
+func mustDo(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

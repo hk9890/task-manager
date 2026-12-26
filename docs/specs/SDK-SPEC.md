@@ -1327,9 +1327,10 @@ var (
 the whole timeout. The write wrote nothing and ran no hook, so the caller can try it
 again. The message names the store directory and the timeout.
 
-`ErrStoreMoved` is returned by every read and write (§4), and by `UpdateConfig` and
-`SetConfig` (§1), when the store directory is no longer at the path the `Store` was opened
-at: it was moved, renamed or deleted. The caller resolves the store again.
+`ErrStoreMoved` is returned by every read and write (§4), and by `UpdateConfig`,
+`SetConfig`, `Packages`, `HookChain` and `GuideTopics` (§1), when the store directory is
+no longer at the path the `Store` was opened at: it was moved, renamed or deleted. The
+caller resolves the store again.
 
 - It replaces the error the missing files would give, so an issue of a store that is gone
   is never `ErrNotFound`. A read of several files checks the directory when it ends, so a
@@ -1339,14 +1340,17 @@ at: it was moved, renamed or deleted. The caller resolves the store again.
   exception: it names no issue, and in a store that is gone it gives `ErrStoreMoved` too.
 - A write that did not get the lock wrote nothing and ran no hook (TASK-STORAGE-SPEC §4.5).
   When the directory goes while the write holds the lock, which a move by `taskmgr` never
-  does, pre-hooks may have run and a part of the write may be in the directory that moved.
+  does, pre-hooks may have run and a part of the write may be in the directory that moved:
+  the caller reads the store at its new place before it repeats the write.
+- A pre-hook denial keeps its `HookDeniedError`, and `CreateBatch` returns
+  `ErrStoreMoved` without a `BatchEntryError`: no entry is at fault.
 - The check is for a directory at the path, not for the same one: a store that is back at
   its path is readable through the same handle, and a different store put there is not
   detected. Comparing the identity was rejected, because it ends a handle whose directory
   was deleted and restored in place. Only a write compares it, across its own wait for the
   lock (TASK-STORAGE-SPEC §4.5).
-- `Packages`, `HookChain`, `GuideTopics` and `InspectPackage` do not return it. They
-  report from the configuration the handle holds.
+- `InspectPackage` returns no error, so in a store that is gone it reports a package
+  inside the store as missing.
 
 The five publishing sentinels are returned by `InitPublish` and `Publish` (§8). Each is
 wrapped in a message that names the directory and the command that fixes it, except `ErrPublishBusy`, which names the running publish's

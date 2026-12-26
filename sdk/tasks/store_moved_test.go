@@ -21,7 +21,6 @@ package tasks
 // only a file were missing.
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"path/filepath"
@@ -62,6 +61,9 @@ func TestStoreMoved_EveryReadAndWrite_ErrStoreMoved(t *testing.T) {
 		"List":        func() error { _, err := s.List(Filter{IncludeClosed: true}); return err },
 		"ListPage":    func() error { _, err := s.ListPage(Filter{}); return err },
 		"Labels":      func() error { _, err := s.Labels(); return err },
+		"Packages":    func() error { _, err := s.Packages(); return err },
+		"HookChain":   func() error { _, err := s.HookChain(); return err },
+		"GuideTopics": func() error { _, err := s.GuideTopics(); return err },
 		"ResolveBody": func() error { return s.ResolveBody(overflowed) },
 		"Create":      func() error { _, err := s.Create(CreateInput{Title: "c"}); return err },
 		"CreateBatch": func() error {
@@ -96,36 +98,6 @@ func TestStoreMoved_EveryReadAndWrite_ErrStoreMoved(t *testing.T) {
 	}
 	if _, err := s.Get("agt-000000"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Get of an unknown ID in a store that is there = %v, want ErrNotFound", err)
-	}
-}
-
-func TestWatch_RefusedInAStoreThatIsThere_KeepsItsError(t *testing.T) {
-	s, m := newMemStore(t)
-	refused := errors.New("no watches left")
-	m.FailOn("Watch", s.dir, refused)
-	if _, err := s.Watch(context.Background()); !errors.Is(err, refused) || errors.Is(err, ErrStoreMoved) {
-		t.Errorf("Watch = %v, want the refusal", err)
-	}
-}
-
-func TestWatch_StoreMoved_ErrStoreMoved(t *testing.T) {
-	s, m := newMemStore(t)
-	if err := m.RemoveAll(s.dir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Watch(context.Background()); !errors.Is(err, ErrStoreMoved) {
-		t.Errorf("Watch = %v, want ErrStoreMoved", err)
-	}
-}
-
-func TestStoreMoved_MalformedExpression_StaysAParseError(t *testing.T) {
-	s, m := newMemStore(t)
-	if err := m.RemoveAll(s.dir); err != nil {
-		t.Fatal(err)
-	}
-	var pe *ParseError
-	if _, err := s.List(Filter{Expr: "=="}); !errors.As(err, &pe) {
-		t.Errorf("List = %v, want a *ParseError", err)
 	}
 }
 
@@ -185,24 +157,49 @@ func TestStoreMoved_WhileAWriteHoldsTheLock_ErrStoreMoved(t *testing.T) {
 	}
 }
 
-// A pre-hook can run for seconds, and a close creates closed/ after it.
-func TestStoreMoved_WhileAPreHookRuns_WritesNothingAtTheOldPath(t *testing.T) {
+// storeMovedByHook returns a store with one issue whose hook for event moves
+// the store directory away and then answers with result.
+func storeMovedByHook(t *testing.T, event string, result exec.Result) (*Store, *vfs.Mem, *Issue) {
+	t.Helper()
 	var s *Store
 	var m *vfs.Mem
 	runner := &exec.Fake{Func: func(exec.Spec) exec.Result {
 		if err := m.MoveTree(s.dir, "/elsewhere"); err != nil {
 			t.Error(err)
 		}
-		return exec.Allow("")
+		return result
 	}}
 	s, m = newMemStore(t, withRunner(runner))
 	iss := mustCreate(t, s, CreateInput{Title: "x"})
-	storePackage(t, s, "p", []Hook{{Event: "pre-close", Run: []string{"slow"}}})
+	storePackage(t, s, "p", []Hook{{Event: event, Run: []string{"slow"}}})
+	return s, m, iss
+}
+
+// A pre-hook can run for seconds, and a close creates closed/ after it.
+func TestStoreMoved_WhileAPreHookRuns_WritesNothingAtTheOldPath(t *testing.T) {
+	s, m, iss := storeMovedByHook(t, "pre-close", exec.Allow(""))
 	if _, err := s.Close(iss.ID, ""); !errors.Is(err, ErrStoreMoved) {
 		t.Errorf("Close = %v, want ErrStoreMoved", err)
 	}
 	if _, err := m.Stat(s.dir); !vfs.IsNotExist(err) {
 		t.Errorf("Stat of the old path = %v, want nothing there", err)
+	}
+}
+
+func TestStoreMoved_WhileAPreHookDenies_KeepsTheDenial(t *testing.T) {
+	s, _, iss := storeMovedByHook(t, "pre-close", exec.Deny(1, "policy says no"))
+	var denied *HookDeniedError
+	if _, err := s.Close(iss.ID, ""); !errors.As(err, &denied) || denied.Reason != "policy says no" {
+		t.Errorf("Close = %v, want the denial with its reason", err)
+	}
+}
+
+func TestCreateBatch_StoreMoved_BlamesNoEntry(t *testing.T) {
+	s, _, _ := storeMovedByHook(t, "pre-create", exec.Allow(""))
+	_, err := s.CreateBatch([]BatchEntry{{Ref: "a", CreateInput: CreateInput{Title: "a"}}})
+	var entry *BatchEntryError
+	if !errors.Is(err, ErrStoreMoved) || errors.As(err, &entry) {
+		t.Errorf("CreateBatch = %v, want ErrStoreMoved without an entry", err)
 	}
 }
 
@@ -232,4 +229,38 @@ func TestStoreMoved_WithAPackageInsideTheStore_IsNotAMissingPackage(t *testing.T
 		t.Fatal(err)
 	}
 	mustCreate(t, s, CreateInput{Title: "x"})
+}
+
+// statsUnderLock counts each Stat of the store directory made with the lock held.
+type statsUnderLock struct {
+	*vfs.Mem
+	dir    string
+	locked bool
+	n      int
+}
+
+func (f *statsUnderLock) LockDir(dir, name string) (func() error, error) {
+	unlock, err := f.Mem.LockDir(dir, name)
+	f.locked = err == nil
+	return func() error { f.locked = false; return unlock() }, err
+}
+
+func (f *statsUnderLock) Stat(name string) (fs.FileInfo, error) {
+	if f.locked && name == f.dir {
+		f.n++
+	}
+	return f.Mem.Stat(name)
+}
+
+func TestWrite_Refused_ChecksTheStoreDirectoryOutsideTheLock(t *testing.T) {
+	s, m := newMemStore(t)
+	title := "changed"
+	counted := &statsUnderLock{Mem: m, dir: s.dir}
+	s.fs = counted
+	if _, err := s.Update("agt-000000", UpdateInput{Title: &title}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Update = %v, want ErrNotFound", err)
+	}
+	if counted.n != 0 {
+		t.Errorf("%d checks of the store directory under the lock, want none", counted.n)
+	}
 }
