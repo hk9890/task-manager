@@ -28,8 +28,10 @@ import (
 func TestImport_OldTimestampKey_IsRefusedByName(t *testing.T) {
 	root := newStore(t)
 	for key, record := range map[string]string{
-		"created_at": `{"title":"x","created_at":"2025-01-01T00:00:00Z"}`,
-		"closed_at":  `{"title":"x","status":"closed","closed_at":"2025-01-01T00:00:00Z"}`,
+		"created_at":     `{"title":"x","created_at":"2025-01-01T00:00:00Z"}`,
+		"updated_at":     `{"title":"x","updated_at":"2025-01-01T00:00:00Z"}`,
+		"closed_at":      `{"title":"x","status":"closed","closed_at":"2025-01-01T00:00:00Z"}`,
+		"\"created_at\"": `{"title":"x","comments":[{"body":"c","created_at":"2025-01-01T00:00:00Z"}]}`,
 	} {
 		envelope := filepath.Join(t.TempDir(), "record.json")
 		if err := os.WriteFile(envelope, []byte(record), 0o644); err != nil {

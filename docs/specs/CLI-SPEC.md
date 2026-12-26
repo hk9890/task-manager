@@ -211,9 +211,10 @@ cases print to stdout on error:
 Two classes of error are presented differently:
 
 - **Runtime errors** (not found, validation failure, dependency cycle, no store, …)
-  print the message alone — terse and self-explanatory. So does a refused flag value or
-  combination of flags whose message names the fix by itself, such as `--sort bogus` or
-  `--description` with `--description-file`: the block would add nothing to it.
+  print the message alone — terse and self-explanatory. So do some refused flag values
+  and combinations, such as `--sort bogus` or `--description` with `--description-file`:
+  the message names the fix, and the block would add nothing to it. Others are misuse,
+  such as an unknown `--fields` name or two modes of `store move`.
 - **Misuse** — wrong positional args, a missing required flag, or an unknown/bad
   flag — prints a compact **help block**: the error, the command's one-line purpose,
   its usage line and a synthesised example, its own flags (or, for a command group,
