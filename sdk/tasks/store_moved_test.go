@@ -51,6 +51,7 @@ func TestStoreMoved_EveryReadAndWrite_ErrStoreMoved(t *testing.T) {
 	title := "changed"
 	calls := map[string]func() error{
 		"Get":         func() error { _, err := s.Get(a.ID); return err },
+		"Get no ID":   func() error { _, err := s.Get("../x"); return err },
 		"Comments":    func() error { _, err := s.Comments(a.ID); return err },
 		"Detail":      func() error { _, err := s.Detail(a.ID); return err },
 		"Details":     func() error { _, err := s.Details(a.ID, b.ID); return err },
@@ -98,13 +99,17 @@ func TestStoreMoved_EveryReadAndWrite_ErrStoreMoved(t *testing.T) {
 	}
 }
 
-// Mem's Watch does not fail on a missing directory, so the fault stands in for it.
+func TestWatch_RefusedInAStoreThatIsThere_KeepsItsError(t *testing.T) {
+	s, m := newMemStore(t)
+	refused := errors.New("no watches left")
+	m.FailOn("Watch", s.dir, refused)
+	if _, err := s.Watch(context.Background()); !errors.Is(err, refused) || errors.Is(err, ErrStoreMoved) {
+		t.Errorf("Watch = %v, want the refusal", err)
+	}
+}
+
 func TestWatch_StoreMoved_ErrStoreMoved(t *testing.T) {
 	s, m := newMemStore(t)
-	m.FailOn("Watch", s.dir, fs.ErrNotExist)
-	if _, err := s.Watch(context.Background()); err == nil || errors.Is(err, ErrStoreMoved) {
-		t.Errorf("Watch of a store that is there = %v, want the watch error", err)
-	}
 	if err := m.RemoveAll(s.dir); err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"github.com/hk9890/task-manager/sdk/tasks"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
 func TestStoreMovedOnRealFS_ReadsAndWrites_ErrStoreMoved(t *testing.T) {
@@ -37,26 +38,13 @@ func TestStoreMovedOnRealFS_ReadsAndWrites_ErrStoreMoved(t *testing.T) {
 		"parent renamed": func(p string) error { return os.Rename(p, p+"-new") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			project := filepath.Join(t.TempDir(), "project")
-			if err := os.Mkdir(project, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tasks.Init(project, "tst"); err != nil {
-				t.Fatal(err)
-			}
-			s, err := tasks.Open(project)
-			if err != nil {
-				t.Fatal(err)
-			}
-			iss, err := unwrap(s.Create(tasks.CreateInput{Title: "x"}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := vanish(project); err != nil {
+			const id = "tst-0001"
+			s := storetest.New(t).Issue(id).TempDir(t)
+			if err := vanish(s.Root()); err != nil {
 				t.Fatal(err)
 			}
 
-			_, getErr := s.Get(iss.ID)
+			_, getErr := s.Get(id)
 			_, allErr := s.All()
 			_, createErr := s.Create(tasks.CreateInput{Title: "y"})
 			_, watchErr := s.Watch(context.Background())

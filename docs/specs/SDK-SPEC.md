@@ -1335,14 +1335,16 @@ at: it was moved, renamed or deleted. The caller resolves the store again.
   is never `ErrNotFound`. A read of several files checks the directory when it ends, so a
   store that is moved during the read gives this error and not a short answer.
 - An input refused before the disk is touched keeps its own error, for example a malformed
-  filter expression or an empty `CreateBatch` set.
+  filter expression or an empty `CreateBatch` set. A value outside the ID grammar is the
+  exception: it names no issue, and in a store that is gone it gives `ErrStoreMoved` too.
 - A write that did not get the lock wrote nothing and ran no hook (TASK-STORAGE-SPEC §4.5).
   When the directory goes while the write holds the lock, which a move by `taskmgr` never
   does, pre-hooks may have run and a part of the write may be in the directory that moved.
 - The check is for a directory at the path, not for the same one: a store that is back at
   its path is readable through the same handle, and a different store put there is not
   detected. Comparing the identity was rejected, because it ends a handle whose directory
-  was deleted and restored in place.
+  was deleted and restored in place. Only a write compares it, across its own wait for the
+  lock (TASK-STORAGE-SPEC §4.5).
 - `Packages`, `HookChain`, `GuideTopics` and `InspectPackage` do not return it. They
   report from the configuration the handle holds.
 
