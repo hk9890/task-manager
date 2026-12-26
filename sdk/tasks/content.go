@@ -259,5 +259,8 @@ func (s *Store) ResolveBody(iss *Issue) error {
 	if iss == nil {
 		return nil
 	}
-	return s.resolveBody(iss)
+	if err := s.resolveBody(iss); err != nil {
+		return s.orMoved(err)
+	}
+	return nil
 }

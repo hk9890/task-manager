@@ -525,7 +525,9 @@ lock; post-hooks run **after** it is released.
    - collect a **hint** from every hook that allows (§6);
    - the **first** hook that does not cleanly allow (a deny or a hook error) **stops the
      chain** and **aborts** the mutation — release the lock, write nothing, return its
-     reason together with any hints collected so far.
+     reason together with any hints collected so far;
+   - when the hooks end and the store directory is gone from its path, the mutation fails
+     with `ErrStoreMoved` (SDK-SPEC §6) and writes nothing.
 5. **Write atomically** (temp + `fsync` + `rename`).
 6. **Release** the lock.
 7. **Post-hooks.** Select post-hooks for the transition (same `event`/`when` rule) and run

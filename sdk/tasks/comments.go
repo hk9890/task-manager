@@ -544,6 +544,10 @@ func validateReplaces(replacesID string, stream []Comment) error {
 // The on-disk stream keeps full history; this returns the current view.
 // All() / Ready() / List() never read sidecars; Comments() loads it lazily.
 func (s *Store) Comments(id string) ([]Comment, error) {
+	return scan(s, func() ([]Comment, error) { return s.comments(id) })
+}
+
+func (s *Store) comments(id string) ([]Comment, error) {
 	// Verify the issue exists first. Existence only: the comment log is a
 	// separate sidecar, so the issue body is never looked at.
 	if _, err := s.getUnresolved(id); err != nil {
