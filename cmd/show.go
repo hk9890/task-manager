@@ -110,14 +110,15 @@ func printDetails(store string, details []*tasks.Detail, selected []string) {
 // means the same in both output modes: the line a person reads, and every key
 // that line is rendered from.
 func selectedDetailFields(cmd *cobra.Command) ([]string, error) {
-	var selected []string
+	var comments []string
 	if showFlags.comments {
-		selected = []string{"comments"}
+		comments = []string{"comments"}
 	}
 	if !cmd.Flags().Changed("fields") {
-		return selected, nil
+		return comments, nil
 	}
 	known := detailFieldNames()
+	var selected []string
 	for _, name := range showFlags.fields {
 		name = strings.TrimSpace(name)
 		switch {
@@ -138,7 +139,7 @@ func selectedDetailFields(cmd *cobra.Command) ([]string, error) {
 	if selected == nil {
 		return nil, &usageError{cmd: cmd, msg: "--fields needs at least one field name"}
 	}
-	return selected, nil
+	return append(selected, comments...), nil
 }
 
 // detailFieldNames lists the top-level JSON keys of detailDTO in the order show

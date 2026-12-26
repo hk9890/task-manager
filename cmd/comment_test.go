@@ -518,6 +518,14 @@ func TestShow_CommentsWithFields_SelectsBoth(t *testing.T) {
 	}
 }
 
+func TestShow_CommentsWithEmptyFields_IsStillMisuse(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root)
+	if _, errOut, code := run(t, "--dir", root, "show", id, "--comments", "--fields", " , "); code != 1 || !strings.Contains(errOut, "--fields needs at least one field name") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
 func TestComment_IDAndTextWithoutAdd_NamesTheCommandAndWritesNothing(t *testing.T) {
 	root := newStore(t)
 	id := createIssue(t, root)
