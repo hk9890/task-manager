@@ -936,11 +936,11 @@ func renameCentralWith(oldName, newName string, fs vfs.FS, e env.Environment) (s
 // rather than pointing a live entry at nothing on a typo. projectPath must be
 // absolute: a relative path would be resolved against the central root, not the
 // caller's working directory.
-func RelinkCentral(name, projectPath string) (string, error) {
-	return relinkCentralWith(name, projectPath, vfs.NewOS(), env.NewOS())
+func RelinkCentral(projectPath, name string) (string, error) {
+	return relinkCentralWith(projectPath, name, vfs.NewOS(), env.NewOS())
 }
 
-func relinkCentralWith(name, projectPath string, fs vfs.FS, e env.Environment) (string, error) {
+func relinkCentralWith(projectPath, name string, fs vfs.FS, e env.Environment) (string, error) {
 	home, croot, err := centralPaths(fs, e)
 	if err != nil {
 		return "", err

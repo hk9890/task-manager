@@ -25,7 +25,7 @@ func Init(root, prefix string, opts ...Option) (*Store, error)   // create a loc
 func InitCentral(projectPath, name, prefix string, opts ...Option) (*Store, error) // create + register
 func MoveToCentral(projectPath, name string, opts ...Option) (*Store, error) // promote a local store
 func RenameCentral(oldName, newName string) (string, error)      // rename folder + entry
-func RelinkCentral(name, projectPath string) (string, error)     // re-point an entry at a moved project
+func RelinkCentral(projectPath, name string) (string, error)     // re-point an entry at a moved project
 func Stores() ([]StoreEntry, error)                              // enumerate the central registry
 func InitPublish(remote string, opts ...Option) (PublishInfo, error) // make <central_root>/stores a work tree publishing to remote
 func Publish(opts ...Option) (PublishResult, error)               // commit the central stores and push machine/<id>

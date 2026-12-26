@@ -489,7 +489,7 @@ var commentRmCmd = &cobra.Command{
 			return err
 		}
 		if flagJSON {
-			return printJSON(commentDeleteDTO{Op: opCommentDelete, Issue: args[0], CommentID: args[1]})
+			return printJSON(commentDeleteDTO{Op: opCommentDelete, IssueID: args[0], CommentID: args[1]})
 		}
 		_, _ = fmt.Fprintf(stdout, "Deleted comment %s from %s\n", args[1], issueLink(s.Name(), args[0]))
 		return nil
@@ -512,7 +512,8 @@ func reportResult(store string, res *tasks.MutationResult, verb string) error {
 	return nil
 }
 
-// printNotes writes hook hints and warnings to stderr as advisory notes.
+// printNotes writes hints and warnings to stderr as advisory notes, so stdout
+// holds only the result.
 func printNotes(hints, warnings []string) {
 	for _, h := range hints {
 		_, _ = fmt.Fprintln(stderr, "hint: "+h)

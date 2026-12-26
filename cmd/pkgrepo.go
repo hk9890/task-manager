@@ -165,11 +165,11 @@ func addPackageRepo(url, as string) error {
 	}
 	_, _ = fmt.Fprintf(stdout, "Installed package repository %s at %s\n", name, dir)
 	if len(out.Packages) == 0 {
-		_, _ = fmt.Fprintf(stdout, "warning: it provides no packages — no top-level directory holds a %s\n", tasks.PackageManifestName)
+		printNotes(nil, []string{fmt.Sprintf("%s provides no packages — no top-level directory holds a %s", name, tasks.PackageManifestName)})
 		return nil
 	}
 	_, _ = fmt.Fprintf(stdout, "It provides: %s\n", strings.Join(out.Packages, ", "))
-	_, _ = fmt.Fprintf(stdout, "next: taskmgr package add %s --global\n", out.Packages[0])
+	_, _ = fmt.Fprintf(stderr, "next: taskmgr package add %s --global\n", out.Packages[0])
 	return nil
 }
 
@@ -382,7 +382,7 @@ what to reinstall rather than silently ungating a store.`,
 		}
 		_, _ = fmt.Fprintf(stdout, "Removed package repository %s from %s\n", name, dir)
 		for _, ref := range orphanedRefs {
-			_, _ = fmt.Fprintf(stdout, "warning: the per-user config still uses %s; remove it with 'taskmgr package rm %s --global'\n", refLabel(ref), removeArgs(ref))
+			printNotes(nil, []string{fmt.Sprintf("the per-user config still uses %s; remove it with 'taskmgr package rm %s --global'", refLabel(ref), removeArgs(ref))})
 		}
 		return nil
 	},

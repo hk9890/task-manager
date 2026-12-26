@@ -122,15 +122,15 @@ func TestL4_Central_InitWhereListCreate(t *testing.T) {
 		t.Fatalf("init: code=%d stderr=%q", code, errOut)
 	}
 	var initRes struct {
-		Dir    string `json:"dir"`
-		Prefix string `json:"prefix"`
-		Store  string `json:"store"`
+		StorePath string `json:"store_path"`
+		Prefix    string `json:"prefix"`
+		Store     string `json:"store"`
 	}
 	if err := json.Unmarshal([]byte(out), &initRes); err != nil {
 		t.Fatalf("init json: %v (%q)", err, out)
 	}
-	if initRes.Store != name || initRes.Dir != wantStoreDir {
-		t.Errorf("init result = %+v, want store=%q dir=%q", initRes, name, wantStoreDir)
+	if initRes.Store != name || initRes.StorePath != wantStoreDir {
+		t.Errorf("init result = %+v, want store=%q store_path=%q", initRes, name, wantStoreDir)
 	}
 
 	// where → central

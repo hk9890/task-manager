@@ -162,12 +162,14 @@ func addPackage(ref tasks.PackageRef, global bool) error {
 		return printJSON(packageInfoDTO(info))
 	}
 	_, _ = fmt.Fprintf(stdout, "Added package %s to %s\n", refLabel(ref), t.path)
+	var warnings []string
 	if info.Status != tasks.PackageOK {
-		_, _ = fmt.Fprintf(stdout, "warning: %s is %s — %s\n", info.Name, info.Status, info.Detail)
+		warnings = append(warnings, fmt.Sprintf("%s is %s — %s", info.Name, info.Status, info.Detail))
 	}
 	if info.Shadowed {
-		_, _ = fmt.Fprintf(stdout, "warning: %s contributes no hooks — %s\n", info.Name, info.Detail)
+		warnings = append(warnings, fmt.Sprintf("%s contributes no hooks — %s", info.Name, info.Detail))
 	}
+	printNotes(nil, warnings)
 	return nil
 }
 

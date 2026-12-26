@@ -46,8 +46,11 @@ func TestPackageRepoAdd_ClonesAndItsPackagesBecomeUsable(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("repo add: exit %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "task-writing") {
-		t.Errorf("stdout = %q, want it to name the package the repository provides", out)
+	if !strings.Contains(out, "It provides: task-writing") || strings.Contains(out, "next:") {
+		t.Errorf("stdout = %q, want the result alone, with the package the repository provides", out)
+	}
+	if want := "next: taskmgr package add task-writing --global\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 
 	// The name is the URL's last segment, and the clone is the install.
@@ -65,6 +68,14 @@ func TestPackageRepoAdd_ClonesAndItsPackagesBecomeUsable(t *testing.T) {
 	}
 	if !strings.Contains(out, "pkg:task-writing:gate") {
 		t.Errorf("hook list = %q, want the installed package gating the store", out)
+	}
+}
+
+func TestPackageRepoAdd_NoPackageInIt_WarnsOnStderr(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	out, errOut, code := run(t, "package", "repo", "add", originRepo(t), "--as", "empty")
+	if code != 0 || !strings.HasPrefix(errOut, "warning: empty provides no packages") || strings.Contains(out, "warning") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the warning on stderr alone", code, out, errOut)
 	}
 }
 
@@ -474,8 +485,8 @@ func TestPackageRepoRm_RemovesTheCloneAndWarnsAboutUsedPackages(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("repo rm: exit %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "task-writing") {
-		t.Errorf("stdout = %q, want it to warn that the config still uses the package", out)
+	if !strings.HasPrefix(errOut, "warning: the per-user config still uses task-writing") || strings.Contains(out, "warning") {
+		t.Errorf("stdout %q, stderr %q; want the warning on stderr alone", out, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(home, "packages", filepath.Base(origin))); !os.IsNotExist(err) {
 		t.Errorf("the clone must be gone, got %v", err)
@@ -687,13 +698,13 @@ func TestPackageRepoRm_APathEntryIntoTheRepository_NamesTheRemedyThatRemovesIt(t
 		t.Fatalf("setup: package add --path: %s", errOut)
 	}
 
-	out, errOut, code := run(t, "package", "repo", "rm", "first")
+	_, errOut, code := run(t, "package", "repo", "rm", "first")
 	if code != 0 {
 		t.Fatalf("repo rm: exit %d, stderr %q", code, errOut)
 	}
 	want := "remove it with 'taskmgr package rm --path packages/first/task-writing --global'"
-	if !strings.Contains(out, want) {
-		t.Fatalf("stdout = %q, want %q", out, want)
+	if !strings.Contains(errOut, want) {
+		t.Fatalf("stderr = %q, want %q", errOut, want)
 	}
 	if _, errOut, code := run(t, "package", "rm", "--path", "packages/first/task-writing", "--global"); code != 0 {
 		t.Errorf("the printed remedy: exit %d, stderr %q", code, errOut)
@@ -723,19 +734,19 @@ func TestPackageRepoRm_TwoEntriesForOnePackage_WarnForEachAndNameThePackageOnce(
 				}
 				return
 			}
-			out, errOut, code := run(t, "package", "repo", "rm", "first")
+			_, errOut, code := run(t, "package", "repo", "rm", "first")
 			if code != 0 {
 				t.Fatalf("repo rm: exit %d, stderr %q", code, errOut)
 			}
-			if got := strings.Count(out, "warning:"); got != 2 {
-				t.Errorf("stdout = %q, want two warnings, got %d", out, got)
+			if got := strings.Count(errOut, "warning:"); got != 2 {
+				t.Errorf("stderr = %q, want two warnings, got %d", errOut, got)
 			}
 			for _, want := range []string{
 				"still uses task-writing; remove it with 'taskmgr package rm task-writing --global'",
 				"still uses path packages/first/task-writing; remove it with 'taskmgr package rm --path packages/first/task-writing --global'",
 			} {
-				if !strings.Contains(out, want) {
-					t.Errorf("stdout = %q, want %q", out, want)
+				if !strings.Contains(errOut, want) {
+					t.Errorf("stderr = %q, want %q", errOut, want)
 				}
 			}
 		})

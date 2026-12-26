@@ -195,6 +195,9 @@ A terminal without OSC 8 support shows the bare id; a copied id is the bare id.
 
 ### Errors & help on misuse
 
+Without `--json`, a `warning: ` or `next: ` line of a command that succeeded goes to
+stderr, so stdout holds only the result.
+
 All errors go to stderr prefixed `taskmgr: ` and leave stdout empty (exit `1`). Three
 cases print to stdout on error:
 
@@ -208,7 +211,9 @@ cases print to stdout on error:
 Two classes of error are presented differently:
 
 - **Runtime errors** (not found, validation failure, dependency cycle, no store, …)
-  print the message alone — terse and self-explanatory.
+  print the message alone — terse and self-explanatory. So does a refused flag value or
+  combination of flags whose message names the fix by itself, such as `--sort bogus` or
+  `--description` with `--description-file`: the block would add nothing to it.
 - **Misuse** — wrong positional args, a missing required flag, or an unknown/bad
   flag — prints a compact **help block**: the error, the command's one-line purpose,
   its usage line and a synthesised example, its own flags (or, for a command group,
@@ -277,7 +282,7 @@ Create a new store for the current project — centrally by default, or locally 
   the store name are derived from its last element. `-C .` would otherwise derive from
   `"."` and take the `task` fallback — into a prefix that is then immutable — and `-C ..`
   a name the store-name grammar rejects.
-- **Output:** the store path and chosen prefix (`{"dir","prefix"}` in JSON; for a
+- **Output:** the store path and chosen prefix (`{"store_path","prefix"}` in JSON; for a
   central store, also `store`, the registry name).
 
 ### 2.1 Store inspection and relocation
@@ -293,7 +298,7 @@ for the resolution rule above. Never errors on no-store; exits `0` with `kind: n
 
 #### `taskmgr store list`
 
-Enumerate the registry entries — each entry's project `path`, `store` name, the store
+Enumerate the registry entries — each entry's `project_path`, `store` name, the store
 directory, and its `health`: `ok`, `dangling` (no subfolder) or `broken` (a subfolder
 without `config.yaml`, or one that could not be read), the same three cases resolution
 acts on.
@@ -683,8 +688,7 @@ A URL that differs only in its credentials exits `1` and names
 An `init` that stopped after creating the repository is repaired by running it again: a
 branch with no commit yet is moved to `machine/<machine-id>`.
 
-- **Output:** the stores directory, the remote and the branch, and a `next: taskmgr sync`
-  line (`syncInitDTO` in JSON, §6). The remote is printed without the user and password a
+- **Output:** the stores directory, the remote and the branch (`syncInitDTO` in JSON, §6). The remote is printed without the user and password a
   URL with a scheme carries (`https://user:token@host/…` prints as `https://host/…`), as
   the SDK returns it; an scp-form address (`git@host:path`) prints as typed. The remote
   `origin` keeps the URL as given.
@@ -1050,12 +1054,12 @@ The envelope is a JSON object (timestamps RFC3339):
   "agent": "…", "session": "…",   // optional; recorded verbatim, never detected (§1.1)
   "labels": ["ext:ext-1"],
   "parent": "<id>", "blocked_by": ["<id>"], "related": ["<id>"],
-  "created_at": "2025-01-02T10:00:00Z",
-  "updated_at": "2025-03-01T09:00:00Z",
-  "closed_at": "2025-03-01T09:00:00Z", "close_reason": "fixed",
+  "created": "2025-01-02T10:00:00Z",
+  "updated": "2025-03-01T09:00:00Z",
+  "closed": "2025-03-01T09:00:00Z", "close_reason": "fixed",
   "description": "markdown body",
   "comments": [{"author": "alice", "agent": "…", "session": "…",
-                "created_at": "2025-02-01T12:00:00Z", "body": "…"}]
+                "created": "2025-02-01T12:00:00Z", "body": "…"}]
 }
 ```
 
@@ -1063,9 +1067,9 @@ The envelope is a JSON object (timestamps RFC3339):
   exist** — `import` enforces referential integrity and acyclicity exactly like
   `create`. Import in dependency order and translate foreign IDs to taskmgr IDs in
   the adapter.
-- **Timestamps** are preserved as given. An unset `updated_at` inherits
-  `created_at`; an unset `created_at` inherits the store clock. A `closed` status
-  without `closed_at` takes `updated_at`.
+- **Timestamps** are preserved as given. An unset `updated` inherits
+  `created`; an unset `created` inherits the store clock. A `closed` status
+  without `closed` takes `updated`.
 - **Validation is strict and atomic**: the whole envelope — fields, references,
   and every comment — is validated before anything is written, so control
   characters, bad enums, or dangling edges reject the record wholesale. So does a key
@@ -1439,7 +1443,7 @@ tracks (the store's parent for a local store); both are omitted when `kind` is `
 ```
 
 **`storeEntryDTO`** — emitted by `store list`, one per registry entry:
-`{path, store, store_path, health, detail}` (the project path, the registry name, the
+`{project_path, store, store_path, health, detail}` (the project path, the registry name, the
 resolved store directory, `ok` | `dangling` | `broken` — §2.1 — and why the store
 directory could not be read). `health` is always present; it mirrors the engine's
 `StoreHealth` (SDK-SPEC §1). `detail` is omitted unless the read failed.
@@ -1523,7 +1527,7 @@ roster and the guide agree about sequence.
 dependent to its blocker, a related link from the side the edge is stored on to
 its peer.
 
-**`commentDeleteDTO`** — emitted by `comment rm`: `{op, issue, comment_id}` with
+**`commentDeleteDTO`** — emitted by `comment rm`: `{op, issue_id, comment_id}` with
 `op` always `comment_delete`.
 
 The `op` values of both are the engine's own log operation names (the `op`
