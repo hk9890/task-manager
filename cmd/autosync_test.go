@@ -170,6 +170,7 @@ func TestAutoSync_CommandsThatDoNotCheck(t *testing.T) {
 		{"__complete", "li"},
 		{"list", "--help"},
 		{"config"},
+		{"comment"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			starts := syncedHome(t, testNow.Add(-72*time.Hour), "")
@@ -183,6 +184,17 @@ func TestAutoSync_CommandsThatDoNotCheck(t *testing.T) {
 	for _, c := range []*cobra.Command{syncCmd, syncInitCmd} {
 		if autoSyncs(c) {
 			t.Errorf("%s checks for a sync", c.CommandPath())
+		}
+	}
+}
+
+func TestAutoSync_CommentWithAnID_ChecksAsCommentListDoes(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root)
+	for _, args := range [][]string{{"comment", "list", id}, {"comment", id}} {
+		starts := syncedHome(t, testNow.Add(-72*time.Hour), "")
+		if _, stderr, code := run(t, append([]string{"--dir", root}, args...)...); code != 0 || *starts != 1 || !strings.Contains(stderr, "warning") {
+			t.Errorf("%v: exit, starts, stderr = %d, %d, %q, want 0, 1 and the warning", args, code, *starts, stderr)
 		}
 	}
 }

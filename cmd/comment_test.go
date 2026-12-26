@@ -479,3 +479,68 @@ func extractComments(t *testing.T, detail map[string]interface{}) []map[string]i
 	}
 	return out
 }
+
+// Each form is one that agents type for "show me the comments".
+func TestComments_EveryReadForm_PrintsWhatFieldsCommentsPrints(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root, "--description", "the-body")
+	if _, errOut, code := run(t, "--dir", root, "comment", "add", id, "a note"); code != 0 {
+		t.Fatalf("comment add: %s", errOut)
+	}
+	for _, mode := range [][]string{{"--dir", root}, {"--dir", root, "--json"}} {
+		want, _, _ := run(t, append(mode, "show", id, "--fields", "comments")...)
+		if !strings.Contains(want, "a note") || strings.Contains(want, "the-body") {
+			t.Fatalf("show --fields comments printed:\n%s", want)
+		}
+		for _, form := range [][]string{
+			{"show", id, "--comments"},
+			{"comment", "list", id},
+			{"comments", "list", id},
+			{"comment", id},
+			{"comments", id},
+		} {
+			if out, errOut, code := run(t, append(mode, form...)...); code != 0 || out != want {
+				t.Errorf("%v: exit %d, stderr %q, stdout\n%s\nwant\n%s", form, code, errOut, out, want)
+			}
+		}
+	}
+}
+
+func TestShow_CommentsWithFields_SelectsBoth(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root, "--description", "the-body")
+	if _, errOut, code := run(t, "--dir", root, "comment", "add", id, "a note"); code != 0 {
+		t.Fatalf("comment add: %s", errOut)
+	}
+	out, _, code := run(t, "--dir", root, "show", id, "--comments", "--fields", "status")
+	if code != 0 || !strings.Contains(out, "a note") || !strings.Contains(out, "status:") || strings.Contains(out, "the-body") {
+		t.Errorf("exit %d, want the status and the comments alone:\n%s", code, out)
+	}
+}
+
+func TestShow_CommentsWithEmptyFields_IsStillMisuse(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root)
+	if _, errOut, code := run(t, "--dir", root, "show", id, "--comments", "--fields", " , "); code != 1 || !strings.Contains(errOut, "--fields needs at least one field name") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestComment_IDAndTextWithoutAdd_NamesTheCommandAndWritesNothing(t *testing.T) {
+	root := newStore(t)
+	id := createIssue(t, root)
+	out, errOut, code := run(t, "--dir", root, "comment", id, "a note")
+	if want := `taskmgr: to add a comment, run 'taskmgr comment add <id> "<text>"'`; code != 1 || out != "" || !strings.HasPrefix(errOut, want) {
+		t.Errorf("exit %d, stdout %q, stderr %q; want it to start with %q", code, out, errOut, want)
+	}
+	if comments := showJSON(t, root, id)["comments"]; comments != nil {
+		t.Errorf("comments = %v, want none", comments)
+	}
+}
+
+func TestComment_MistypedSubcommand_IsStillCorrected(t *testing.T) {
+	_, errOut, code := run(t, "--dir", newStore(t), "comment", "ad")
+	if code != 1 || !strings.Contains(errOut, `unknown subcommand "ad"`) || !strings.Contains(errOut, "Did you mean this?\n\tadd") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}

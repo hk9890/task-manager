@@ -244,6 +244,8 @@ func TestCommands_Output_EveryCommandPrintsItsDeclaredType(t *testing.T) {
 	inStore("rel", "rm", "tst-0004", "tst-0002")
 	comment := idOf(inStore("comment", "add", "tst-0004", "a note"))
 	comment = idOf(inStore("comment", "edit", "tst-0004", comment, "an edited note"))
+	inStore("comment", "list", "tst-0004")
+	inStore("comment", "tst-0004")
 	inStore("comment", "rm", "tst-0004", comment)
 	inStore("close", "tst-0004", "--reason", "done")
 	inStore("reopen", "tst-0004")

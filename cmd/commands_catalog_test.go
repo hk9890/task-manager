@@ -71,7 +71,7 @@ var allUserFacingCommands = []string{
 	"create", "import", "init", "show", "update", "close", "reopen",
 	"dep", "dep add", "dep rm",
 	"rel", "rel add", "rel rm",
-	"comment", "comment add", "comment edit", "comment rm",
+	"comment", "comment add", "comment edit", "comment list", "comment rm",
 	"list", "search", "ready", "blocked", "tree", "labels", "statuses", "types",
 	"version", "commands", "guide",
 }

@@ -138,7 +138,7 @@ Do not rely on --description "a\nb" — the \n is stored literally, as two
 characters. Use --description-file - or, inline, $'a\nb' ANSI-C quoting.
 
 A body of any size is accepted; a large one is stored beside the issue rather
-than in it. show truncates a long body and says so — use --json for all of it.
+than in it. show prints all of it, except at a person's terminal.
 
 A document (type doc) is not work and never appears in ready or blocked. Use one
 for a design page, session notes or a handover, and say which kind in a label:

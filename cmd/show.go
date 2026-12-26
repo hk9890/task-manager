@@ -25,67 +25,97 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
 var showFlags struct {
-	fields []string
+	fields   []string
+	comments bool
 }
 
 var showCmd = &cobra.Command{
 	Use:   "show <id> [more ids...]",
 	Short: "Show full detail for one or more issues",
-	Args:  cobra.MinimumNArgs(1),
+	Long: `Show full detail for one or more issues, comments included.
+
+--json prints an array, also for one issue, so read a field through .[0]:
+
+  taskmgr show <id> --json | jq -r '.[0].description'
+
+At a terminal a long description is cut, and a notice says so.`,
+	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var refs issueRefs
-		if err := refs.bare(args); err != nil {
-			return err
-		}
 		selected, err := selectedDetailFields(cmd)
 		if err != nil {
 			return err
 		}
-		s, err := refs.open()
-		if err != nil {
-			return err
-		}
-		// Every ID resolves before anything prints, so a missing one leaves stdout empty.
-		details, err := s.Details(args...)
-		if err != nil {
-			return err
-		}
-		if !flagJSON {
-			for i, d := range details {
-				if i > 0 {
-					_, _ = fmt.Fprintln(stdout)
-				}
-				printDetail(s.Name(), d, selected)
-			}
-			return nil
-		}
-		dtos := make([]detailDTO, len(details))
-		for i, d := range details {
-			dtos[i] = toDetailDTO(s.Name(), d)
-		}
-		if selected == nil {
-			return printJSON(dtos)
-		}
-		selections := make([]fieldSelection, len(dtos))
-		for i, dto := range dtos {
-			if selections[i], err = selectFields(dto, selected); err != nil {
-				return err
-			}
-		}
-		return printJSONAs(dtos, selections)
+		return showIssues(args, selected)
 	},
 }
 
-// selectedDetailFields returns the detailDTO keys --fields selects, nil when the
-// flag is absent. A name selects its whole detailSection, so `--fields related`
+// showIssues prints the issues that args name, or only the selected detailDTO
+// keys of each when selected is not nil.
+func showIssues(args, selected []string) error {
+	s, details, err := openDetails(args)
+	if err != nil {
+		return err
+	}
+	if !flagJSON {
+		printDetails(s.Name(), details, selected)
+		return nil
+	}
+	dtos := make([]detailDTO, len(details))
+	for i, d := range details {
+		dtos[i] = toDetailDTO(s.Name(), d)
+	}
+	if selected == nil {
+		return printJSON(dtos)
+	}
+	selections := make([]fieldSelection, len(dtos))
+	for i, dto := range dtos {
+		if selections[i], err = selectFields(dto, selected); err != nil {
+			return err
+		}
+	}
+	return printJSONAs(dtos, selections)
+}
+
+// openDetails reads the issues that args name, ids or issue links. Every one
+// resolves before anything prints, so a missing one leaves stdout empty.
+func openDetails(args []string) (*tasks.Store, []*tasks.Detail, error) {
+	var refs issueRefs
+	if err := refs.bare(args); err != nil {
+		return nil, nil, err
+	}
+	s, err := refs.open()
+	if err != nil {
+		return nil, nil, err
+	}
+	details, err := s.Details(args...)
+	return s, details, err
+}
+
+func printDetails(store string, details []*tasks.Detail, selected []string) {
+	for i, d := range details {
+		if i > 0 {
+			_, _ = fmt.Fprintln(stdout)
+		}
+		printDetail(store, d, selected)
+	}
+}
+
+// selectedDetailFields returns the detailDTO keys --fields and --comments select,
+// nil when both are absent. A name selects its whole detailSection, so `--fields related`
 // means the same in both output modes: the line a person reads, and every key
 // that line is rendered from.
 func selectedDetailFields(cmd *cobra.Command) ([]string, error) {
+	var comments []string
+	if showFlags.comments {
+		comments = []string{"comments"}
+	}
 	if !cmd.Flags().Changed("fields") {
-		return nil, nil
+		return comments, nil
 	}
 	known := detailFieldNames()
 	var selected []string
@@ -109,7 +139,7 @@ func selectedDetailFields(cmd *cobra.Command) ([]string, error) {
 	if selected == nil {
 		return nil, &usageError{cmd: cmd, msg: "--fields needs at least one field name"}
 	}
-	return selected, nil
+	return append(selected, comments...), nil
 }
 
 // detailFieldNames lists the top-level JSON keys of detailDTO in the order show
@@ -182,5 +212,6 @@ func selectFields(dto detailDTO, selected []string) (fieldSelection, error) {
 
 func init() {
 	listVar(showCmd.Flags(), &showFlags.fields, "fields", "print only these fields, comma-separated (the keys of show --json: status, description, comments, ...)")
+	showCmd.Flags().BoolVar(&showFlags.comments, "comments", false, "print only the comments (short for --fields comments)")
 	rootCmd.AddCommand(showCmd)
 }
