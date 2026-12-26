@@ -50,7 +50,6 @@ func TestTestLayout_ForkingTestsFollowConventions(t *testing.T) {
 		"comment_cli_test.go":          "a file size limit of the shell cuts a write short",
 		"import_cli_test.go":           "stdin",
 		"lock_cli_test.go":             "processes contend for the store lock",
-		"pkgrepo_cli_test.go":          "a signal ends taskmgr, and the run has no terminal",
 		"spec_cli_conformance_test.go": "exit codes as the shell sees them",
 		"sync_cli_test.go":             "runs git against a remote; it does not fork taskmgr",
 

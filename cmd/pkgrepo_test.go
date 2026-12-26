@@ -394,11 +394,40 @@ func TestClonePackageRepo_OutOfTime_NamesTheLimitAndLeavesNoDirectory(t *testing
 	}
 }
 
-func TestRunGit_PullOutOfTime_NamesThePullAndTheLimit(t *testing.T) {
-	fakeGit(t, "exec sleep 60")
-	err := runGit(100*time.Millisecond, t.TempDir(), "pull", "--quiet", "--ff-only")
-	if want := "git pull timed out after 100ms"; !errors.Is(err, errGitTimedOut) || err.Error() != want {
+func TestPackageRepoUpdate_TheRemoteLostTheBranch_IsAnError(t *testing.T) {
+	t.Setenv("TASKMGR_HOME", t.TempDir())
+	origin := originRepo(t, "gate-a")
+	if _, errOut, code := run(t, "package", "repo", "add", origin, "--as", "pkgs"); code != 0 {
+		t.Fatalf("repo add: %s", errOut)
+	}
+	git(t, origin, "branch", "-m", "main", "other")
+
+	if out, _, code := run(t, "package", "repo", "update"); code != 1 {
+		t.Errorf("repo update exited %d with %q, want 1: the clone can no longer follow its branch", code, out)
+	}
+}
+
+func TestPullPackageRepo_OutOfTime_NamesTheFetchAndMergesNothing(t *testing.T) {
+	merged := filepath.Join(t.TempDir(), "merged")
+	fakeGit(t, `[ "$1" = merge ] && touch '`+merged+`'; exec sleep 60`)
+	err := pullPackageRepo(100*time.Millisecond, t.TempDir())
+	if want := "git fetch timed out after 100ms"; !errors.Is(err, errGitTimedOut) || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(merged); !os.IsNotExist(err) {
+		t.Errorf("a merge ran after the fetch timed out: %v", err)
+	}
+}
+
+// A credential cache that git starts outlives it and holds its output open.
+func TestPullPackageRepo_GitLeavesAProcessBehind_SucceedsWithoutWaitingForIt(t *testing.T) {
+	fakeGit(t, `[ "$1" = fetch ] && sleep 30 & exit 0`)
+	start := time.Now()
+	if err := pullPackageRepo(time.Minute, t.TempDir()); err != nil {
+		t.Errorf("error = %v, want the pull to succeed", err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the pull took %v: it waited for the process git left behind", took)
 	}
 }
 

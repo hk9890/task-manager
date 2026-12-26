@@ -551,18 +551,13 @@ in `GIT_ASKPASS` or `core.askPass` runs, because it can answer without a person.
 ask at a terminal for a passphrase or a new host key: to stop that, taskmgr would have to
 replace the user's ssh command.
 
-A clone or a pull that has not finished after 10 minutes is ended, so a remote that does
-not answer cannot hold an agent without end. The limit is per repository and is not
-configurable. The error is `git clone timed out after 10m0s` or
-`git pull timed out after 10m0s`, then what git printed, and the command exits `1`. A
-clone that ran out of time leaves no directory.
-
-Without a terminal, git runs in a process group of its own, so that the limit also ends
-the processes that git started, such as ssh. A SIGHUP, SIGINT or SIGTERM sent to the
-group of taskmgr does not reach that group, so taskmgr ends git's group before it ends by
-the signal. At a terminal, git stays in the foreground process group so that ssh can ask,
-and the limit ends only that git process: a process it started, such as ssh or
-`git fetch`, can run on until its connection ends.
+A `git clone`, `git fetch` or `git merge` that has not finished after 10 minutes is
+ended, so a remote that does not answer cannot hold an agent without end. The limit is
+not configurable. The error is `git clone timed out after 10m0s`, with the git command
+that ran, then what git printed, and the command exits `1`. A clone that ran out of time
+leaves no directory. Only git itself is ended: git stays in the process group of taskmgr
+so that ssh can ask at a terminal, and a transport it started, such as ssh, can run on
+until its connection ends.
 
 #### `taskmgr package repo add <url> [--as <name>]`
 
@@ -606,7 +601,8 @@ repositories provide is visible before it is refused.
 
 #### `taskmgr package repo update [name]`
 
-`git pull --ff-only` one installed repository, or every one of them when no name is given.
+Fast-forward one installed repository to the branch it follows, as `git pull --ff-only`
+does, or every one of them when no name is given.
 
 Every repository is attempted before the first failure is reported: a machine with five
 repositories and one unreachable remote still gets the other four updated, which is what

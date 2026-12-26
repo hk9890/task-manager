@@ -40,6 +40,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -183,6 +184,17 @@ func clonePackageRepo(timeout time.Duration, url, dir string) error {
 	return err
 }
 
+// pullPackageRepo runs the two steps of `git pull --ff-only` one by one. git ends
+// no process it started, so a `git pull` that ran out of time would leave its
+// fetch running, and that fetch breaks the next update. The fetch prunes, so that
+// the merge fails, as a pull does, when the remote no longer has the branch.
+func pullPackageRepo(timeout time.Duration, dir string) error {
+	if err := runGit(timeout, dir, "fetch", "--quiet", "--prune"); err != nil {
+		return err
+	}
+	return runGit(timeout, dir, "merge", "--quiet", "--ff-only", "@{upstream}")
+}
+
 var packageRepoListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List the installed package repositories and what they provide",
@@ -299,7 +311,7 @@ func updatePackageRepos(name string) error {
 	var first error
 	out := make([]repoAddedDTO, 0, len(repos))
 	for _, r := range repos {
-		if err := runGit(gitTimeout, r.Path, "pull", "--quiet", "--ff-only"); err != nil {
+		if err := pullPackageRepo(gitTimeout, r.Path); err != nil {
 			if first == nil {
 				first = err
 			}
@@ -494,9 +506,9 @@ func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// gitTimeout ends a clone or a pull that has not finished, so that an agent does
-// not wait on a dead remote without end. It is the limit the SDK gives the push of
-// a publish (publishPushTimeout in sdk/tasks/publish.go).
+// gitTimeout ends a clone, a fetch or a merge that has not finished, so that an
+// agent does not wait on a dead remote without end. It is the limit the SDK gives
+// the push of a publish (publishPushTimeout in sdk/tasks/publish.go).
 const gitTimeout = 10 * time.Minute
 
 // gitKillGrace is how long git gets to clean up after it was told to end, and how
@@ -521,8 +533,9 @@ func runGit(timeout time.Duration, dir string, args ...string) error {
 	cmd := gitCommand(ctx, dir, args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = gitKillGrace
-	err := runWithChildren(cmd)
+	err := cmd.Run()
 	// git succeeded, and a process it left behind, such as a credential cache,
 	// holds its output open.
 	if errors.Is(err, exec.ErrWaitDelay) {
