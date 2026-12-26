@@ -44,7 +44,7 @@ func alive(pid int) bool {
 
 // A push must not outlive a taskmgr killed alone — by kill -9, by the OOM
 // killer — where no Ctrl-C reaches the group: it would race the next publish.
-func TestOSRunner_L3_KeepGroupProcessDiesWhenTheCallerIsKilled(t *testing.T) {
+func TestOSRunner_KeepGroupProcessDiesWhenTheCallerIsKilled(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	spec := helper(helperKeptSleep, pidFile)
 	caller := osexec.Command(spec.Argv[0], spec.Argv[1:]...)

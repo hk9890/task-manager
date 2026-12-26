@@ -48,13 +48,9 @@ func memHome(t *testing.T) (*vfs.Mem, env.Environment) {
 // handle opened before someone else's write must not carry its stale snapshot
 // into its own.
 func TestUpdateConfig_ReadsUnderTheLock(t *testing.T) {
-	m := vfs.NewMem()
-	first, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	first, m := newMemStore(t)
 	// second snapshots the config as it is now — before first writes.
-	second, err := openData("/p", "/p/.tasks", m, env.NewOS(), nil)
+	second, err := openData("/", "/.tasks", m, env.NewOS(), nil)
 	if err != nil {
 		t.Fatalf("openData: %v", err)
 	}
@@ -88,11 +84,7 @@ func TestUpdateConfig_ReadsUnderTheLock(t *testing.T) {
 // twelve `taskmgr package add` at once left one entry and reported success
 // twelve times.
 func TestUpdateConfig_ConcurrentWritersAllSurvive(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	s, _ := newMemStore(t)
 
 	const writers = 12
 	var wg sync.WaitGroup
@@ -126,12 +118,8 @@ func TestUpdateConfig_ConcurrentWritersAllSurvive(t *testing.T) {
 // TestUpdateConfig_RefusesAUseEntryItWouldIntroduce keeps the validation the
 // change preserves: a reference that could never resolve never reaches the file.
 func TestUpdateConfig_RefusesAUseEntryItWouldIntroduce(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
-	err = s.UpdateConfig(func(c *Config) error {
+	s, _ := newMemStore(t)
+	err := s.UpdateConfig(func(c *Config) error {
 		c.Use = append(c.Use, PackageRef{Name: "../escape"})
 		return nil
 	})
@@ -151,14 +139,10 @@ func TestUpdateConfig_RefusesAUseEntryItWouldIntroduce(t *testing.T) {
 // validating the whole list meant a bad entry refused the write that deletes it,
 // and the file could then only be repaired by hand.
 func TestUpdateConfig_RemovesAUseEntryThatIsAlreadyMalformed(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	s, m := newMemStore(t)
 	// Two malformed entries, written the way a hand edit puts them there.
-	raw := "prefix: tst\nuse:\n  - name: \"../a\"\n  - name: \"../b\"\n"
-	if err := m.WriteAtomic("/p/.tasks/config.yaml", []byte(raw), 0o644); err != nil {
+	raw := "prefix: agt\nuse:\n  - name: \"../a\"\n  - name: \"../b\"\n"
+	if err := m.WriteAtomic("/.tasks/config.yaml", []byte(raw), 0o644); err != nil {
 		t.Fatalf("seed config: %v", err)
 	}
 
@@ -180,11 +164,7 @@ func TestUpdateConfig_RemovesAUseEntryThatIsAlreadyMalformed(t *testing.T) {
 // TestUpdateConfig_PrefixStaysImmutable holds the rule SetConfig used to check
 // against the in-memory snapshot.
 func TestUpdateConfig_PrefixStaysImmutable(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	s, _ := newMemStore(t)
 	for _, c := range []struct {
 		name   string
 		prefix string
@@ -205,11 +185,7 @@ func TestUpdateConfig_PrefixStaysImmutable(t *testing.T) {
 // TestConfig_CopiesTheUseList: the doc comment promises a caller cannot reach
 // the running configuration through the returned copy.
 func TestConfig_CopiesTheUseList(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	s, _ := newMemStore(t)
 	if err := s.UpdateConfig(func(c *Config) error {
 		c.Use = append(c.Use, PackageRef{Name: "policy"})
 		return nil
@@ -230,11 +206,7 @@ func TestConfig_CopiesTheUseList(t *testing.T) {
 // zeroing it under the write lock alone raced with every one of them, and could
 // hand the write path a nil *hookSet.
 func TestHooksAndConfig_RaceWithUpdateConfig(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
-	}
+	s, _ := newMemStore(t)
 
 	// The readers spin until the writer is done rather than running a fixed
 	// count: a fixed count finishes before the first write commits, and the two

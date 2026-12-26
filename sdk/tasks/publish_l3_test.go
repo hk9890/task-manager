@@ -123,7 +123,7 @@ func realGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func TestInitPublish_L3_CreatesTheRepositoryAndIsIdempotent(t *testing.T) {
+func TestInitPublish_CreatesTheRepositoryAndIsIdempotent(t *testing.T) {
 	p := newPublishL3(t)
 	info, err := p.init()
 	if err != nil {
@@ -158,7 +158,7 @@ func TestInitPublish_L3_CreatesTheRepositoryAndIsIdempotent(t *testing.T) {
 // The patterns are checked by git itself against the names the engine uses
 // for its transient files, so a pattern git reads differently from what it
 // says fails here. check-ignore matches a path whether or not it exists.
-func TestPublish_L3_ExcludesKeepTheEngineTransientFilesOut(t *testing.T) {
+func TestPublish_ExcludesKeepTheEngineTransientFilesOut(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	rel := func(path string) string {
@@ -187,7 +187,7 @@ func TestPublish_L3_ExcludesKeepTheEngineTransientFilesOut(t *testing.T) {
 	}
 }
 
-func TestPublish_L3_CommitsPushesAndSkipsWhatIsPublished(t *testing.T) {
+func TestPublish_CommitsPushesAndSkipsWhatIsPublished(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 
@@ -229,7 +229,7 @@ func TestPublish_L3_CommitsPushesAndSkipsWhatIsPublished(t *testing.T) {
 // branch at once: the remote would refuse one ref update with a raw git error.
 // The second refuses while the first holds the publish lock. The test holds
 // that lock itself, through a real flock, so the two certainly overlap.
-func TestPublish_L3_ConcurrentPublishRefusesWhileOneRuns(t *testing.T) {
+func TestPublish_ConcurrentPublishRefusesWhileOneRuns(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	p.create("a change")
@@ -261,7 +261,7 @@ func TestPublish_L3_ConcurrentPublishRefusesWhileOneRuns(t *testing.T) {
 	}
 }
 
-func TestPublish_L3_RejectedPushNamesTheMachineIDClash(t *testing.T) {
+func TestPublish_RejectedPushNamesTheMachineIDClash(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	p.mustPublish()
@@ -290,7 +290,7 @@ func TestPublish_L3_RejectedPushNamesTheMachineIDClash(t *testing.T) {
 // A branch amended here after it was published is this machine's own
 // rewrite, not a second writer; the soft reset the error names makes the
 // next publish succeed and keeps the store files.
-func TestPublish_L3_RewrittenBranchNamesTheSoftReset(t *testing.T) {
+func TestPublish_RewrittenBranchNamesTheSoftReset(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	p.create("one")
@@ -311,7 +311,7 @@ func TestPublish_L3_RewrittenBranchNamesTheSoftReset(t *testing.T) {
 	}
 }
 
-func TestPublish_L3_ChangedMachineIDIsRefused(t *testing.T) {
+func TestPublish_ChangedMachineIDIsRefused(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	p.mustPublish() // a branch with a commit: init re-points only an unborn HEAD
@@ -326,7 +326,7 @@ func TestPublish_L3_ChangedMachineIDIsRefused(t *testing.T) {
 
 // An init that stopped after `git init` left HEAD unborn on git's default
 // branch; running init again moves it to the machine's branch.
-func TestInitPublish_L3_RepairsAnInterruptedInit(t *testing.T) {
+func TestInitPublish_RepairsAnInterruptedInit(t *testing.T) {
 	p := newPublishL3(t)
 	realGit(t, p.stores, "-c", "init.defaultBranch=main", "init", "--quiet")
 	p.mustInit()
@@ -353,7 +353,7 @@ func (p *publishL3) enclosingRepository() {
 	}
 }
 
-func TestInitPublish_L3_DamagedRepository_NeverPublishesAnEnclosingOne(t *testing.T) {
+func TestInitPublish_DamagedRepository_NeverPublishesAnEnclosingOne(t *testing.T) {
 	p := newPublishL3(t)
 	p.enclosingRepository()
 	p.mustInit()
@@ -365,7 +365,7 @@ func TestInitPublish_L3_DamagedRepository_NeverPublishesAnEnclosingOne(t *testin
 	}
 }
 
-func TestPublish_L3_DamagedRepository_RefusesInsteadOfUsingAnEnclosingOne(t *testing.T) {
+func TestPublish_DamagedRepository_RefusesInsteadOfUsingAnEnclosingOne(t *testing.T) {
 	p := newPublishL3(t)
 	p.enclosingRepository()
 	home := filepath.Dir(p.stores)
@@ -379,7 +379,7 @@ func TestPublish_L3_DamagedRepository_RefusesInsteadOfUsingAnEnclosingOne(t *tes
 	}
 }
 
-func TestPublish_L3_StoreWithItsOwnRepository_RefusedUntilFixedAsTheMessageSays(t *testing.T) {
+func TestPublish_StoreWithItsOwnRepository_RefusedUntilFixedAsTheMessageSays(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	id := p.create("an issue")
@@ -403,7 +403,7 @@ func TestPublish_L3_StoreWithItsOwnRepository_RefusedUntilFixedAsTheMessageSays(
 	}
 }
 
-func TestPublish_L3_SymlinkedStore_Refused(t *testing.T) {
+func TestPublish_SymlinkedStore_Refused(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	store, moved := filepath.Join(p.stores, "demo"), filepath.Join(t.TempDir(), "demo")
@@ -418,7 +418,7 @@ func TestPublish_L3_SymlinkedStore_Refused(t *testing.T) {
 	}
 }
 
-func TestPublish_L3_LinkedClosedPartition_RefusedUnderLiteralPathspecs(t *testing.T) {
+func TestPublish_LinkedClosedPartition_RefusedUnderLiteralPathspecs(t *testing.T) {
 	t.Setenv("GIT_LITERAL_PATHSPECS", "1")
 	p := newPublishL3(t)
 	p.mustInit()
@@ -438,7 +438,7 @@ func TestPublish_L3_LinkedClosedPartition_RefusedUnderLiteralPathspecs(t *testin
 	}
 }
 
-func TestPublish_L3_StoreWithAnEmptyRepository_NamesTheFix(t *testing.T) {
+func TestPublish_StoreWithAnEmptyRepository_NamesTheFix(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	store := filepath.Join(p.stores, "demo")
@@ -450,7 +450,7 @@ func TestPublish_L3_StoreWithAnEmptyRepository_NamesTheFix(t *testing.T) {
 
 // A tag named like the branch makes `git push origin machine/laptop`
 // ambiguous; the full refspec still pushes the branch.
-func TestPublish_L3_TagOfTheBranchNameDoesNotStopThePush(t *testing.T) {
+func TestPublish_TagOfTheBranchNameDoesNotStopThePush(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	p.mustPublish()
@@ -468,7 +468,7 @@ func TestPublish_L3_TagOfTheBranchNameDoesNotStopThePush(t *testing.T) {
 // A store whose write lock another writer holds makes the publish wait for
 // it holding nothing: the central-root lock stays free for every registry
 // operation meanwhile.
-func TestPublish_L3_BusyStoreHoldsNoLockWhileWaiting(t *testing.T) {
+func TestPublish_BusyStoreHoldsNoLockWhileWaiting(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	unlock, err := p.fs.Lock(filepath.Join(p.store.Dir(), lockFileName))
@@ -513,7 +513,7 @@ func TestPublish_L3_BusyStoreHoldsNoLockWhileWaiting(t *testing.T) {
 // The snapshot is the engine's bytes: no line-ending conversion, no filter a
 // global attributes file names, and no fsmonitor program, which would run
 // under the store locks.
-func TestPublish_L3_GlobalConversionsAndProgramsDoNotApply(t *testing.T) {
+func TestPublish_GlobalConversionsAndProgramsDoNotApply(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	crlf := []byte("one\r\ntwo\r\n")
@@ -550,7 +550,7 @@ func TestPublish_L3_GlobalConversionsAndProgramsDoNotApply(t *testing.T) {
 
 // A publish run from a commit or rebase hook inherits that commit's dates;
 // the snapshot must take the clock's instead.
-func TestPublish_L3_InheritedCommitDatesAreIgnored(t *testing.T) {
+func TestPublish_InheritedCommitDatesAreIgnored(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	t.Setenv("GIT_AUTHOR_DATE", "2001-02-03T04:05:06Z")
@@ -565,7 +565,7 @@ func TestPublish_L3_InheritedCommitDatesAreIgnored(t *testing.T) {
 
 // Once stores/ is a work tree, a missing git must still be reported as such,
 // not as a missing remote or a detached work tree.
-func TestPublish_L3_GitMissingIsReportedAsSuch(t *testing.T) {
+func TestPublish_GitMissingFromPath_IsReportedAsSuch(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	t.Setenv("PATH", t.TempDir())
@@ -579,7 +579,7 @@ func TestPublish_L3_GitMissingIsReportedAsSuch(t *testing.T) {
 
 // The user's global git config must neither stop an unattended publish (a
 // failing hook) nor change what it publishes (a global excludes file).
-func TestPublish_L3_GlobalGitConfigDoesNotApply(t *testing.T) {
+func TestPublish_GlobalGitConfigDoesNotApply(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	id := p.create("kept")
@@ -609,7 +609,7 @@ func TestPublish_L3_GlobalGitConfigDoesNotApply(t *testing.T) {
 // A publish run from inside another repository's git hook inherits GIT_DIR and
 // GIT_INDEX_FILE, and a shell profile can export the user's identity; neither
 // may redirect the snapshot or sign it with the user's name.
-func TestPublish_L3_InheritedGitEnvironmentIsIgnored(t *testing.T) {
+func TestPublish_InheritedGitEnvironmentIsIgnored(t *testing.T) {
 	p := newPublishL3(t)
 	p.mustInit()
 	other := t.TempDir()

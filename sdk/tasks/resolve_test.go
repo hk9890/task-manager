@@ -21,6 +21,7 @@ import (
 	"fmt"
 	iofs "io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,10 +92,10 @@ func TestValidStoreName_Grammar(t *testing.T) {
 		}
 	}
 	// 64 chars ok, 65 not.
-	if !validStoreName(repeat("a", 64)) {
+	if !validStoreName(strings.Repeat("a", 64)) {
 		t.Error("64-char name should be valid")
 	}
-	if validStoreName(repeat("a", 65)) {
+	if validStoreName(strings.Repeat("a", 65)) {
 		t.Error("65-char name should be invalid")
 	}
 }
@@ -110,14 +111,6 @@ func TestDerivePrefix_FromProjectName(t *testing.T) {
 			t.Errorf("DerivePrefix(%q) = %q, want %q", in, got, want)
 		}
 	}
-}
-
-func repeat(s string, n int) string {
-	out := make([]byte, 0, n)
-	for i := 0; i < n; i++ {
-		out = append(out, s[0])
-	}
-	return string(out)
 }
 
 // --- resolution (L2, hermetic via Mem + env.Fake) -------------------------
@@ -857,15 +850,7 @@ func TestResolveLink_QueryLinkListsWhatItsFilterSelects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || issueIDs(got) != issueIDs(want) {
-		t.Errorf("the link listed %s, the hand-built filter %s", issueIDs(got), issueIDs(want))
+	if len(got) != 2 || !slices.Equal(ids(got), ids(want)) {
+		t.Errorf("the link listed %v, the hand-built filter %v", ids(got), ids(want))
 	}
-}
-
-func issueIDs(issues []*Issue) string {
-	out := make([]string, len(issues))
-	for i, iss := range issues {
-		out[i] = iss.ID
-	}
-	return strings.Join(out, " ")
 }

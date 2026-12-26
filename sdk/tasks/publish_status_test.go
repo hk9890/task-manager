@@ -18,7 +18,7 @@ package tasks
 
 // publish_status_test.go — L2 for PublishStatus and the publish state file a
 // successful publish writes (SDK-SPEC §8, CONFIG-SPEC §3), on the publish
-// fixture of publishrun_test.go.
+// fixture of publishfixture_test.go.
 
 import (
 	"bytes"

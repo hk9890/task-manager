@@ -49,7 +49,8 @@ func TestFieldViolations_ReportsEveryFieldNotOnlyTheFirst(t *testing.T) {
 			t.Errorf("violations %v do not include %q; grandfathering the first would hide the rest", got, want)
 		}
 	}
-	if err := validateFields(iss); err == nil || !strings.Contains(err.Error(), "title") {
+	var ve *ValidationError
+	if err := validateFields(iss); !errors.As(err, &ve) || ve.Field != "title" {
 		t.Errorf("validateFields must still report the first violation, got %v", err)
 	}
 }
@@ -151,12 +152,13 @@ func TestUpdate_RefusesAViolationThisWriteIntroduces(t *testing.T) {
 	seedInvalidCreator(t, fs, s, id)
 
 	// An unrelated field is writable...
-	if _, err := s.Update(id, UpdateInput{Title: strPtr("renamed")}); err != nil {
+	if _, err := s.Update(id, UpdateInput{Title: ptr("renamed")}); err != nil {
 		t.Fatalf("an ordinary edit must still work: %v", err)
 	}
 	// ...and a violation of the caller's own making is still refused.
-	_, err = s.Update(id, UpdateInput{Title: strPtr(strings.Repeat("t", maxTitleLen+1))})
-	if err == nil || !strings.Contains(err.Error(), "title") {
+	_, err = s.Update(id, UpdateInput{Title: ptr(strings.Repeat("t", maxTitleLen+1))})
+	var ve *ValidationError
+	if !errors.As(err, &ve) || ve.Field != "title" {
 		t.Fatalf("a violation this write introduces must be refused, got %v", err)
 	}
 }
@@ -166,25 +168,20 @@ func TestUpdate_RefusesAViolationThisWriteIntroduces(t *testing.T) {
 func TestLogIOError_ValidationRefusalIsNotAnIOError(t *testing.T) {
 	var buf bytes.Buffer
 	lg := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	s, err := InitWithVFS("/p", "tst", vfs.NewMem(), WithLogger(lg))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := newMemStore(t, WithLogger(lg))
 	res, err := s.Create(CreateInput{Title: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	buf.Reset()
 
-	if _, err := s.Update(res.Issue.ID, UpdateInput{Title: strPtr("  ")}); err == nil {
+	if _, err := s.Update(res.Issue.ID, UpdateInput{Title: ptr("  ")}); err == nil {
 		t.Fatal("an empty title must be refused")
 	}
 	if rec := find(records(t, &buf), "io_error"); rec != nil {
 		t.Errorf("a validation refusal logged io_error: %v", rec)
 	}
 }
-
-func strPtr(s string) *string { return &s }
 
 // ── the same rule for the graph checks (L2) ─────────────────────────────────
 
@@ -204,7 +201,7 @@ func TestUpdate_AStoredGraphViolationDoesNotFreezeTheIssue(t *testing.T) {
 			b := mustCreate(t, s, CreateInput{Title: "b", Parent: a.ID, BlockedBy: []string{a.ID}})
 			seedStored(t, fs, s, a.ID, func(stored *Issue) { violate(stored, b) })
 
-			if _, err := s.Update(a.ID, UpdateInput{Title: strPtr("renamed")}); err != nil {
+			if _, err := s.Update(a.ID, UpdateInput{Title: ptr("renamed")}); err != nil {
 				t.Fatalf("a title edit must not be refused by an edge it does not touch: %v", err)
 			}
 			closed := StatusClosed
@@ -221,7 +218,7 @@ func TestUpdate_AStoredParentCycle_IsRepairedThroughTheParent(t *testing.T) {
 	b := mustCreate(t, s, CreateInput{Title: "b", Parent: a.ID})
 	seedStored(t, fs, s, a.ID, func(stored *Issue) { stored.Parent = b.ID })
 
-	if _, err := s.Update(a.ID, UpdateInput{Parent: strPtr("")}); err != nil {
+	if _, err := s.Update(a.ID, UpdateInput{Parent: ptr("")}); err != nil {
 		t.Fatalf("clearing the parent must break the cycle: %v", err)
 	}
 	_, err := s.Update(a.ID, UpdateInput{Parent: &b.ID})

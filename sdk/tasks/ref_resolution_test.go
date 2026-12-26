@@ -22,20 +22,24 @@
 //   - Ready() treats a blocker in closed/ as resolved
 //   - Detail resolves parent and blocker refs that live in closed/
 //   - Blocked() excludes issues whose only blocker is closed
-package tasks
+package tasks_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
+	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
 // TestCheckRefs_ClosedParentAccepted verifies that Create with a parent whose
 // .md lives in closed/ succeeds — the ref is valid, not dangling.
 func TestCheckRefs_ClosedParentAccepted(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
 	// Create and close a future parent issue.
-	parent, err := unwrap(s.Create(CreateInput{Title: "epic parent"}))
+	parent, err := unwrap(s.Create(tasks.CreateInput{Title: "epic parent"}))
 	if err != nil {
 		t.Fatalf("Create parent: %v", err)
 	}
@@ -44,7 +48,7 @@ func TestCheckRefs_ClosedParentAccepted(t *testing.T) {
 	}
 
 	// Now create a child that references the closed parent.
-	child, err := unwrap(s.Create(CreateInput{Title: "child of closed parent", Parent: parent.ID}))
+	child, err := unwrap(s.Create(tasks.CreateInput{Title: "child of closed parent", Parent: parent.ID}))
 	if err != nil {
 		t.Errorf("Create with closed parent must succeed, got: %v", err)
 		return
@@ -57,9 +61,9 @@ func TestCheckRefs_ClosedParentAccepted(t *testing.T) {
 // TestCheckRefs_ClosedBlockerAccepted verifies that Create with a blocker in
 // closed/ succeeds.
 func TestCheckRefs_ClosedBlockerAccepted(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	blocker, err := unwrap(s.Create(CreateInput{Title: "blocker"}))
+	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "blocker"}))
 	if err != nil {
 		t.Fatalf("Create blocker: %v", err)
 	}
@@ -67,7 +71,7 @@ func TestCheckRefs_ClosedBlockerAccepted(t *testing.T) {
 		t.Fatalf("Close blocker: %v", err)
 	}
 
-	dep, err := unwrap(s.Create(CreateInput{Title: "dependent", BlockedBy: []string{blocker.ID}}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dependent", BlockedBy: []string{blocker.ID}}))
 	if err != nil {
 		t.Errorf("Create with closed blocker must succeed, got: %v", err)
 		return
@@ -80,9 +84,9 @@ func TestCheckRefs_ClosedBlockerAccepted(t *testing.T) {
 // TestCheckRefs_ClosedRelatedAccepted verifies that Create with a related issue
 // in closed/ succeeds.
 func TestCheckRefs_ClosedRelatedAccepted(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	rel, err := unwrap(s.Create(CreateInput{Title: "related"}))
+	rel, err := unwrap(s.Create(tasks.CreateInput{Title: "related"}))
 	if err != nil {
 		t.Fatalf("Create related: %v", err)
 	}
@@ -90,7 +94,7 @@ func TestCheckRefs_ClosedRelatedAccepted(t *testing.T) {
 		t.Fatalf("Close related: %v", err)
 	}
 
-	iss, err := unwrap(s.Create(CreateInput{Title: "issue with closed related", Related: []string{rel.ID}}))
+	iss, err := unwrap(s.Create(tasks.CreateInput{Title: "issue with closed related", Related: []string{rel.ID}}))
 	if err != nil {
 		t.Errorf("Create with closed related must succeed, got: %v", err)
 		return
@@ -104,13 +108,13 @@ func TestCheckRefs_ClosedRelatedAccepted(t *testing.T) {
 // neither the hot directory nor closed/ is still a dangling reference and
 // returns a ValidationError.
 func TestCheckRefs_DanglingRefStillFails(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	_, err := s.Create(CreateInput{Title: "orphan", Parent: "agt-9999"})
+	_, err := s.Create(tasks.CreateInput{Title: "orphan", Parent: "agt-9999"})
 	if err == nil {
 		t.Fatal("Create with dangling parent must fail")
 	}
-	var verr *ValidationError
+	var verr *tasks.ValidationError
 	if !errors.As(err, &verr) {
 		t.Errorf("expected *ValidationError, got %T: %v", err, err)
 	}
@@ -119,13 +123,13 @@ func TestCheckRefs_DanglingRefStillFails(t *testing.T) {
 // TestCheckRefs_DanglingBlockerFails verifies that a blocker that does not
 // exist in either partition is rejected.
 func TestCheckRefs_DanglingBlockerFails(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	_, err := s.Create(CreateInput{Title: "dep", BlockedBy: []string{"agt-9999"}})
+	_, err := s.Create(tasks.CreateInput{Title: "dep", BlockedBy: []string{"agt-9999"}})
 	if err == nil {
 		t.Fatal("Create with dangling blocker must fail")
 	}
-	var verr *ValidationError
+	var verr *tasks.ValidationError
 	if !errors.As(err, &verr) {
 		t.Errorf("expected *ValidationError, got %T: %v", err, err)
 	}
@@ -134,13 +138,13 @@ func TestCheckRefs_DanglingBlockerFails(t *testing.T) {
 // TestReady_ClosedBlockerCountsAsResolved verifies that an issue whose only
 // blocker is in closed/ appears in Ready().
 func TestReady_ClosedBlockerCountsAsResolved(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	blocker, err := unwrap(s.Create(CreateInput{Title: "blocker"}))
+	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "blocker"}))
 	if err != nil {
 		t.Fatalf("Create blocker: %v", err)
 	}
-	dep, err := unwrap(s.Create(CreateInput{Title: "dependent", BlockedBy: []string{blocker.ID}}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dependent", BlockedBy: []string{blocker.ID}}))
 	if err != nil {
 		t.Fatalf("Create dependent: %v", err)
 	}
@@ -150,7 +154,7 @@ func TestReady_ClosedBlockerCountsAsResolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ready: %v", err)
 	}
-	if containsID(ready, dep.ID) {
+	if slices.Contains(issueIDs(ready), dep.ID) {
 		t.Errorf("dep should NOT be ready while blocker is still open")
 	}
 
@@ -164,21 +168,21 @@ func TestReady_ClosedBlockerCountsAsResolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ready after Close: %v", err)
 	}
-	if !containsID(ready, dep.ID) {
-		t.Errorf("dep must be ready when its only blocker is closed, ready=%v", ids(ready))
+	if !slices.Contains(issueIDs(ready), dep.ID) {
+		t.Errorf("dep must be ready when its only blocker is closed, ready=%v", issueIDs(ready))
 	}
 }
 
 // TestBlocked_ClosedBlockerNoLongerBlocks verifies that after the only blocker
 // is closed, the issue does NOT appear in Blocked().
 func TestBlocked_ClosedBlockerNoLongerBlocks(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	blocker, err := unwrap(s.Create(CreateInput{Title: "blocker"}))
+	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "blocker"}))
 	if err != nil {
 		t.Fatalf("Create blocker: %v", err)
 	}
-	dep, err := unwrap(s.Create(CreateInput{Title: "dependent", BlockedBy: []string{blocker.ID}}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dependent", BlockedBy: []string{blocker.ID}}))
 	if err != nil {
 		t.Fatalf("Create dependent: %v", err)
 	}
@@ -202,9 +206,9 @@ func TestBlocked_ClosedBlockerNoLongerBlocks(t *testing.T) {
 // TestDetail_ResolvesClosedParentRef verifies that Detail populates ParentRef
 // even when the parent is in closed/.
 func TestDetail_ResolvesClosedParentRef(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	parent, err := unwrap(s.Create(CreateInput{Title: "closed parent"}))
+	parent, err := unwrap(s.Create(tasks.CreateInput{Title: "closed parent"}))
 	if err != nil {
 		t.Fatalf("Create parent: %v", err)
 	}
@@ -212,7 +216,7 @@ func TestDetail_ResolvesClosedParentRef(t *testing.T) {
 		t.Fatalf("Close parent: %v", err)
 	}
 
-	child, err := unwrap(s.Create(CreateInput{Title: "child", Parent: parent.ID}))
+	child, err := unwrap(s.Create(tasks.CreateInput{Title: "child", Parent: parent.ID}))
 	if err != nil {
 		t.Fatalf("Create child with closed parent: %v", err)
 	}
@@ -227,7 +231,7 @@ func TestDetail_ResolvesClosedParentRef(t *testing.T) {
 	if d.ParentRef.ID != parent.ID {
 		t.Errorf("ParentRef.ID = %q, want %q", d.ParentRef.ID, parent.ID)
 	}
-	if d.ParentRef.Status != StatusClosed {
+	if d.ParentRef.Status != tasks.StatusClosed {
 		t.Errorf("ParentRef.Status = %q, want closed", d.ParentRef.Status)
 	}
 }
@@ -235,9 +239,9 @@ func TestDetail_ResolvesClosedParentRef(t *testing.T) {
 // TestDetail_ResolvesClosedBlockerRef verifies that Detail populates BlockedBy
 // refs even when a blocker is in closed/.
 func TestDetail_ResolvesClosedBlockerRef(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	blocker, err := unwrap(s.Create(CreateInput{Title: "closed blocker"}))
+	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "closed blocker"}))
 	if err != nil {
 		t.Fatalf("Create blocker: %v", err)
 	}
@@ -245,7 +249,7 @@ func TestDetail_ResolvesClosedBlockerRef(t *testing.T) {
 		t.Fatalf("Close blocker: %v", err)
 	}
 
-	dep, err := unwrap(s.Create(CreateInput{Title: "dep", BlockedBy: []string{blocker.ID}}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dep", BlockedBy: []string{blocker.ID}}))
 	if err != nil {
 		t.Fatalf("Create dep with closed blocker: %v", err)
 	}
@@ -260,7 +264,7 @@ func TestDetail_ResolvesClosedBlockerRef(t *testing.T) {
 	if d.BlockedByRefs[0].ID != blocker.ID {
 		t.Errorf("BlockedByRefs[0].ID = %q, want %q", d.BlockedByRefs[0].ID, blocker.ID)
 	}
-	if d.BlockedByRefs[0].Status != StatusClosed {
+	if d.BlockedByRefs[0].Status != tasks.StatusClosed {
 		t.Errorf("BlockedByRefs[0].Status = %q, want closed", d.BlockedByRefs[0].Status)
 	}
 }
@@ -268,9 +272,9 @@ func TestDetail_ResolvesClosedBlockerRef(t *testing.T) {
 // TestDetail_ResolvesClosedRelatedRef verifies that Detail populates Related
 // refs even when the related issue is in closed/.
 func TestDetail_ResolvesClosedRelatedRef(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	related, err := unwrap(s.Create(CreateInput{Title: "closed related"}))
+	related, err := unwrap(s.Create(tasks.CreateInput{Title: "closed related"}))
 	if err != nil {
 		t.Fatalf("Create related: %v", err)
 	}
@@ -278,7 +282,7 @@ func TestDetail_ResolvesClosedRelatedRef(t *testing.T) {
 		t.Fatalf("Close related: %v", err)
 	}
 
-	iss, err := unwrap(s.Create(CreateInput{Title: "issue", Related: []string{related.ID}}))
+	iss, err := unwrap(s.Create(tasks.CreateInput{Title: "issue", Related: []string{related.ID}}))
 	if err != nil {
 		t.Fatalf("Create issue with closed related: %v", err)
 	}
@@ -293,7 +297,7 @@ func TestDetail_ResolvesClosedRelatedRef(t *testing.T) {
 	if d.RelatedRefs[0].ID != related.ID {
 		t.Errorf("RelatedRefs[0].ID = %q, want %q", d.RelatedRefs[0].ID, related.ID)
 	}
-	if d.RelatedRefs[0].Status != StatusClosed {
+	if d.RelatedRefs[0].Status != tasks.StatusClosed {
 		t.Errorf("RelatedRefs[0].Status = %q, want closed", d.RelatedRefs[0].Status)
 	}
 }
@@ -301,13 +305,13 @@ func TestDetail_ResolvesClosedRelatedRef(t *testing.T) {
 // TestUpdate_ClosedBlockerRemainsValid verifies that Update on an open issue
 // that already references a closed blocker succeeds (not rejected as dangling).
 func TestUpdate_ClosedBlockerRemainsValid(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	blocker, err := unwrap(s.Create(CreateInput{Title: "blocker"}))
+	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "blocker"}))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	dep, err := unwrap(s.Create(CreateInput{Title: "dep", BlockedBy: []string{blocker.ID}}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dep", BlockedBy: []string{blocker.ID}}))
 	if err != nil {
 		t.Fatalf("Create dep: %v", err)
 	}
@@ -319,7 +323,7 @@ func TestUpdate_ClosedBlockerRemainsValid(t *testing.T) {
 
 	// Update dep — must not fail because the blocker is in closed/ (still valid).
 	newTitle := "dep updated"
-	_, err = s.Update(dep.ID, UpdateInput{Title: &newTitle})
+	_, err = s.Update(dep.ID, tasks.UpdateInput{Title: &newTitle})
 	if err != nil {
 		t.Errorf("Update after blocker closed must succeed, got: %v", err)
 	}
@@ -328,13 +332,13 @@ func TestUpdate_ClosedBlockerRemainsValid(t *testing.T) {
 // TestAddDep_ClosedBlockerAccepted verifies that AddDep with a closed blocker
 // succeeds.
 func TestAddDep_ClosedBlockerAccepted(t *testing.T) {
-	s, _ := newMemStore(t)
+	s := storetest.New(t).Mem()
 
-	blocker, err := unwrap(s.Create(CreateInput{Title: "blocker"}))
+	blocker, err := unwrap(s.Create(tasks.CreateInput{Title: "blocker"}))
 	if err != nil {
 		t.Fatalf("Create blocker: %v", err)
 	}
-	dep, err := unwrap(s.Create(CreateInput{Title: "dep"}))
+	dep, err := unwrap(s.Create(tasks.CreateInput{Title: "dep"}))
 	if err != nil {
 		t.Fatalf("Create dep: %v", err)
 	}

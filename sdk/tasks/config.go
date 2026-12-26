@@ -280,8 +280,11 @@ func SaveGlobalConfig(cfg GlobalConfig) error {
 // InspectGlobalPackage reports what one `use:` entry would resolve to in the
 // per-user config, without writing it (CONFIG-SPEC §2). It needs no store.
 func InspectGlobalPackage(ref PackageRef) (PackageInfo, error) {
-	fs := vfs.NewOS()
-	home, err := taskmgrHome(env.NewOS())
+	return inspectGlobalPackageWith(ref, vfs.NewOS(), env.NewOS())
+}
+
+func inspectGlobalPackageWith(ref PackageRef, fs vfs.FS, e env.Environment) (PackageInfo, error) {
+	home, err := taskmgrHome(e)
 	if err != nil {
 		return PackageInfo{}, err
 	}

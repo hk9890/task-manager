@@ -138,10 +138,9 @@ func TestClose_ReasonOverTheBound_IsRefused(t *testing.T) {
 
 // A pre-hook decides on a close that the engine accepts, never on one it refuses.
 func TestClose_ReasonOverTheBound_RunsNoHook(t *testing.T) {
-	s, _ := newMemStore(t)
-	iss := mustCreate(t, s, CreateInput{Title: "x"})
 	runner := &exec.Fake{}
-	s.runner = runner
+	s, _ := newMemStore(t, withRunner(runner))
+	iss := mustCreate(t, s, CreateInput{Title: "x"})
 	s.hookBuilt, s.hookSet = true, &hookSet{hooks: []compiledHook{{event: transClose.preEvent(), run: []string{"gate"}}}}
 	if _, err := s.Close(iss.ID, strings.Repeat("x", maxCloseReasonLen+1)); err == nil {
 		t.Error("the reason was accepted")

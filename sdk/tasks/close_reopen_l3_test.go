@@ -29,12 +29,12 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
-// TestL3_Close_MoveAndReload verifies the full close lifecycle on a real disk:
+// TestClose_MoveAndReload verifies the full close lifecycle on a real disk:
 //  1. Close moves .md to closed/.
 //  2. A fresh Open + Get still finds the issue.
 //  3. A second Open + Reopen moves it back.
 //  4. After Reopen, Update works again.
-func TestL3_Close_MoveAndReload(t *testing.T) {
+func TestClose_MoveAndReload(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -116,9 +116,9 @@ func TestL3_Close_MoveAndReload(t *testing.T) {
 	}
 }
 
-// TestL3_Close_SidecarStaysInComments proves on real disk that the comment
+// TestClose_SidecarOnDisk_StaysInComments proves on real disk that the comment
 // sidecar is NOT moved to closed/ — it stays in comments/.
-func TestL3_Close_SidecarStaysInComments(t *testing.T) {
+func TestClose_SidecarOnDisk_StaysInComments(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -142,9 +142,9 @@ func TestL3_Close_SidecarStaysInComments(t *testing.T) {
 	}
 }
 
-// TestL3_Close_CommentOnClosedIssue proves on real disk that AddComment works
+// TestAddComment_ClosedIssueOnDisk_IsAccepted proves on real disk that AddComment works
 // on a closed issue (sidecar append is the one exception to immutability).
-func TestL3_Close_CommentOnClosedIssue(t *testing.T) {
+func TestAddComment_ClosedIssueOnDisk_IsAccepted(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -173,9 +173,9 @@ func TestL3_Close_CommentOnClosedIssue(t *testing.T) {
 	}
 }
 
-// TestL3_Storetest_ClosedMaterializesIntoClosedDir verifies that the
+// TestStoretest_ClosedMaterializesIntoClosedDir verifies that the
 // storetest builder's Closed() method places the file in closed/ on real disk.
-func TestL3_Storetest_ClosedMaterializesIntoClosedDir(t *testing.T) {
+func TestStoretest_ClosedMaterializesIntoClosedDir(t *testing.T) {
 	store := storetest.New(t).
 		Issue("tst-0001", storetest.Open).
 		Closed("tst-0002").
@@ -200,9 +200,9 @@ func TestL3_Storetest_ClosedMaterializesIntoClosedDir(t *testing.T) {
 	}
 }
 
-// TestL3_ImmutableInPlace_UpdateRejected proves on real disk that Update on a
+// TestImmutableInPlace_UpdateRejected proves on real disk that Update on a
 // closed issue returns an error and the closed/ file is unchanged.
-func TestL3_ImmutableInPlace_UpdateRejected(t *testing.T) {
+func TestImmutableInPlace_UpdateRejected(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {

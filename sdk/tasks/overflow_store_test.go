@@ -662,11 +662,7 @@ func TestOverflow_ClosedIssueTextSearch(t *testing.T) {
 // a failure anywhere before that leaves the previous body exactly where it was
 // (TASK-STORAGE-SPEC §4.6, logIOError).
 func TestOverflow_FailedMDWriteKeepsPreviousBody(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/", "x", m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, m := newMemStore(t)
 	iss := mustCreate(t, s, CreateInput{Title: "original title", Description: bigBody("firstbody")})
 
 	// Fail only the .md write; the sidecar write ahead of it succeeds. That is
@@ -739,12 +735,7 @@ func TestOverflow_SidecarFailureLogsIOError(t *testing.T) {
 			var buf bytes.Buffer
 			lg := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-			m := vfs.NewMem()
-			s, err := InitWithVFS("/", "x", m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.logger = lg
+			s, m := newMemStore(t, WithLogger(lg))
 
 			var target *Issue
 			var mutate func() error
@@ -793,11 +784,7 @@ func TestOverflow_SidecarFailureLogsIOError(t *testing.T) {
 // the .md is never written, so the issue keeps its previous body rather than
 // being left pointing at content that does not exist.
 func TestOverflow_SidecarFailureLeavesIssueReadable(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/", "x", m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, m := newMemStore(t)
 	iss := mustCreate(t, s, CreateInput{Title: "small", Description: "ORIGINAL BODY"})
 
 	body := bigBody("never-lands")
@@ -846,11 +833,7 @@ func TestComments_CapEnforcedThroughStore(t *testing.T) {
 // sidecar had gone missing. A removed sidecar is the observable stand-in for
 // "did it read the body?".
 func TestComments_MetadataReadsDoNotNeedTheSidecar(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, m := newMemStore(t)
 	iss := mustCreate(t, s, CreateInput{Title: "doc", Type: TypeDoc, Description: bigBody("body")})
 	if err := m.Remove(s.contentPath(iss.ID)); err != nil {
 		t.Fatal(err)
@@ -863,7 +846,7 @@ func TestComments_MetadataReadsDoNotNeedTheSidecar(t *testing.T) {
 		t.Errorf("AddComment: %v", err)
 	}
 	// A duplicate-ID check reports "taken" without materializing the body.
-	_, err = s.Create(CreateInput{ID: iss.ID, Title: "clash"})
+	_, err := s.Create(CreateInput{ID: iss.ID, Title: "clash"})
 	if !errors.Is(err, ErrAlreadyExists) {
 		t.Errorf("Create with a taken id: err = %v, want ErrAlreadyExists", err)
 	}
@@ -883,11 +866,7 @@ func TestComments_MetadataReadsDoNotNeedTheSidecar(t *testing.T) {
 // to be overflowed — a viewer stops warning about a huge body the moment the
 // issue is closed.
 func TestDetail_BodyExternalSurvivesClose(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := newMemStore(t)
 	iss := mustCreate(t, s, CreateInput{Title: "doc", Type: TypeDoc, Description: bigBody("body")})
 
 	hot, err := s.Detail(iss.ID)
@@ -920,11 +899,7 @@ func TestDetail_BodyExternalSurvivesClose(t *testing.T) {
 // change the next read will show. The leftover file is inert — the .md says the
 // body is inline, so nothing points at it.
 func TestOverflow_StaleSidecarRemovalDoesNotFailTheWrite(t *testing.T) {
-	m := vfs.NewMem()
-	s, err := InitWithVFS("/p", "tst", m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, m := newMemStore(t)
 	iss := mustCreate(t, s, CreateInput{Title: "doc", Description: bigBody("big")})
 
 	small := "now small"

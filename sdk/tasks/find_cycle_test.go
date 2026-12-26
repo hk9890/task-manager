@@ -25,6 +25,7 @@ package tasks
 //     three-node cycle (original regression test), acyclic chain
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -47,22 +48,7 @@ func buildLinearChain(n int) (map[string]*Issue, string) {
 
 // fakeID produces a short but unique ID for test purposes.
 func fakeID(i int) string {
-	return "x-" + itoa(i)
-}
-
-// itoa is a simple int-to-string (avoid importing strconv for readability).
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	buf := [20]byte{}
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	return string(buf[pos:])
+	return "x-" + strconv.Itoa(i)
 }
 
 // TestFindCycle_Acyclic_ShallowChain verifies a simple 3-node linear chain

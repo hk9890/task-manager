@@ -296,11 +296,11 @@ func TestSpec_Storage_SidecarMultiDocumentStream(t *testing.T) {
 	c1 := Comment{ID: "aaaaaaaa", Author: "alice", Created: ts, Body: "first comment\n"}
 	c2 := Comment{ID: "bbbbbbbb", Author: "bob", Created: ts.Add(time.Second), Body: "second comment\n"}
 
-	if err := appendCommentDoc(m, path, c1); err != nil {
-		t.Fatalf("appendCommentDoc c1: %v", err)
+	if err := appendCommentDocs(m, path, c1); err != nil {
+		t.Fatalf("appendCommentDocs c1: %v", err)
 	}
-	if err := appendCommentDoc(m, path, c2); err != nil {
-		t.Fatalf("appendCommentDoc c2: %v", err)
+	if err := appendCommentDocs(m, path, c2); err != nil {
+		t.Fatalf("appendCommentDocs c2: %v", err)
 	}
 
 	raw, err := m.ReadFile(path)
@@ -359,8 +359,8 @@ func TestSpec_Storage_SidecarBodyBlockScalar(t *testing.T) {
 				Created: ts,
 				Body:    sanitizeCommentBody(tc.body),
 			}
-			if err := appendCommentDoc(m, p, c); err != nil {
-				t.Fatalf("appendCommentDoc: %v", err)
+			if err := appendCommentDocs(m, p, c); err != nil {
+				t.Fatalf("appendCommentDocs: %v", err)
 			}
 			raw, err := m.ReadFile(p)
 			if err != nil {
@@ -518,13 +518,4 @@ func TestSpec_Storage_PrefixLengthBound(t *testing.T) {
 	if _, err := InitWithVFS("/", overLimit, vfs.NewMem()); err == nil {
 		t.Errorf("InitWithVFS with %d-char prefix: expected error, got nil", maxPrefixLen+1)
 	}
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

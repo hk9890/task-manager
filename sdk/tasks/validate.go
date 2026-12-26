@@ -232,6 +232,36 @@ func fieldViolations(iss *Issue) []*ValidationError {
 	return out
 }
 
+// storedIssue returns the issue id as stored, without its body.
+type storedIssue func(id string) (*Issue, error)
+
+// firstIntroduced returns the first of the violations that this write of iss
+// introduces, or nil when the stored issue already carries every one of them:
+// unchanged reports whether a violation's field is as stored.
+//
+// The stored issue is read only once a violation has been found, and without
+// its body, which no constraint reads. A write of a valid issue is unchanged,
+// and a write that inherits a violation reads the task file once per check,
+// never the content sidecar, so the in-lock path stays short
+// (docs/REVIEWING.md).
+func firstIntroduced(iss *Issue, violations []*ValidationError, unchanged func(field string, prev, next *Issue) bool, stored storedIssue) error {
+	if len(violations) == 0 {
+		return nil
+	}
+	prev, err := stored(iss.ID)
+	if err != nil {
+		// Nothing on disk to inherit from — a create, or a store that cannot be
+		// read. Either way every violation is this write's own.
+		return violations[0]
+	}
+	for _, v := range violations {
+		if !unchanged(v.Field, prev, iss) {
+			return v
+		}
+	}
+	return nil
+}
+
 // fieldUnchanged reports whether prev and next carry identical inputs for the
 // constraint named field — every value that constraint reads, not only the field
 // it is named after. When they are identical, a violation of it in next is the

@@ -20,8 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/hk9890/task-manager/sdk/tasks/internal/vfs"
 )
 
 // L1: buildHookSet is pure (no filesystem), so compilation and the timeout rule
@@ -178,10 +176,7 @@ func TestHookSet_ForEventPreservesChainOrder(t *testing.T) {
 // L2: the lazy accessor builds once and surfaces the config error. Reads never
 // call hooks(), so an unusable package does not break queries.
 func TestStoreHooks_LazyBuildAndCache(t *testing.T) {
-	s, err := InitWithVFS("/", "x", vfs.NewMem())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := newMemStore(t)
 	storePackage(t, s, "bad", []Hook{{ID: "g", Event: "nope", Run: []string{"x"}}})
 
 	hs1, err1 := s.hooks()
@@ -201,13 +196,10 @@ func TestStoreHooks_LazyBuildAndCache(t *testing.T) {
 // A `use:` entry naming a package that is not there fails the write and names
 // what is missing, while leaving every read working (HOOK-SPEC §1 principle 4).
 func TestStoreHooks_MissingPackageFailsWritesNotReads(t *testing.T) {
-	s, err := InitWithVFS("/", "x", vfs.NewMem())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := newMemStore(t)
 	useRef(s, PackageRef{Path: "packages/absent"})
 
-	_, err = s.Create(CreateInput{Title: "blocked by a missing package"})
+	_, err := s.Create(CreateInput{Title: "blocked by a missing package"})
 	if err == nil {
 		t.Fatal("a use entry that does not resolve must fail the write")
 	}

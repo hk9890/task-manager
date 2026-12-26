@@ -250,7 +250,13 @@ func (s *Store) hooks() (*hookSet, error) {
 // the ErrStoreExists guard. A fixture that skipped that guard let a regression
 // in it survive the whole fast suite.
 func InitWithVFS(root, prefix string, fs vfs.FS, opts ...Option) (*Store, error) {
-	return initData(root, filepath.Join(root, DataDirName), prefix, fs, env.NewOS(), opts)
+	return initWithSeams(root, prefix, fs, env.NewOS(), exec.NewOS(), opts...)
+}
+
+// initWithSeams is InitWithVFS with the environment and process seams given too.
+func initWithSeams(root, prefix string, fs vfs.FS, e env.Environment, runner exec.Runner, opts ...Option) (*Store, error) {
+	opts = append([]Option{withRunner(runner)}, opts...)
+	return initData(root, filepath.Join(root, DataDirName), prefix, fs, e, opts)
 }
 
 // Init creates a new data directory under root with the given ID prefix and
@@ -977,7 +983,7 @@ func (s *Store) writeIssue(iss *Issue) error {
 //  2. flock — cross-process advisory lock (acquired second)
 //
 // All public mutation methods call withLock exactly once at their outermost
-// level. Internal helpers (writeIssue, closeMove, reopenLocked, checkRefsWith,
+// level. Internal helpers (writeIssue, closeMove, reopenWrite, checkRefsWith,
 // migrateInlineComments) run inside the fn closure — they must NOT call
 // withLock themselves, or the non-reentrant Mutex will deadlock.
 // Reads (Get, All, Comments, …) are intentionally lock-free.
@@ -1231,14 +1237,42 @@ func (s *Store) createSet(entries []BatchEntry) (results []*MutationResult, fail
 func (s *Store) removeCreated(all []*Issue, written []int) error {
 	var left []error
 	for _, i := range written {
-		iss := all[i]
-		for _, path := range []string{s.filePath(iss.ID), s.contentPath(iss.ID)} {
-			if err := s.fs.Remove(path); err != nil && !vfs.IsNotExist(err) {
-				left = append(left, fmt.Errorf("%s was written and could not be removed: %w", iss.ID, err))
-			}
+		id := all[i].ID
+		left = append(left, s.removeWritten(id, []string{s.filePath(id), s.contentPath(id)}))
+	}
+	return errors.Join(left...)
+}
+
+// removeWritten deletes those of paths, files of the issue id, that exist. It
+// returns what it could not remove.
+func (s *Store) removeWritten(id string, paths []string) error {
+	var left []error
+	for _, path := range paths {
+		if err := s.fs.Remove(path); err != nil && !vfs.IsNotExist(err) {
+			left = append(left, fmt.Errorf("%s was written and could not be removed: %w", id, err))
 		}
 	}
 	return errors.Join(left...)
+}
+
+// undoOnFailure runs write, which writes the files of the new issue id. When it
+// fails, undoOnFailure removes the files write created, and keeps a sidecar that
+// was there before. The caller holds the store lock.
+func (s *Store) undoOnFailure(id string, write func() error) error {
+	var absent []string
+	for _, path := range []string{s.filePath(id), s.closedFilePath(id), s.contentPath(id), s.commentsPath(id)} {
+		_, err := s.fs.Stat(path)
+		switch {
+		case vfs.IsNotExist(err):
+			absent = append(absent, path)
+		case err != nil:
+			return err
+		}
+	}
+	if err := write(); err != nil {
+		return errors.Join(err, s.removeWritten(id, absent))
+	}
+	return nil
 }
 
 // UpdateInput holds partial changes. Nil pointer fields are left unchanged.
@@ -1263,13 +1297,28 @@ type UpdateInput struct {
 //   - Setting Status to a non-closed value on a closed issue routes through Reopen
 //     (moves .md back to hot dir), then applies the remaining field changes.
 func (s *Store) Update(id string, in UpdateInput) (*MutationResult, error) {
+	return s.runTransition(id, transitionRequest{
+		method: transUpdate,
+		status: in.Status,
+		edit:   func(iss *Issue) { applyNonStatusFields(iss, in) },
+	})
+}
+
+// transitionRequest is what Update, Close or Reopen asks of runTransition.
+type transitionRequest struct {
+	method transition   // the method called; the transition is requestedTransition's answer
+	status *Status      // nil leaves the status as it is
+	reason string       // "" leaves the close reason as it is
+	edit   func(*Issue) // every other field change
+}
+
+// runTransition makes the one gated write behind Update, Close and Reopen, or
+// none when the issue is already as requested (HOOK-SPEC §2.1).
+func (s *Store) runTransition(id string, req transitionRequest) (*MutationResult, error) {
 	hs, err := s.hooks()
 	if err != nil {
 		return nil, err
 	}
-
-	// Detect early lifecycle-routing cases that must run under a single lock.
-	// We acquire the lock once and handle all cases inside.
 	var old, newIss *Issue
 	var trans transition
 	var preHints []string
@@ -1279,83 +1328,51 @@ func (s *Store) Update(id string, in UpdateInput) (*MutationResult, error) {
 		if err != nil {
 			return err
 		}
-
-		requestsClose := in.Status != nil && (*in.Status).IsClosed() && !iss.Status.IsClosed()
-		requestsReopen := in.Status != nil && !(*in.Status).IsClosed() && iss.Status.IsClosed()
-		isCurrentlyClosed := iss.Status.IsClosed()
-
-		if requestsClose {
-			// Route through the close flow: apply non-status field changes, then close.
-			old = cloneIssue(iss)
-			applyNonStatusFields(iss, in)
-			idx, err := s.validateAndIndex(iss)
-			if err != nil {
-				return err
-			}
-			// Apply close fields and gate. Closed and Updated share one instant.
-			s.applyStatus(iss, StatusClosed, "")
-			iss.Updated = iss.Closed
-			trans = classify(old, iss)
-			preHints, err = s.gateWrite(hs, trans, old, iss, idx, func() error { return s.closeMove(iss) })
-			if err != nil {
-				return err
-			}
-			newIss, fired = iss, true
-			return nil
-		}
-
-		if requestsReopen {
-			// Route through the reopen flow: materialize the reopened end-state,
-			// gate it, then write it back to the hot dir in one move.
-			old = cloneIssue(iss)
-			iss.Status = StatusOpen
-			iss.Closed = time.Time{}
-			iss.CloseReason = ""
-			// Override with the requested non-closed status so that e.g.
-			// Update(..., {Status: in_progress}) lands on in_progress, not open
-			// (SDK-SPEC §4: "the issue ends in the requested status").
-			iss.Status = *in.Status
-			applyNonStatusFields(iss, in)
-			iss.Updated = s.now()
-			idx, err := s.validateAndIndex(iss)
-			if err != nil {
-				return err
-			}
-			trans = classify(old, iss)
-			preHints, err = s.gateWrite(hs, trans, old, iss, idx, func() error { return s.reopenWrite(iss) })
-			if err != nil {
-				return err
-			}
-			newIss, fired = iss, true
-			return nil
-		}
-
-		// Ordinary update: issue must be in the hot dir (mutable).
-		if isCurrentlyClosed {
-			return fmt.Errorf("%w: %s", ErrImmutable, id)
-		}
-
-		old = cloneIssue(iss)
-		applyNonStatusFields(iss, in)
-		if in.Status != nil {
-			s.applyStatus(iss, *in.Status, "")
-		}
-		iss.Updated = s.now()
-
-		// No-op: if nothing would change on disk (ignoring the stamped Updated),
-		// write nothing and run no hooks. The engine detects this for every front
-		// end, not as a CLI-level short-circuit (HOOK-SPEC §2.1).
-		if issuesEqualIgnoringUpdated(old, iss) {
-			newIss, fired = old, false
-			return nil
-		}
-
-		idx, err := s.validateAndIndex(iss)
+		trans, err = s.requestedTransition(iss, req)
 		if err != nil {
 			return err
 		}
-		trans = classify(old, iss)
-		preHints, err = s.gateWrite(hs, trans, old, iss, idx, func() error { return s.writeIssue(iss) })
+		if trans == "" {
+			newIss = iss
+			return nil
+		}
+
+		old = cloneIssue(iss)
+		if req.edit != nil {
+			req.edit(iss)
+		}
+		var idx map[string]*Issue
+		if trans == transClose && req.method == transUpdate {
+			// Checked while the issue is still active: a change of partition makes
+			// every stored edge count as new (edgesUnchanged), and a stored bad edge
+			// must not stop a close.
+			if idx, err = s.checkTransition(iss, req.method); err != nil {
+				return err
+			}
+			s.applyStatus(iss, trans, req)
+			iss.Updated = iss.Closed
+		} else {
+			s.applyStatus(iss, trans, req)
+			iss.Updated = s.now()
+			if trans == transUpdate && issuesEqualIgnoringUpdated(old, iss) {
+				newIss = old
+				return nil
+			}
+			if idx, err = s.checkTransition(iss, req.method); err != nil {
+				return err
+			}
+		}
+
+		preHints, err = s.gateWrite(hs, trans, old, iss, idx, func() error {
+			switch trans {
+			case transClose:
+				return s.closeMove(iss)
+			case transReopen:
+				return s.reopenWrite(iss)
+			default:
+				return s.writeIssue(iss)
+			}
+		})
 		if err != nil {
 			return err
 		}
@@ -1366,6 +1383,49 @@ func (s *Store) Update(id string, in UpdateInput) (*MutationResult, error) {
 		return nil, err
 	}
 	return s.postFinish(hs, fired, trans, old, newIss, preHints), nil
+}
+
+// requestedTransition returns the transition req makes of the stored iss, or ""
+// when Close or Reopen finds nothing to do.
+//
+// An issue can be closed by its status alone, outside closed/: a hand edit, or a
+// close that stopped before its last rename, leaves that. Close then completes
+// the move, and Reopen reopens it.
+func (s *Store) requestedTransition(iss *Issue, req transitionRequest) (transition, error) {
+	if req.method == transUpdate {
+		requested := *iss
+		if req.status != nil {
+			requested.Status = *req.status
+		}
+		trans := classify(iss, &requested)
+		if trans == transUpdate && iss.IsClosed() {
+			return "", fmt.Errorf("%w: %s", ErrImmutable, iss.ID)
+		}
+		return trans, nil
+	}
+	inClosed, err := s.isInClosed(iss.ID)
+	if err != nil {
+		return "", err
+	}
+	if req.method == transClose && inClosed || req.method == transReopen && !inClosed && !iss.IsClosed() {
+		return "", nil
+	}
+	return req.method, nil
+}
+
+// checkTransition refuses what the method may not write, before any hook runs.
+// It returns the hot index when the check built one.
+func (s *Store) checkTransition(iss *Issue, method transition) (map[string]*Issue, error) {
+	switch method {
+	case transReopen:
+		// Reopen accepts a dependency cycle that Update refuses (SDK-SPEC §4).
+		// Without this case it refuses the cycle too.
+		return nil, nil
+	case transClose:
+		return nil, s.validateWrite(iss)
+	default:
+		return s.validateAndIndex(iss)
+	}
 }
 
 // applyNonStatusFields applies all UpdateInput fields except Status to iss.
@@ -1392,22 +1452,24 @@ func applyNonStatusFields(iss *Issue, in UpdateInput) {
 	applyLabels(iss, in)
 }
 
-// applyStatus sets status and keeps the closed timestamp/reason consistent.
-func (s *Store) applyStatus(iss *Issue, status Status, reason string) {
-	prev := iss.Status
-	iss.Status = status
-	switch {
-	// A zero Closed on a closed issue is a hand edit of the status alone.
-	case status.IsClosed() && (!prev.IsClosed() || iss.Closed.IsZero()):
-		iss.Closed = s.now()
-		if reason != "" {
-			iss.CloseReason = reason
+// applyStatus sets the requested status and the close fields that trans needs
+// with it.
+func (s *Store) applyStatus(iss *Issue, trans transition, req transitionRequest) {
+	switch trans {
+	case transClose:
+		// A closed issue without a time is a hand edit of the status alone.
+		if !iss.IsClosed() || iss.Closed.IsZero() {
+			iss.Closed = s.now()
 		}
-	case !status.IsClosed() && prev.IsClosed():
+		if req.reason != "" {
+			iss.CloseReason = req.reason
+		}
+	case transReopen:
 		iss.Closed = time.Time{}
 		iss.CloseReason = ""
-	case status.IsClosed() && reason != "":
-		iss.CloseReason = reason
+	}
+	if req.status != nil {
+		iss.Status = *req.status
 	}
 }
 
@@ -1450,47 +1512,8 @@ func applyLabels(iss *Issue, in UpdateInput) {
 //
 // Use Reopen to restore mutability, or AddComment to append a post-close note.
 func (s *Store) Close(id, reason string) (*MutationResult, error) {
-	hs, err := s.hooks()
-	if err != nil {
-		return nil, err
-	}
-	var old, newIss *Issue
-	var preHints []string
-	var fired bool
-	err = s.withLock(func() error {
-		iss, err := s.Get(id)
-		if err != nil {
-			return err
-		}
-		// If the issue is already closed, return a successful no-op.
-		// No in-place write to closed/ is attempted, preserving the immutability
-		// invariant (TASK-STORAGE-SPEC §5); no hooks fire (HOOK-SPEC §2.1).
-		inClosed, err := s.isInClosed(id)
-		if err != nil {
-			return err
-		}
-		if inClosed {
-			newIss, fired = iss, false
-			return nil
-		}
-		old = cloneIssue(iss)
-		s.applyStatus(iss, StatusClosed, reason)
-		iss.Updated = s.now()
-		// Before the hooks: they never run for a close the engine refuses.
-		if err := s.validateWrite(iss); err != nil {
-			return err
-		}
-		preHints, err = s.gateWrite(hs, transClose, old, iss, nil, func() error { return s.closeMove(iss) })
-		if err != nil {
-			return err
-		}
-		newIss, fired = iss, true
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.postFinish(hs, fired, transClose, old, newIss, preHints), nil
+	closed := StatusClosed
+	return s.runTransition(id, transitionRequest{method: transClose, status: &closed, reason: reason})
 }
 
 // closeMove writes the issue to closed/ and removes its hot-dir file.
@@ -1558,46 +1581,8 @@ func (s *Store) closeMoveMD(id string, data []byte) error {
 // lifecycle hooks (HOOK-SPEC §4): a pre-reopen gate can refuse; post-reopen
 // hooks notify after the move commits.
 func (s *Store) Reopen(id string) (*MutationResult, error) {
-	hs, err := s.hooks()
-	if err != nil {
-		return nil, err
-	}
-	var old, newIss *Issue
-	var preHints []string
-	var fired bool
-	err = s.withLock(func() error {
-		iss, err := s.Get(id)
-		if err != nil {
-			return err
-		}
-		// Must currently be closed.
-		inClosed, err := s.isInClosed(id)
-		if err != nil {
-			return err
-		}
-		if !inClosed && !iss.Status.IsClosed() {
-			// Nothing to reopen. Idempotent no-op: return the issue unchanged, no
-			// write, no hooks. A closed status outside closed/ is what a close
-			// that stopped before its last rename leaves, and is reopened.
-			newIss, fired = iss, false
-			return nil
-		}
-		old = cloneIssue(iss)
-		iss.Status = StatusOpen
-		iss.Closed = time.Time{}
-		iss.CloseReason = ""
-		iss.Updated = s.now()
-		preHints, err = s.gateWrite(hs, transReopen, old, iss, nil, func() error { return s.reopenWrite(iss) })
-		if err != nil {
-			return err
-		}
-		newIss, fired = iss, true
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.postFinish(hs, fired, transReopen, old, newIss, preHints), nil
+	open := StatusOpen
+	return s.runTransition(id, transitionRequest{method: transReopen, status: &open})
 }
 
 // reopenWrite moves a reopened issue's .md from closed/ back to the hot dir,
@@ -1632,39 +1617,6 @@ func (s *Store) reopenWrite(iss *Issue) error {
 		}
 		return nil
 	})
-}
-
-// edgeList selects the stored edge slice an edge mutation operates on. The four
-// edge methods differ only in which slice they touch, what a self-edge is
-// called, and which op name an I/O failure logs — everything else is addEdge
-// and removeEdge below.
-type edgeList func(*Issue) *[]string
-
-func blockedByOf(iss *Issue) *[]string { return &iss.BlockedBy }
-func relatedOf(iss *Issue) *[]string   { return &iss.Related }
-
-// dropEdge removes every occurrence of target from *l in place, reporting
-// whether it removed anything. The report is what keeps a no-op removal from
-// bumping Updated and rewriting the file (SDK-SPEC §6).
-//
-// The filter reuses the slice's own backing array, so it overwrites whatever
-// else points into it. Every caller today passes a list freshly loaded by
-// getMutable or Get, and cloneIssue deep-copies the three edge slices, so no
-// pre-image shares the array — a hook's `old` is unaffected. A future caller
-// that filters a list it does not own would corrupt the other view of it
-// silently: give it slices.DeleteFunc on a clone rather than this.
-func dropEdge(l *[]string, target string) bool {
-	kept := (*l)[:0]
-	changed := false
-	for _, v := range *l {
-		if v == target {
-			changed = true
-			continue
-		}
-		kept = append(kept, v)
-	}
-	*l = kept
-	return changed
 }
 
 // addEdge appends target to the edge list selected by list on issue id, then
@@ -1709,49 +1661,6 @@ func (s *Store) addEdge(id, target string, list edgeList, field, selfMsg, remove
 		}
 		return nil
 	})
-}
-
-// storedEdgeFault rewords the refusal of an add when the fault is in the list
-// as stored: iss carries that list, without target, and idx holds iss. The
-// caller did not pass the value at fault and cannot tell from the bare message
-// that it is in the file, so the message says it is stored and names removeCmd,
-// the command that removes it. It names the command only: a stored value is
-// text nobody checked, and a command line built from it could be pasted into a
-// shell. A fault the add itself introduces is returned unchanged.
-//
-// A stored value that names no issue is read from the violation. Every other
-// fault is stored when the list without target has the same one, which the
-// field and cycle checks answer from memory, so the refusal adds no file access
-// to the in-lock path (docs/REVIEWING.md).
-func storedEdgeFault(err error, iss *Issue, idx map[string]*Issue, target, field, selfMsg, removeCmd string) error {
-	var ve *ValidationError
-	if !errors.As(err, &ve) || ve.Field != field {
-		return err
-	}
-	var fault string
-	switch {
-	case ve.ref != nil && *ve.ref == target:
-		return err
-	case ve.ref != nil && validIssueID(*ve.ref):
-		fault = fmt.Sprintf("value %q references an issue that does not exist", *ve.ref)
-	case ve.ref != nil:
-		fault = fmt.Sprintf("value %q is not a valid issue ID", *ve.ref)
-	case !storedHas(iss, idx, ve):
-		return err
-	case ve.Message == selfMsg:
-		fault = fmt.Sprintf("value %q names the issue itself", iss.ID)
-	default:
-		fault = ve.Message
-	}
-	return invalid(field, "stored %s; remove it with 'taskmgr %s'", fault, removeCmd)
-}
-
-// storedHas reports whether iss carries the violation ve: one of its field
-// violations, or its dependency cycle. Neither needs a file access, and the
-// graph is walked only for a violation the field checks do not have.
-func storedHas(iss *Issue, idx map[string]*Issue, ve *ValidationError) bool {
-	same := func(v *ValidationError) bool { return v != nil && *v == *ve }
-	return slices.ContainsFunc(fieldViolations(iss), same) || same(cycleViolation(idx, iss.ID))
 }
 
 // removeEdge drops target from the edge list selected by list on issue id.
@@ -1843,94 +1752,15 @@ func (s *Store) RemoveRelated(issueID, otherID string) error {
 	})
 }
 
-// checkRefsWith verifies that every referenced ID exists and that the issue's
-// blockers and its parent create no cycle. Caller holds the lock.
-//
-// A reference is valid if the target ID is found in the hot (active) index OR
-// in the closed/ partition (checked via a cheap vfs.Stat — no parse needed).
-// A reference to an ID present in neither partition is a dangling reference
-// and is returned as a *ValidationError. This implements TASK-STORAGE-SPEC
-// §9/§10: closed refs are valid; a write that introduces a dangling ref or a
-// cycle is refused.
+// checkRefsWith runs checkRefs on iss against the closed/ partition and the
+// issue as stored. Caller holds the lock.
 //
 // The hot index is the caller's, and is overlaid with iss. A gated mutation
 // builds it once and shares it between reference-checking and the hook `when`
 // row, avoiding a second whole-store scan under the lock (HOOK-SPEC §8).
-//
-// Like validateWrite, it refuses what the write introduces: a dangling
-// reference or a cycle in an edge list the write leaves as stored is passed
-// through, so the issue stays editable and the edge itself stays repairable.
 func (s *Store) checkRefsWith(iss *Issue, idx map[string]*Issue) error {
 	idx[iss.ID] = iss // include the (possibly new) issue itself
-
-	var violations []*ValidationError
-	if iss.Parent != "" {
-		exists, err := s.refExists(idx, iss.Parent)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			violations = append(violations, dangling("parent", iss.Parent))
-		} else if cycle := findParentCycle(idx, iss.ID); cycle != "" {
-			violations = append(violations, invalid("parent", "parent cycle: %s", cycle))
-		}
-	}
-	for _, id := range iss.BlockedBy {
-		exists, err := s.refExists(idx, id)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			violations = append(violations, dangling("blocked_by", id))
-		}
-	}
-	for _, id := range iss.Related {
-		exists, err := s.refExists(idx, id)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			violations = append(violations, dangling("related", id))
-		}
-	}
-	if cycle := cycleViolation(idx, iss.ID); cycle != nil {
-		violations = append(violations, cycle)
-	}
-	return s.firstIntroduced(iss, violations, edgesUnchanged)
-}
-
-// dangling is the violation of an edge value that names no issue.
-func dangling(field, ref string) *ValidationError {
-	ve := invalid(field, "referenced issue %q does not exist", ref)
-	ve.ref = &ref
-	return ve
-}
-
-// cycleViolation is the violation of the dependency cycle findCycle reports
-// from id, or nil when there is none.
-func cycleViolation(idx map[string]*Issue, id string) *ValidationError {
-	cycle := findCycle(idx, id)
-	if cycle == "" {
-		return nil
-	}
-	return invalid("blocked_by", "dependency cycle: %s", cycle)
-}
-
-// refExists reports whether an ID is resolvable: either in the hot index idx or
-// in the closed/ partition (closedStatFn: a cheap Stat, no parse, and no lookup
-// at all for a value outside the ID grammar).
-func (s *Store) refExists(idx map[string]*Issue, id string) (bool, error) {
-	if _, ok := idx[id]; ok {
-		return true, nil
-	}
-	return s.closedStatFn()(id)
-}
-
-// edgesUnchanged is fieldUnchanged for the reference and cycle checks. The
-// edges of a closed issue are outside the graph those checks walk, so a reopen
-// brings every one of them into it.
-func edgesUnchanged(field string, prev, next *Issue) bool {
-	return prev.Status.IsClosed() == next.Status.IsClosed() && fieldUnchanged(field, prev, next)
+	return checkRefs(iss, idx, s.closedStatFn(), s.getUnresolved)
 }
 
 // Labels returns the sorted set of distinct labels in use across all issues.

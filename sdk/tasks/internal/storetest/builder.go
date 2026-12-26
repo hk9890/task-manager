@@ -30,6 +30,7 @@
 package storetest
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -49,8 +50,6 @@ type issueSpec struct {
 	labels   []string
 	title    string
 	creator  string
-	agent    string
-	session  string
 	assignee string
 }
 
@@ -118,12 +117,6 @@ func Creator(name string) Opt {
 	return func(s *issueSpec) { s.creator = name }
 }
 
-// Agent sets the coding agent and session that filed the issue (TASK-STORAGE-SPEC §4.3). Both are
-// set together because a session id without an agent names nothing.
-func Agent(agent, session string) Opt {
-	return func(s *issueSpec) { s.agent, s.session = agent, session }
-}
-
 // Assignee sets the assignee of the issue.
 func Assignee(name string) Opt {
 	return func(s *issueSpec) { s.assignee = name }
@@ -167,25 +160,22 @@ func (b *Builder) Closed(id string, opts ...Opt) *Builder {
 	return b
 }
 
-// Comment registers a comment to be added to the issue with issueID, authored
-// by a person directly. Use CommentBy for one an agent wrote.
+// Comment registers a comment to be added to the issue with issueID.
 func (b *Builder) Comment(issueID, author, body string) *Builder {
 	b.t.Helper()
-	return b.CommentBy(issueID, tasks.Actor{Name: author}, body)
-}
-
-// CommentBy registers a comment with full provenance: author, agent and session.
-func (b *Builder) CommentBy(issueID string, by tasks.Actor, body string) *Builder {
-	b.t.Helper()
-	b.comments = append(b.comments, commentSpec{issueID: issueID, by: by, body: body})
+	b.comments = append(b.comments, commentSpec{issueID: issueID, by: tasks.Actor{Name: author}, body: body})
 	return b
 }
 
 // fixedClock returns a deterministic clock starting at a fixed point in time,
-// advancing one second per call.
+// advancing one second per call. It is safe to call from multiple goroutines, so
+// a concurrency test can share the store without the clock itself being the race.
 func fixedClock() func() time.Time {
+	var mu sync.Mutex
 	tick := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
 		tick = tick.Add(time.Second)
 		return tick
 	}
@@ -210,8 +200,6 @@ func (b *Builder) materialize(s *tasks.Store) {
 			Priority: &p,
 			Labels:   spec.labels,
 			Creator:  spec.creator,
-			Agent:    spec.agent,
-			Session:  spec.session,
 			Assignee: spec.assignee,
 		}
 		res, err := s.Create(in)

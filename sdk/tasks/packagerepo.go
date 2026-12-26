@@ -50,7 +50,11 @@ type PackageRepo struct {
 // PackageReposDir returns <home>/packages, the directory the installed package
 // repositories live in.
 func PackageReposDir() (string, error) {
-	home, err := taskmgrHome(env.NewOS())
+	return packageReposDirWith(env.NewOS())
+}
+
+func packageReposDirWith(e env.Environment) (string, error) {
+	home, err := taskmgrHome(e)
 	if err != nil {
 		return "", err
 	}
@@ -61,10 +65,14 @@ func PackageReposDir() (string, error) {
 // not it is installed. The name follows the package-name grammar, because it is
 // a directory name under a shared parent exactly as a package's is.
 func PackageRepoDir(name string) (string, error) {
+	return packageRepoDirWith(name, env.NewOS())
+}
+
+func packageRepoDirWith(name string, e env.Environment) (string, error) {
 	if !validPackageName(name) {
 		return "", fmt.Errorf("invalid repository name %q: one path segment, starting with a letter or digit, at most 64 characters", name)
 	}
-	root, err := PackageReposDir()
+	root, err := packageReposDirWith(e)
 	if err != nil {
 		return "", err
 	}
@@ -145,11 +153,14 @@ func repoPackages(fs vfs.FS, dir string) (names []string, detail string) {
 // packages are left alone — `package rm` is the verb for those, and an entry
 // whose package is gone reports `missing`, which says what to reinstall.
 func RemovePackageRepo(name string) (string, error) {
-	dir, err := PackageRepoDir(name)
+	return removePackageRepoWith(name, vfs.NewOS(), env.NewOS())
+}
+
+func removePackageRepoWith(name string, fs vfs.FS, e env.Environment) (string, error) {
+	dir, err := packageRepoDirWith(name, e)
 	if err != nil {
 		return "", err
 	}
-	fs := vfs.NewOS()
 	if _, err := fs.Stat(dir); err != nil {
 		if vfs.IsNotExist(err) {
 			return "", fmt.Errorf("no package repository %q is installed at %s", name, dir)

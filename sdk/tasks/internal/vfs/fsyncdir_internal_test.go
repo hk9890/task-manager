@@ -33,6 +33,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -59,16 +60,6 @@ func failFsync(t *testing.T, err error) {
 	t.Cleanup(func() { fsyncDirFn = prev })
 }
 
-// contains reports whether dir is among the recorded syncs.
-func contains(seen []string, dir string) bool {
-	for _, s := range seen {
-		if s == dir {
-			return true
-		}
-	}
-	return false
-}
-
 // A first Append creates a directory entry, which is durable only once the
 // PARENT is synced. Syncing the file alone leaves a crash able to lose the whole
 // sidecar — the entry naming it was never written.
@@ -82,7 +73,7 @@ func TestOsFS_Append_SyncsTheParentDirOnlyWhenTheEntryIsNew(t *testing.T) {
 	if err := fs.Append(name, []byte("entry1\n"), 0o644); err != nil {
 		t.Fatalf("Append create: %v", err)
 	}
-	if !contains(*seen, dir) {
+	if !slices.Contains(*seen, dir) {
 		t.Errorf("creating %s synced %v, want the parent %s — a new dir entry is not durable without it",
 			name, *seen, dir)
 	}
@@ -109,7 +100,7 @@ func TestOsFS_WriteAtomic_SyncsTheParentDir(t *testing.T) {
 	if err := fs.WriteAtomic(filepath.Join(dir, "issue.md"), []byte("body"), 0o644); err != nil {
 		t.Fatalf("WriteAtomic: %v", err)
 	}
-	if !contains(*seen, dir) {
+	if !slices.Contains(*seen, dir) {
 		t.Errorf("WriteAtomic synced %v, want the parent %s", *seen, dir)
 	}
 }
@@ -129,7 +120,7 @@ func TestOsFS_Rename_SyncsTheDestinationDir(t *testing.T) {
 	if err := fs.Rename(src, dst); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
-	if !contains(*seen, filepath.Dir(dst)) {
+	if !slices.Contains(*seen, filepath.Dir(dst)) {
 		t.Errorf("Rename synced %v, want the destination dir %s", *seen, filepath.Dir(dst))
 	}
 }
@@ -147,7 +138,7 @@ func TestOsFS_CopyTree_SyncsTheParentDir(t *testing.T) {
 	if err := NewOS().CopyTree(src, dst); err != nil {
 		t.Fatalf("CopyTree: %v", err)
 	}
-	if !contains(*seen, filepath.Dir(dst)) {
+	if !slices.Contains(*seen, filepath.Dir(dst)) {
 		t.Errorf("CopyTree synced %v, want the parent %s", *seen, filepath.Dir(dst))
 	}
 }

@@ -38,11 +38,10 @@ func globalHookStore(t *testing.T, globalYAML string) (*Store, *exec.Fake) {
 	t.Helper()
 	fs := vfs.NewMem()
 	fake := &exec.Fake{Func: func(exec.Spec) exec.Result { return exec.Allow("") }}
-	s, err := InitWithVFS("/", "x", fs, withRunner(fake))
+	s, err := initWithSeams("/", "x", fs, env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}}, fake)
 	if err != nil {
-		t.Fatalf("InitWithVFS: %v", err)
+		t.Fatalf("initWithSeams: %v", err)
 	}
-	s.env = env.Fake{Vars: map[string]string{"TASKMGR_HOME": "/hm"}}
 	if err := fs.MkdirAll("/hm", 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
@@ -199,8 +198,11 @@ func TestStoreHooks_ReadsDoNotTouchTheGlobalConfig(t *testing.T) {
 }
 
 func TestStoreHooks_AbsentHomeIsNotAnError(t *testing.T) {
-	s, _ := globalHookStore(t, "")
-	s.env = env.Fake{} // no TASKMGR_HOME and no $HOME at all
+	noHome := env.Fake{} // no TASKMGR_HOME and no $HOME at all
+	s, err := initWithSeams("/", "x", vfs.NewMem(), noHome, &exec.Fake{})
+	if err != nil {
+		t.Fatalf("initWithSeams: %v", err)
+	}
 
 	if _, err := s.Create(CreateInput{Title: "x"}); err != nil {
 		t.Errorf("a machine with no home has nothing to inherit: %v", err)

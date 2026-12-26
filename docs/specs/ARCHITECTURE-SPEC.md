@@ -145,7 +145,8 @@ store — which is the property that makes L1 testing impossible.
 | `ids.go` | Collision-resistant base36 ID allocation over a name list. |
 | `frontmatter.go` | File ⇄ `Issue` (de)serialization (`Marshal` / `Unmarshal`). |
 | `overflow.go` | The body-overflow rule: the split/join watermarks (`layoutFor`) and rendering an issue into its `.md` and sidecar halves (`renderForWrite`). Decides from a byte count and a bool; the I/O is in `content.go`. |
-| `validate.go` | Single-issue field invariants. |
+| `validate.go` | Single-issue field invariants, and which violations a write introduces. |
+| `refs.go` | The reference and edge rules: references that name no issue, refused cycles, and the message for a fault that an edge list already stores. Plain functions over an issue index, an "is this closed?" predicate and a lookup of the stored issue; the methods that supply them are in `store.go`. |
 | `batch.go` | The rules of a `CreateBatch` set: local refs to allocated IDs and the referenced-first write order. `store.go` writes the set. |
 | `ready.go` | The graph rules: open-blocker computation, cycle detection (blockers, and the parent chain of a set), sort and window. Plain functions over an issue index and an "is this closed?" predicate; the methods that supply both are in `store.go`. |
 | `link.go` | The link grammar (CLI-SPEC "Links"): `ParseLink`, `Link.String`, `Link.Filter`, `QueryLink`, and the exact-then-case-fold match of a link's store name against the registered names; no FS. |

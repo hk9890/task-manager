@@ -28,14 +28,14 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
-// TestStoretest_L3_AllAndReady is the reference L3 test that builds a fixture
+// TestStoretest_AllAndReady is the reference L3 test that builds a fixture
 // with the storetest builder (real TempDir backend) and asserts All() / Ready().
 // This proves durability: the fixture is written to a real temp directory via
 // the osFS seam (real fsync/flock/rename).
 //
 // After at-zib.2.2: All() returns only the hot (active) set; tst-0004 lives
 // in closed/ and is accessible via Get().
-func TestStoretest_L3_AllAndReady(t *testing.T) {
+func TestStoretest_AllAndReady(t *testing.T) {
 	store := storetest.New(t).
 		Issue("tst-0001", storetest.Open).
 		Issue("tst-0002", storetest.Open, storetest.BlockedBy("tst-0003")).
@@ -62,18 +62,14 @@ func TestStoretest_L3_AllAndReady(t *testing.T) {
 		t.Fatalf("Ready(): %v", err)
 	}
 	if len(ready) != 2 {
-		ids := make([]string, len(ready))
-		for i, r := range ready {
-			ids[i] = r.ID
-		}
-		t.Errorf("Ready() = %v, want 2 ready issues", ids)
+		t.Errorf("Ready() = %v, want 2 ready issues", issueIDs(ready))
 	}
 }
 
-// TestStoretest_L3_EquivalentToMem is the cross-backend equivalence test:
+// TestStoretest_EquivalentToMem is the cross-backend equivalence test:
 // the same fixture built into Mem and TempDir must yield the same All()/Ready().
 // After at-zib.2.2: All() is hot-only, and Get() falls through to closed/.
-func TestStoretest_L3_EquivalentToMem(t *testing.T) {
+func TestStoretest_EquivalentToMem(t *testing.T) {
 	b := storetest.New(t).
 		Issue("tst-0001", storetest.Open, storetest.Priority(1)).
 		Issue("tst-0002", storetest.InProgress).
@@ -140,11 +136,11 @@ func TestStoretest_L3_EquivalentToMem(t *testing.T) {
 	}
 }
 
-// TestNextID_L3_ScansClosedPartition is the L3 regression test for
+// TestNextID_ClosedPartitionOnDisk_IsScanned is the L3 regression test for
 // at-zib.2.1 / at-2fb: a file placed directly in the closed/ subdirectory (real
 // temp dir, osFS) must be folded into nextID's dedup set so the next Create
 // reads closed/ without error and never re-issues that closed ID.
-func TestNextID_L3_ScansClosedPartition(t *testing.T) {
+func TestNextID_ClosedPartitionOnDisk_IsScanned(t *testing.T) {
 	root := t.TempDir()
 	s, err := tasks.Init(root, "tst")
 	if err != nil {
@@ -174,10 +170,10 @@ func TestNextID_L3_ScansClosedPartition(t *testing.T) {
 	}
 }
 
-// TestStoretest_L3_Reload proves that the fixture written by TempDir can be
+// TestStoretest_Reload proves that the fixture written by TempDir can be
 // reopened by a fresh tasks.Open call and still yields the expected issues.
 // This is the key durability check: L3 only.
-func TestStoretest_L3_Reload(t *testing.T) {
+func TestStoretest_Reload(t *testing.T) {
 	root := t.TempDir()
 	// We need to build into an explicit root so we can reopen it.
 	// Use Init to get a store in root, then populate via storetest.

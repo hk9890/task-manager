@@ -18,8 +18,6 @@ package tasks
 
 import "testing"
 
-func ptrStatus(s Status) *Status { return &s }
-
 func TestDeferred_IsValidStatus(t *testing.T) {
 	if !StatusDeferred.Valid() {
 		t.Fatal("deferred must be a valid status")
@@ -43,14 +41,14 @@ func TestDeferred_ExcludedFromReady(t *testing.T) {
 	iss := mustCreate(t, s, CreateInput{Title: "postpone me"})
 	// Open with no blockers → ready.
 	ready, _ := s.Ready()
-	if !hasRef(toRefs(ready), iss.ID) {
+	if !containsID(ready, iss.ID) {
 		t.Fatalf("issue should start ready")
 	}
-	if _, err := s.Update(iss.ID, UpdateInput{Status: ptrStatus(StatusDeferred)}); err != nil {
+	if _, err := s.Update(iss.ID, UpdateInput{Status: ptr(StatusDeferred)}); err != nil {
 		t.Fatalf("Update to deferred: %v", err)
 	}
 	ready, _ = s.Ready()
-	if hasRef(toRefs(ready), iss.ID) {
+	if containsID(ready, iss.ID) {
 		t.Errorf("deferred issue must not be ready")
 	}
 }
@@ -58,7 +56,7 @@ func TestDeferred_ExcludedFromReady(t *testing.T) {
 func TestDeferred_StaysInActivePartition(t *testing.T) {
 	s, _ := newMemStore(t)
 	iss := mustCreate(t, s, CreateInput{Title: "x"})
-	if _, err := s.Update(iss.ID, UpdateInput{Status: ptrStatus(StatusDeferred)}); err != nil {
+	if _, err := s.Update(iss.ID, UpdateInput{Status: ptr(StatusDeferred)}); err != nil {
 		t.Fatal(err)
 	}
 	inClosed, err := s.isInClosed(iss.ID)
@@ -81,13 +79,4 @@ func TestImport_DeferredStatusPassesThrough(t *testing.T) {
 	if got.Status != StatusDeferred {
 		t.Errorf("imported status = %q, want deferred", got.Status)
 	}
-}
-
-// toRefs adapts a slice of *Issue to []Ref for hasRef.
-func toRefs(issues []*Issue) []Ref {
-	out := make([]Ref, 0, len(issues))
-	for _, i := range issues {
-		out = append(out, ref(i))
-	}
-	return out
 }

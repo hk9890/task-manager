@@ -27,9 +27,9 @@ import (
 	"github.com/hk9890/task-manager/sdk/tasks/internal/storetest"
 )
 
-// TestQuery_MalformedExpr_L3 verifies on a real (TempDir) store that a malformed
+// TestQuery_MalformedExpr verifies on a real (TempDir) store that a malformed
 // expression returns a *tasks.ParseError and nothing is written to disk.
-func TestQuery_MalformedExpr_L3(t *testing.T) {
+func TestQuery_MalformedExpr(t *testing.T) {
 	store := storetest.New(t).
 		Issue("tst-0001").
 		TempDir(t)
@@ -57,9 +57,9 @@ func TestQuery_MalformedExpr_L3(t *testing.T) {
 	}
 }
 
-// TestList_ExprFilter_L3 verifies on a real (TempDir) store that List with an
+// TestList_ExprFilter verifies on a real (TempDir) store that List with an
 // Expr filter correctly selects issues and respects the closed scope rule.
-func TestList_ExprFilter_L3(t *testing.T) {
+func TestList_ExprFilter(t *testing.T) {
 	store := storetest.New(t).
 		Issue("tst-0001", storetest.IssueType(tasks.TypeBug)).
 		Issue("tst-0002", storetest.IssueType(tasks.TypeTask)).

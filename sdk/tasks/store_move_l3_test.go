@@ -30,7 +30,7 @@ import (
 
 // A read-only store directory can be renamed but not emptied: the promote must
 // still leave one whole store, at the central root.
-func TestMoveToCentral_L3_CrossDevice_ReadOnlySource_LosesNothing(t *testing.T) {
+func TestMoveToCentral_CrossDevice_ReadOnlySource_LosesNothing(t *testing.T) {
 	project, err := os.MkdirTemp("/dev/shm", "taskmgr-promote-*")
 	if err != nil {
 		t.Skipf("no second filesystem: %v", err)
