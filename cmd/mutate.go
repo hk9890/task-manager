@@ -316,7 +316,21 @@ var commentListCmd = &cobra.Command{
 	RunE:  func(_ *cobra.Command, args []string) error { return listComments(args) },
 }
 
-func listComments(ids []string) error { return showIssues(ids, []string{"comments"}) }
+func listComments(ids []string) error {
+	s, details, err := openDetails(ids)
+	if err != nil {
+		return err
+	}
+	if !flagJSON {
+		printDetails(s.Name(), details, []string{"comments"})
+		return nil
+	}
+	dtos := make([]issueCommentsDTO, len(details))
+	for i, d := range details {
+		dtos[i] = issueCommentsDTO{ID: d.ID, Comments: toCommentDTOs(d.Comments)}
+	}
+	return printJSON(dtos)
+}
 
 // Each comment subcommand gets its own flag struct. They shared one, which made
 // per-subcommand defaults impossible and coupled three commands through a

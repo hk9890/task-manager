@@ -711,8 +711,8 @@ per-user keys `sync_interval` and `sync_warn_after` (§2.2) set its two limits.
 
 - **Which commands check:** all but `sync` and `sync init`, which publish or set up, and
   `help`, `--help`, a command group or the bare `taskmgr` run without a subcommand,
-  `completion`, the shell-completion requests and `version`, which touch no data. A
-  command that fails checks too.
+  `completion`, the shell-completion requests and `version`, which touch no data.
+  `comment <id>` reads an issue, so it checks. A command that fails checks too.
 - **Inside a hook nothing checks.** A command run with `TASKMGR_HOOK_EVENT` set (HOOK-SPEC
   §5.1) neither warns nor starts: the hook's stderr is its message (HOOK-SPEC §6.1), and a
   pre-hook runs under the store lock.
@@ -1194,9 +1194,11 @@ argument or `--file`.
 Print the comments of each named issue: the same as `show <id> --comments`, in both
 output modes. `comment <id>` without a subcommand does the same, and `comments` is an
 alias of `comment`. `comment <id> <text>` writes nothing: it is misuse, and the message
-names `comment add`.
+names `comment add`. Adding the comment was rejected, because `<id>` is recognised by its
+dash alone and a mistyped subcommand must never write.
 
-- **Output (JSON):** as `show --fields comments`.
+- **Output (JSON):** an array of `issueCommentsDTO` (§6), one element per ID in argument
+  order.
 
 ### `taskmgr comment edit <id> <comment-id> [body] [options]`
 
@@ -1322,7 +1324,7 @@ what it prints. A command that prints none has no `output` key.
 | `type` | `object` or `array` — what the top level of the result is. |
 | `items` | For an `array`, the JSON type of each element: `object` or `string`. |
 | `fields` | The fields of the object, or of each element of an array of objects, in print order. Absent for an array of strings. |
-| `with_flag` | Present when a flag replaces the shape: one entry per flag, carrying `flag` (the flag name, no dashes) and that shape's own `type`, `items` and `fields`. `guide --list`, `import --batch` and `create --from` are the three. A flag that only *narrows* the shape is not listed: `show --fields` prints a subset of the fields of `show`, so a field the catalog does not mark `optional` is absent there when it was not selected. |
+| `with_flag` | Present when a flag replaces the shape: one entry per flag, carrying `flag` (the flag name, no dashes) and that shape's own `type`, `items` and `fields`. `guide --list`, `import --batch` and `create --from` are the three. A flag that only *narrows* the shape is not listed: `show --fields` prints a subset of the fields of `show`, so a field the catalog does not mark `optional` is absent there when it was not selected, and `show --comments` does the same. |
 
 A field carries `name`, `type` (`string` \| `integer` \| `boolean` \| `array` \|
 `object`), `items` for an array, `optional: true` when the field is omitted while
@@ -1404,6 +1406,10 @@ is the comment's random token (`^[0-9a-z]{8}$`); `author`, `agent`, `session` an
 `replaces` are omitted when empty. `agent` and `session` are the coding-agent
 provenance of **this document** (§1.1). The `comments` array (in `detailDTO`) is the **resolved** log: each
 `replaces`-chain collapsed to its newest revision, tombstoned comments omitted.
+
+**`issueCommentsDTO`** — `{id, comments}`, the keys of `detailDTO` that `show --comments`
+prints; `comments` is omitted when empty. Emitted by `comment list` and `comment <id>`,
+always as an array.
 
 **`detailDTO`** — `issueDTO` plus: `description`, `body_external` (bool, omitted
 when false), `parent_ref` (`refDTO`), `blocked_by_refs`, `related_refs`,

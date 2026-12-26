@@ -67,13 +67,16 @@ func autoSync(ran *cobra.Command) {
 // autoSyncs reports whether the command that ran checks for a sync: every one
 // but sync and sync init themselves, which publish or set up, and help, a
 // command group or the bare taskmgr, which only print help (a group's run is
-// installUsageErrors' dispatcher), completion and version, which touch no
-// data. A command
-// a hook runs does not check either: the hook's stderr is its message, and a
-// pre-hook runs under the store lock. A nil command is a failure before cobra
-// found one.
+// installUsageErrors' dispatcher; comment also reads the issue it is given),
+// completion and version, which touch no data. A command a hook runs does not
+// check either: the hook's stderr is its message, and a pre-hook runs under the
+// store lock. A nil command is a failure before cobra found one.
 func autoSyncs(ran *cobra.Command) bool {
-	if ran == nil || ran.HasAvailableSubCommands() || getenv("TASKMGR_HOOK_EVENT") != "" {
+	if ran == nil || getenv("TASKMGR_HOOK_EVENT") != "" {
+		return false
+	}
+	readsAnIssue := ran == commentCmd && ran.Flags().NArg() > 0
+	if ran.HasAvailableSubCommands() && !readsAnIssue {
 		return false
 	}
 	if f := ran.Flags().Lookup("help"); f != nil && f.Changed {

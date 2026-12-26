@@ -185,6 +185,12 @@ type commentDTO struct {
 	Body     string    `json:"body,omitempty"`
 }
 
+// issueCommentsDTO is detailDTO reduced to the keys `show --comments` prints.
+type issueCommentsDTO struct {
+	ID       string       `json:"id"`
+	Comments []commentDTO `json:"comments,omitempty"`
+}
+
 type detailDTO struct {
 	issueDTO
 	Description string `json:"description,omitempty"`
@@ -250,13 +256,19 @@ func toDetailDTO(store string, d *tasks.Detail) detailDTO {
 		RelatedRefs:   toRefDTOs(d.RelatedRefs),
 		Blocks:        toRefDTOs(d.Blocks),
 		Children:      toRefDTOs(d.Children),
+		Comments:      toCommentDTOs(d.Comments),
 	}
 	if d.ParentRef != nil {
 		r := toRefDTO(*d.ParentRef)
 		out.ParentRef = &r
 	}
-	for _, c := range d.Comments {
-		out.Comments = append(out.Comments, toCommentDTO(c))
+	return out
+}
+
+func toCommentDTOs(comments []tasks.Comment) []commentDTO {
+	var out []commentDTO
+	for _, c := range comments {
+		out = append(out, toCommentDTO(c))
 	}
 	return out
 }

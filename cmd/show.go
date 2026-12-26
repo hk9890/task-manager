@@ -25,6 +25,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/hk9890/task-manager/sdk/tasks"
 )
 
 var showFlags struct {
@@ -55,26 +57,12 @@ At a terminal a long description is cut, and a notice says so.`,
 // showIssues prints the issues that args name, or only the selected detailDTO
 // keys of each when selected is not nil.
 func showIssues(args, selected []string) error {
-	var refs issueRefs
-	if err := refs.bare(args); err != nil {
-		return err
-	}
-	s, err := refs.open()
-	if err != nil {
-		return err
-	}
-	// Every ID resolves before anything prints, so a missing one leaves stdout empty.
-	details, err := s.Details(args...)
+	s, details, err := openDetails(args)
 	if err != nil {
 		return err
 	}
 	if !flagJSON {
-		for i, d := range details {
-			if i > 0 {
-				_, _ = fmt.Fprintln(stdout)
-			}
-			printDetail(s.Name(), d, selected)
-		}
+		printDetails(s.Name(), details, selected)
 		return nil
 	}
 	dtos := make([]detailDTO, len(details))
@@ -91,6 +79,30 @@ func showIssues(args, selected []string) error {
 		}
 	}
 	return printJSONAs(dtos, selections)
+}
+
+// openDetails reads the issues that args name, ids or issue links. Every one
+// resolves before anything prints, so a missing one leaves stdout empty.
+func openDetails(args []string) (*tasks.Store, []*tasks.Detail, error) {
+	var refs issueRefs
+	if err := refs.bare(args); err != nil {
+		return nil, nil, err
+	}
+	s, err := refs.open()
+	if err != nil {
+		return nil, nil, err
+	}
+	details, err := s.Details(args...)
+	return s, details, err
+}
+
+func printDetails(store string, details []*tasks.Detail, selected []string) {
+	for i, d := range details {
+		if i > 0 {
+			_, _ = fmt.Fprintln(stdout)
+		}
+		printDetail(store, d, selected)
+	}
 }
 
 // selectedDetailFields returns the detailDTO keys --fields and --comments select,
