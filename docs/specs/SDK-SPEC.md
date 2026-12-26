@@ -1213,9 +1213,10 @@ one handle are permitted and each channel gets every signal.
   it once the directory exists again at the same path. A consumer follows a moved
   store by resolving it again and calling `Watch` on the new handle. A rename of a directory above the store —
   the project directory of a local `.tasks/` — is not reported: the channel stays
-  open and a read through the handle fails, so a consumer treats a failed read
-  as the end of the watch.
-- **`Watch` returns an error** when the operating system refuses the watch, for
+  open and a read through the handle returns `ErrStoreMoved` (§6), so a consumer
+  treats that error as the end of the watch.
+- **`Watch` returns an error** when the store directory is gone (`ErrStoreMoved`,
+  §6), and when the operating system refuses the watch, for
   example when the per-user limit of watches is reached. When it refuses the
   watch on `closed/`, `comments/` or `content/` after the start, because that
   directory appeared later, the channel closes.
@@ -1317,7 +1318,7 @@ var (
     ErrGitMissing         // the process seam cannot find git on PATH
     ErrPublishBusy        // another publish or init holds the publish lock
     ErrStoreBusy          // a write of a store opened WithLockTimeout timed out on the write lock
-    ErrStoreMoved         // the store was moved while a write waited for the write lock
+    ErrStoreMoved         // the store directory is gone from the path the Store was opened at
 )
 ```
 
@@ -1326,9 +1327,30 @@ var (
 the whole timeout. The write wrote nothing and ran no hook, so the caller can try it
 again. The message names the store directory and the timeout.
 
-`ErrStoreMoved` is returned by the same calls when another process moved or renamed the
-store during the wait (TASK-STORAGE-SPEC §4.5). Nothing was written and no hook ran. The
-`Store` names a directory that is gone, so the caller resolves the store again.
+`ErrStoreMoved` is returned by every read and write (§4), and by `UpdateConfig`,
+`SetConfig`, `Packages`, `HookChain` and `GuideTopics` (§1), when the store directory is
+no longer at the path the `Store` was opened at: it was moved, renamed or deleted. The
+caller resolves the store again.
+
+- It replaces the error the missing files would give, so an issue of a store that is gone
+  is never `ErrNotFound`. A read of several files checks the directory when it ends, so a
+  store that is moved during the read gives this error and not a short answer.
+- An input refused before the disk is touched keeps its own error, for example a malformed
+  filter expression or an empty `CreateBatch` set. A value outside the ID grammar is the
+  exception: it names no issue, and in a store that is gone it gives `ErrStoreMoved` too.
+- A write that did not get the lock wrote nothing and ran no hook (TASK-STORAGE-SPEC §4.5).
+  When the directory goes while the write holds the lock, which a move by `taskmgr` never
+  does, pre-hooks may have run and a part of the write may be in the directory that moved:
+  the caller reads the store at its new place before it repeats the write.
+- A pre-hook denial keeps its `HookDeniedError`, and `CreateBatch` returns
+  `ErrStoreMoved` without a `BatchEntryError`: no entry is at fault.
+- The check is for a directory at the path, not for the same one: a store that is back at
+  its path is readable through the same handle, and a different store put there is not
+  detected. Comparing the identity was rejected, because it ends a handle whose directory
+  was deleted and restored in place. Only a write compares it, across its own wait for the
+  lock (TASK-STORAGE-SPEC §4.5).
+- `InspectPackage` returns no error, so in a store that is gone it reports a package
+  inside the store as missing.
 
 The five publishing sentinels are returned by `InitPublish` and `Publish` (§8). Each is
 wrapped in a message that names the directory and the command that fixes it, except `ErrPublishBusy`, which names the running publish's
