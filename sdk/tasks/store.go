@@ -670,21 +670,27 @@ func (s *Store) Get(id string) (*Issue, error) {
 // directory: "../<id>" would read the hot file through closed/, and the caller
 // would act on an issue it was not given.
 func (s *Store) getUnresolved(id string) (*Issue, error) {
+	iss, err := s.getHot(id)
+	if !errors.Is(err, ErrNotFound) {
+		return iss, err
+	}
+	return s.readIssue(id, s.closedFilePath(id))
+}
+
+// getHot is getUnresolved for the hot directory alone.
+func (s *Store) getHot(id string) (*Issue, error) {
+	return s.readIssue(id, s.filePath(id))
+}
+
+func (s *Store) readIssue(id, path string) (*Issue, error) {
 	if !validIssueID(id) {
 		return nil, errNotFound(id)
 	}
-	data, err := s.fs.ReadFile(s.filePath(id))
-	if err == nil {
-		return parseIssue(id, id, data)
+	data, err := s.fs.ReadFile(path)
+	if vfs.IsNotExist(err) {
+		return nil, errNotFound(id)
 	}
-	if !vfs.IsNotExist(err) {
-		return nil, err
-	}
-	data, err = s.fs.ReadFile(s.closedFilePath(id))
 	if err != nil {
-		if vfs.IsNotExist(err) {
-			return nil, errNotFound(id)
-		}
 		return nil, err
 	}
 	return parseIssue(id, id, data)
@@ -1421,14 +1427,7 @@ func (s *Store) checkTransition(iss *Issue, method transition) (map[string]*Issu
 	case transReopen:
 		// Not the other checks of Update: a closed issue takes no edit, so Reopen
 		// has to accept a stored fault for it to be repaired at all (SDK-SPEC §4).
-		if len(iss.BlockedBy) == 0 {
-			return nil, nil
-		}
-		idx, _, err := s.index()
-		if err != nil {
-			return nil, err
-		}
-		return idx, reopenCycle(iss, idx)
+		return nil, reopenCycle(iss, s.getHot)
 	case transClose:
 		return nil, s.validateWrite(iss)
 	default:

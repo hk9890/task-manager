@@ -257,8 +257,30 @@ func TestStoredEdgeFault_RewordsOnlyAFaultInTheStoredList(t *testing.T) {
 	}
 }
 
-func TestReopenCycle_IsACycleThroughAnotherIssue(t *testing.T) {
+func TestReopenCycle_IsALiveCycleThroughAnotherIssue(t *testing.T) {
 	const hint = "; this issue is closed, so remove another step of it with 'taskmgr dep rm'"
+	blockedBy := func(ids ...string) func(*Issue) { return func(i *Issue) { i.BlockedBy = ids } }
+	hot := indexOf(
+		openIssue("agt-free", nil),
+		openIssue("agt-waits", blockedBy("agt-1")),
+		openIssue("agt-far", blockedBy("agt-free", "agt-waits")),
+		openIssue("agt-loop1", blockedBy("agt-loop2")),
+		openIssue("agt-loop2", blockedBy("agt-loop1")),
+		openIssue("agt-done", func(i *Issue) {
+			i.Status = StatusClosed
+			i.BlockedBy = []string{"agt-1"}
+		}),
+	)
+	unreadable := errors.New("closed: permission denied")
+	open := func(id string) (*Issue, error) {
+		if id == "agt-unreadable" {
+			return nil, unreadable
+		}
+		if iss := hot[id]; iss != nil {
+			return iss, nil
+		}
+		return nil, errNotFound(id)
+	}
 	cases := []struct {
 		name      string
 		blockedBy []string
@@ -266,27 +288,26 @@ func TestReopenCycle_IsACycleThroughAnotherIssue(t *testing.T) {
 	}{
 		{name: "no blocker"},
 		{name: "a blocker that does not lead back", blockedBy: []string{"agt-free"}},
-		{name: "a blocker that names no open issue", blockedBy: []string{"agt-gone"}},
+		{name: "a blocker outside the hot directory", blockedBy: []string{"agt-gone"}},
+		{name: "a blocker on a cycle of others", blockedBy: []string{"agt-loop1"}},
+		{name: "a blocker with a closed status leads back", blockedBy: []string{"agt-done"}},
 		{name: "only itself", blockedBy: []string{"agt-1"}},
-		{name: "a blocker that leads back", blockedBy: []string{"agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
+		{name: "a blocker leads back", blockedBy: []string{"agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
+		{name: "a chain leads back", blockedBy: []string{"agt-far"}, want: "dependency cycle: agt-1 -> agt-far -> agt-waits -> agt-1" + hint},
 		{name: "itself and a blocker that leads back", blockedBy: []string{"agt-1", "agt-waits"}, want: "dependency cycle: agt-1 -> agt-waits -> agt-1" + hint},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			iss := openIssue("agt-1", func(i *Issue) { i.BlockedBy = c.blockedBy })
-			idx := indexOf(openIssue("agt-free", nil), openIssue("agt-waits", func(i *Issue) { i.BlockedBy = []string{"agt-1"} }))
-			got := reopenCycle(iss, idx)
-			if c.want == "" {
-				if got != nil {
-					t.Errorf("got %v, want no cycle", got)
-				}
-			} else {
-				wantRefusal(t, got, "blocked_by", c.want)
-			}
-			if idx["agt-1"] != iss {
-				t.Error("the index does not hold the issue as it will be written")
+			err := reopenCycle(openIssue("agt-1", blockedBy(c.blockedBy...)), open)
+			if c.want != "" {
+				wantRefusal(t, err, "blocked_by", c.want)
+			} else if err != nil {
+				t.Errorf("got %v, want no cycle", err)
 			}
 		})
+	}
+	if err := reopenCycle(openIssue("agt-1", blockedBy("agt-unreadable")), open); !errors.Is(err, unreadable) {
+		t.Errorf("got %v, want the lookup error", err)
 	}
 }
 

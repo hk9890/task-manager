@@ -434,8 +434,6 @@ func TestLifecyclePaths_ChecksBeforeTheHooks(t *testing.T) {
 	}
 }
 
-// Reopen reads the other issues only for an issue with a blocker, which this one
-// has not.
 func TestLifecyclePaths_UnreadableNeighbour_StopsOnlyUpdate(t *testing.T) {
 	for name, path := range gatedPaths {
 		t.Run(name, func(t *testing.T) {
@@ -488,18 +486,44 @@ func TestReopen_IntoADependencyCycle_IsRefusedUntilAnOpenIssueDropsItsEdge(t *te
 	}
 }
 
-func TestReopen_BlockedByAnIssue_FailsWhenAnotherFileIsUnreadable(t *testing.T) {
+func TestReopen_UnreadableIssue_StopsItOnlyAsABlocker(t *testing.T) {
+	const broken = "agt-broken"
+	for name, c := range map[string]struct {
+		blockedBy func(id string) string
+		refused   bool
+	}{
+		"the blocker":                {func(string) string { return broken }, true},
+		"unrelated, blocker is gone": {func(string) string { return "agt-gone00" }, false},
+		"unrelated, self-edge":       {func(id string) string { return id }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPathStore(t, true, func(iss *Issue) {
+				seedClosed(true)(iss)
+				iss.BlockedBy = []string{c.blockedBy(iss.ID)}
+			})
+			if err := p.mem.WriteAtomic(p.filePath(broken), []byte("no frontmatter"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := p.Reopen(p.id)
+			if (err != nil) != c.refused {
+				t.Errorf("Reopen = %v, want refused %v", err, c.refused)
+			}
+			if got := p.events(); c.refused && len(got) != 0 {
+				t.Errorf("events = %v, want none for a change the engine refuses", got)
+			}
+		})
+	}
+}
+
+func TestReopen_UnreadableClosedBlocker_IsNotRead(t *testing.T) {
 	p := newPathStore(t, true, func(iss *Issue) {
 		seedClosed(true)(iss)
-		iss.BlockedBy = []string{"agt-other0"}
+		iss.BlockedBy = []string{"agt-broken"}
 	})
-	if err := p.mem.WriteAtomic(p.filePath("agt-broken"), []byte("no frontmatter"), 0o644); err != nil {
+	if err := p.mem.WriteAtomic(p.closedFilePath("agt-broken"), []byte("no frontmatter"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Reopen(p.id); err == nil {
-		t.Error("Reopen cannot rule out a cycle, but succeeded")
-	}
-	if got := p.events(); len(got) != 0 {
-		t.Errorf("events = %v, want none for a change the engine refuses", got)
+	if _, err := p.Reopen(p.id); err != nil {
+		t.Errorf("Reopen = %v, want it accepted: a closed blocker ends the walk", err)
 	}
 }

@@ -110,20 +110,40 @@ func checkRefs(iss *Issue, idx map[string]*Issue, isInClosed closedStat, stored 
 	return firstIntroduced(iss, violations, edgesUnchanged, stored)
 }
 
-// reopenCycle refuses the reopen of iss when that makes a dependency cycle live,
-// and puts iss into idx, the index of the open issues. A self-edge is no such
-// cycle: only iss holds it, and iss takes no edit while it is closed, so a refusal
-// would keep it closed for good.
-func reopenCycle(iss *Issue, idx map[string]*Issue) error {
-	withoutSelfEdge := cloneIssue(iss)
-	dropEdge(&withoutSelfEdge.BlockedBy, iss.ID)
-	idx[iss.ID] = withoutSelfEdge
-	cycle := findCycle(idx, iss.ID)
-	idx[iss.ID] = iss
-	if cycle == "" {
-		return nil
+// reopenCycle refuses the reopen of iss when that makes a dependency cycle live.
+// It looks up only the issues that the blockers of iss lead to, and open returns
+// ErrNotFound for one that is not in the hot directory. An issue there with a
+// closed status counts as closed (TASK-STORAGE-SPEC §5) and ends the walk.
+//
+// A self-edge is no such cycle: only iss holds it, and iss takes no edit while it
+// is closed, so a refusal would keep it closed for good.
+func reopenCycle(iss *Issue, open storedIssue) error {
+	start := cloneIssue(iss)
+	dropEdge(&start.BlockedBy, iss.ID)
+	reached := map[string]*Issue{iss.ID: start}
+	pending := slices.Clone(start.BlockedBy)
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if reached[id] != nil {
+			continue
+		}
+		blocker, err := open(id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !blocker.IsClosed() {
+			reached[id] = blocker
+			pending = append(pending, blocker.BlockedBy...)
+		}
 	}
-	return invalid("blocked_by", "dependency cycle: %s; this issue is closed, so remove another step of it with 'taskmgr dep rm'", cycle)
+	if cycle := findCycle(reached, iss.ID); cycle != "" {
+		return invalid("blocked_by", "dependency cycle: %s; this issue is closed, so remove another step of it with 'taskmgr dep rm'", cycle)
+	}
+	return nil
 }
 
 // refExists reports whether an ID is resolvable: either in the hot index idx or
