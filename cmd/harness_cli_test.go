@@ -151,11 +151,11 @@ type whereJSON struct {
 }
 
 type storeListJSON struct {
-	Path      string `json:"path"`
-	Store     string `json:"store"`
-	StorePath string `json:"store_path"`
-	Health    string `json:"health"`
-	Detail    string `json:"detail"`
+	ProjectPath string `json:"project_path"`
+	Store       string `json:"store"`
+	StorePath   string `json:"store_path"`
+	Health      string `json:"health"`
+	Detail      string `json:"detail"`
 }
 
 // ── store fixtures ───────────────────────────────────────────────────────────

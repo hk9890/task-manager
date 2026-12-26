@@ -154,7 +154,7 @@ type edgeResultDTO struct {
 // commentDeleteDTO is the --json shape of `comment rm`.
 type commentDeleteDTO struct {
 	Op        string `json:"op"`
-	Issue     string `json:"issue"`
+	IssueID   string `json:"issue_id"`
 	CommentID string `json:"comment_id"`
 }
 

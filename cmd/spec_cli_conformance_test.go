@@ -559,7 +559,7 @@ func TestSpec_CLI_EdgeJSON_OpVocabulary(t *testing.T) {
 	}
 	var del struct {
 		Op        string `json:"op"`
-		Issue     string `json:"issue"`
+		IssueID   string `json:"issue_id"`
 		CommentID string `json:"comment_id"`
 	}
 	if err := json.Unmarshal([]byte(out), &del); err != nil {
@@ -568,7 +568,7 @@ func TestSpec_CLI_EdgeJSON_OpVocabulary(t *testing.T) {
 	if del.Op != "comment_delete" {
 		t.Errorf("op = %q, want %q", del.Op, "comment_delete")
 	}
-	if del.Issue != a.ID || del.CommentID != cmt.ID {
-		t.Errorf("comment rm = issue %s comment %s, want %s / %s", del.Issue, del.CommentID, a.ID, cmt.ID)
+	if del.IssueID != a.ID || del.CommentID != cmt.ID {
+		t.Errorf("comment rm = issue %s comment %s, want %s / %s", del.IssueID, del.CommentID, a.ID, cmt.ID)
 	}
 }

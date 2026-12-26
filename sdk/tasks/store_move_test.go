@@ -366,7 +366,7 @@ func TestRelinkCentral_RepointsEntry(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 
-	project, err := relinkCentralWith("prj", "/dev/newhome", m, fakeEnv(nil))
+	project, err := relinkCentralWith("/dev/newhome", "prj", m, fakeEnv(nil))
 	if err != nil {
 		t.Fatalf("relink: %v", err)
 	}
@@ -402,15 +402,15 @@ func TestRelinkCentral_Rejections(t *testing.T) {
 		t.Fatalf("promote b: %v", err)
 	}
 
-	if _, err := relinkCentralWith("ghost", "/dev/a", m, fakeEnv(nil)); !errors.Is(err, ErrStoreNotRegistered) {
+	if _, err := relinkCentralWith("/dev/a", "ghost", m, fakeEnv(nil)); !errors.Is(err, ErrStoreNotRegistered) {
 		t.Errorf("unknown store err = %v, want ErrStoreNotRegistered", err)
 	}
 	// Pointing b's entry at a's project would give one path two stores.
-	if _, err := relinkCentralWith("b", "/dev/a", m, fakeEnv(nil)); err == nil {
+	if _, err := relinkCentralWith("/dev/a", "b", m, fakeEnv(nil)); err == nil {
 		t.Error("re-pointing onto an already-registered path should be rejected")
 	}
 	// Re-pointing an entry at the path it already has is a no-op, not a clash.
-	if _, err := relinkCentralWith("a", "/dev/a", m, fakeEnv(nil)); err != nil {
+	if _, err := relinkCentralWith("/dev/a", "a", m, fakeEnv(nil)); err != nil {
 		t.Errorf("self-relink should be allowed: %v", err)
 	}
 }
@@ -425,7 +425,7 @@ func TestRelinkCentral_RefusesMissingProject(t *testing.T) {
 		t.Fatalf("promote: %v", err)
 	}
 
-	if _, err := relinkCentralWith("a", "/dev/typo", m, fakeEnv(nil)); err == nil {
+	if _, err := relinkCentralWith("/dev/typo", "a", m, fakeEnv(nil)); err == nil {
 		t.Fatal("re-pointing at a nonexistent directory should be rejected")
 	}
 	// The entry still points where it did.
@@ -475,7 +475,7 @@ func TestRelinkCentral_RefusesDanglingEntry(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 
-	if _, err := relinkCentralWith("ghost", "/dev/newhome", m, fakeEnv(nil)); !errors.Is(err, ErrNoStore) {
+	if _, err := relinkCentralWith("/dev/newhome", "ghost", m, fakeEnv(nil)); !errors.Is(err, ErrNoStore) {
 		t.Errorf("err = %v, want ErrNoStore for a missing store folder", err)
 	}
 	// The registry is unchanged.
@@ -843,7 +843,7 @@ func TestRelinkCentral_RefusesAnUnfinishedStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := relinkCentralWith("half", "/dev/new", m, fakeEnv(nil))
+	_, err := relinkCentralWith("/dev/new", "half", m, fakeEnv(nil))
 	if err == nil {
 		t.Fatal("relink onto a folder with no config.yaml should fail")
 	}
